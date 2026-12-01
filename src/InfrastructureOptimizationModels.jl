@@ -3,7 +3,8 @@ module InfrastructureOptimizationModels
 #################################################################################
 # Imports
 
-import DataStructures: OrderedDict, Deque, SortedDict
+import DataStructures: Deque, SortedDict
+import OrderedCollections: OrderedDict
 import Logging
 import Serialization
 # Modeling Imports
