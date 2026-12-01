@@ -142,26 +142,43 @@ struct MockVariableType <: ISOPT.VariableType end
         @test isequal(df[!, "g"], [NaN, 1.0, NaN, 2.0])
     end
 
-    @testset "to_dataframe - SparseAxisArray keeps a row for each step without entries" begin
-        key = IOM.ConstraintKey(TestConstraintType, IS.TestComponent)
+    @testset "_to_dense_output - SparseAxisArray keeps a row for each step" begin
         contents = Dict(
             ("a", 1) => 1.0,
             ("b", 1) => 2.0,
             ("a", 3) => 3.0,
             ("b", 3) => 4.0,
         )
-        sparse = SparseAxisArray(contents)
-        df = IOM.to_dataframe(sparse, key, 1:4)
-        @test size(df) == (4, 2)
-        @test isequal(df[!, "a"], [1.0, NaN, 3.0, NaN])
-        @test isequal(df[!, "b"], [2.0, NaN, 4.0, NaN])
-        @test_throws ArgumentError IOM.to_dataframe(sparse, key, 1:2)
+        dense = IOM._to_dense_output(SparseAxisArray(contents), 1:4)
+        @test axes(dense) == (["a", "b"], 1:4)
+        @test isequal(dense["a", :].data, [1.0, NaN, 3.0, NaN])
+        @test isequal(dense["b", :].data, [2.0, NaN, 4.0, NaN])
     end
 
-    @testset "to_dataframe - DenseAxisArray ignores the time steps" begin
-        key = IOM.ConstraintKey(TestConstraintType, IS.TestComponent)
+    @testset "_to_dense_output - SparseAxisArray columns follow the allocated labels" begin
+        # As tuples ("a", 2) < ("a", 10), but as encoded labels "a__10" < "a__2".
+        sparse = SparseAxisArray(Dict(("a", 2, 1) => 2.0, ("a", 10, 1) => 10.0))
+        dense = IOM._to_dense_output(sparse, 1:1)
+        @test axes(dense, 1) == only(IOM.get_column_names_from_axis_array(sparse))
+        @test dense["a__2", 1] == 2.0
+        @test dense["a__10", 1] == 10.0
+    end
+
+    @testset "_to_dense_output - SparseAxisArray with no entries" begin
+        dense =
+            IOM._to_dense_output(SparseAxisArray(Dict{Tuple{String, Int}, Float64}()), 1:1)
+        @test axes(dense) == (String[], 1:1)
+    end
+
+    @testset "_to_dense_output - rejects a key whose last element is not a time step" begin
+        # Keyed (name, t, stage): the stage sits where the time step belongs.
+        misordered = SparseAxisArray(Dict(("a", 1, 2) => 1.0))
+        @test_throws ArgumentError IOM._to_dense_output(misordered, 1:1)
+    end
+
+    @testset "_to_dense_output - DenseAxisArray passes through" begin
         dense = DenseAxisArray([1.0 2.0; 3.0 4.0], ["a", "b"], 1:2)
-        @test IOM.to_dataframe(dense, key, 1:2) == IOM.to_dataframe(dense, key)
+        @test IOM._to_dense_output(dense, 1:2) === dense
     end
 
     @testset "get_column_names_from_axis_array - 1D String axis" begin

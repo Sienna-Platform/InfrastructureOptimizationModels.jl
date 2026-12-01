@@ -26,9 +26,8 @@ end
 
 @testset "EmulationModelStore sparse 3D container write/read round trip" begin
     # Reserve-style containers are sparse and keyed `(service, device, time)`; the store
-    # flattens the leading dims to encoded `"service__device"` columns. This mirrors the
-    # DecisionModelStore path but the EmulationModelStore write must line the flattened
-    # rows up with the pre-allocated dataset (`set_value!` copies positionally).
+    # write loops flatten the leading dims to encoded `"service__device"` columns, which
+    # must line up with the pre-allocated dataset (`set_value!` copies positionally).
     store = IOM.EmulationModelStore()
     key = IOM.VariableKey(TestVariableType, MockComponentType)
     values = Dict(
@@ -43,7 +42,8 @@ end
     storage = DenseAxisArray(fill(NaN, length(cols), 1), cols, 1:1)
     IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(storage))
 
-    IOM.write_output!(store, :variables, key, 1, Dates.DateTime(2024, 1, 1), sparse)
+    dense = IOM._to_dense_output(sparse, 1:1)
+    IOM.write_output!(store, :variables, key, 1, Dates.DateTime(2024, 1, 1), dense)
     out = IOM.read_outputs(store, key)
 
     @test out["s1__d1", 1] == 1.0

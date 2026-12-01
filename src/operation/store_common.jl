@@ -16,7 +16,7 @@ function _export_container_output!(
     update_timestamp::Dates.DateTime,
     data,
 )
-    df = to_dataframe(data, key, 1:(export_params.horizon_count))
+    df = to_dataframe(data, key)
     time_col =
         range(index; length = export_params.horizon_count, step = export_params.resolution)
     DataFrames.insertcols!(df, 1, :DateTime => time_col)
@@ -93,6 +93,7 @@ function write_model_dual_outputs!(
     export_params::Union{ExportParameters, Nothing},
 ) where {T <: AbstractOptimizationModel}
     container = get_optimization_container(model)
+    time_steps = get_time_steps(container)
     model_name = get_name(model)
     if !isnothing(export_params)
         exports_path = joinpath(export_params.exports_path, "duals")
@@ -101,7 +102,7 @@ function write_model_dual_outputs!(
 
     for (key, constraint) in get_duals(container)
         !should_write_resulting_value(key) && continue
-        data = jump_value.(constraint)
+        data = _to_dense_output(jump_value.(constraint), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -127,6 +128,7 @@ function write_model_parameter_outputs!(
     export_params::Union{ExportParameters, Nothing},
 ) where {T <: AbstractOptimizationModel}
     container = get_optimization_container(model)
+    time_steps = get_time_steps(container)
     model_name = get_name(model)
     if !isnothing(export_params)
         exports_path = joinpath(export_params.exports_path, "parameters")
@@ -136,7 +138,7 @@ function write_model_parameter_outputs!(
     parameters = get_parameters(container)
     for (key, param_container) in parameters
         !should_write_resulting_value(key) && continue
-        data = calculate_parameter_values(param_container)
+        data = _to_dense_output(calculate_parameter_values(param_container), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -167,6 +169,7 @@ function write_model_variable_outputs!(
     export_params::Union{ExportParameters, Nothing},
 ) where {T <: AbstractOptimizationModel}
     container = get_optimization_container(model)
+    time_steps = get_time_steps(container)
     model_name = get_name(model)
     if !isnothing(export_params)
         exports_path = joinpath(export_params.exports_path, "variables")
@@ -175,7 +178,7 @@ function write_model_variable_outputs!(
 
     for key in keys(get_variables(container))
         !should_write_resulting_value(key) && continue
-        data = lookup_value(container, key)
+        data = _to_dense_output(lookup_value(container, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -206,6 +209,7 @@ function write_model_aux_variable_outputs!(
     export_params::Union{ExportParameters, Nothing},
 ) where {T <: AbstractOptimizationModel}
     container = get_optimization_container(model)
+    time_steps = get_time_steps(container)
     model_name = get_name(model)
     if !isnothing(export_params)
         exports_path = joinpath(export_params.exports_path, "aux_variables")
@@ -214,7 +218,7 @@ function write_model_aux_variable_outputs!(
 
     for (key, variable) in get_aux_variables(container)
         !should_write_resulting_value(key) && continue
-        data = jump_value.(variable)
+        data = _to_dense_output(jump_value.(variable), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -245,6 +249,7 @@ function write_model_expression_outputs!(
     export_params::Union{ExportParameters, Nothing},
 ) where {T <: AbstractOptimizationModel}
     container = get_optimization_container(model)
+    time_steps = get_time_steps(container)
     model_name = get_name(model)
     if !isnothing(export_params)
         exports_path = joinpath(export_params.exports_path, "expressions")
@@ -253,7 +258,7 @@ function write_model_expression_outputs!(
 
     for key in keys(get_expressions(container))
         !should_write_resulting_value(key) && continue
-        data = lookup_value(container, key)
+        data = _to_dense_output(lookup_value(container, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&

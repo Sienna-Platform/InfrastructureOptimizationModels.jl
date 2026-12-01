@@ -140,17 +140,29 @@ function _to_matrix(
     return data
 end
 
-to_matrix(array::SparseAxisArray) = to_matrix(array, _sparse_time_steps(array))
-
-function to_matrix(
-    array::SparseAxisArray{T, N, K},
-    time_steps::UnitRange{Int},
-) where {T, N, K <: NTuple{N, Any}}
+function to_matrix(array::SparseAxisArray{T, N, K}) where {T, N, K <: NTuple{N, Any}}
     # Don't use get_column_names_from_axis_array to avoid additional string conversion
     # TODO: I don't understand why we have two mechanisms of creating columns.
     # Why does get_column_names_from_axis_array rely on encode_tuple_to_column?
     columns = sort!(unique!([k[1:(N - 1)] for k in keys(array.data)]))
-    return _to_matrix(array, columns, time_steps)
+    return _to_matrix(array, columns, _sparse_time_steps(array))
+end
+
+_to_dense_output(array, ::UnitRange{Int}) = array
+
+# The stores and the output readers hold a sparse result as a 2D dense array: one column
+# per label `get_column_names_from_axis_array` gives it, which are the labels and order
+# `initialize_storage!` allocates, and one row per step of `time_steps`.
+function _to_dense_output(
+    array::SparseAxisArray{T, N, K},
+    time_steps::UnitRange{Int},
+) where {T, N, K <: NTuple{N, Any}}
+    labels = Vector{String}(only(get_column_names_from_axis_array(array)))
+    column_of_label =
+        Dict(encode_tuple_to_column(k[1:(N - 1)]) => k[1:(N - 1)] for k in keys(array.data))
+    columns = [column_of_label[label] for label in labels]
+    matrix = _to_matrix(array, columns, time_steps)
+    return DenseAxisArray(permutedims(matrix), labels, time_steps)
 end
 
 """
@@ -285,23 +297,15 @@ function to_dataframe(
     return DataFrame(Symbol(cols[1]) => array.data)
 end
 
-to_dataframe(array::SparseAxisArray, key::OptimizationContainerKey) =
-    to_dataframe(array, key, _sparse_time_steps(array))
-
-# A dense array holds every step on its own axis.
-to_dataframe(array, key::OptimizationContainerKey, ::UnitRange{Int}) =
-    to_dataframe(array, key)
-
 function to_dataframe(
     array::SparseAxisArray{T, N, K},
     key::OptimizationContainerKey,
-    time_steps::UnitRange{Int},
 ) where {T, N, K <: NTuple{N, Any}}
     # Order raw tuples once for both matrix columns and labels; sorting encoded strings
     # separately diverges for mixed-type keys (`("a",2)<("a",10)` but `"a__10"<"a__2"`).
     tuple_columns = sort!(unique!([k[1:(N - 1)] for k in keys(array.data)]))
     return DataFrame(
-        _to_matrix(array, tuple_columns, time_steps),
+        _to_matrix(array, tuple_columns, _sparse_time_steps(array)),
         encode_tuple_to_column.(tuple_columns),
     )
 end

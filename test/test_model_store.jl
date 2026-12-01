@@ -98,30 +98,108 @@ end
     end
 
     @testset "DecisionModelStore keeps every time step of a sparse result" begin
-        store = IOM.DecisionModelStore()
-        key = IOM.ConstraintKey(TestConstraintType, MockComponentType)
+        container = mock_output_container(1:4)
+        # No entry at steps 2 and 4, so neither the gap nor the trailing step has a trace.
+        key = add_sparse_variable_result!(
+            container,
+            Dict(("a", 1) => 1.0, ("b", 1) => 2.0, ("a", 3) => 3.0, ("b", 3) => 4.0),
+            String[],
+            Int[],
+        )
         index = Dates.DateTime(2024, 1, 1)
-        # Allocated as `initialize_storage!` does: one row per step of the horizon.
-        store.duals[key] = valtype(store.duals)()
-        store.duals[key][index] = fill!(
-            DenseAxisArray{Float64}(undef, ["c1__a", "c1__b"], 1:4),
-            NaN,
+        # A store that allocates only an empty slot per key, as PowerSimulations' does.
+        store = IOM.DecisionModelStore()
+        store.variables[key] = valtype(store.variables)()
+        IOM.write_model_variable_outputs!(
+            store, MockOutputModel(container), index, index, nothing,
         )
-        # No entry at steps 2 and 4.
-        sparse = SparseAxisArray(
-            Dict(
-                ("c1", "a", 1) => 1.0,
-                ("c1", "b", 1) => 2.0,
-                ("c1", "a", 3) => 3.0,
-                ("c1", "b", 3) => 4.0,
-            ),
-        )
-        IOM.write_output!(store, :test, key, index, index, sparse)
 
         result = IOM.read_outputs(store, key; index = index)
-        @test axes(result) == (["c1__a", "c1__b"], 1:4)
-        @test isequal(result["c1__a", :].data, [1.0, NaN, 3.0, NaN])
-        @test isequal(result["c1__b", :].data, [2.0, NaN, 4.0, NaN])
+        @test axes(result) == (["a", "b"], 1:4)
+        @test isequal(result["a", :].data, [1.0, NaN, 3.0, NaN])
+        @test isequal(result["b", :].data, [2.0, NaN, 4.0, NaN])
+    end
+
+    @testset "EmulationModelStore writes a sparse result with no entry at the step" begin
+        container = mock_output_container(1:1)
+        key = add_sparse_variable_result!(
+            container, Dict{Tuple{String, Int}, Float64}(), String[], Int[],
+        )
+        store = IOM.EmulationModelStore()
+        params = IOM.ModelStoreParams(
+            2, 1, Dates.Millisecond(Dates.Hour(1)), Dates.Millisecond(Dates.Hour(1)),
+            100.0, Base.UUID(0),
+        )
+        IOM.initialize_storage!(store, container, params)
+        IOM.write_model_variable_outputs!(
+            store, MockOutputModel(container), 1, Dates.DateTime(2024, 1, 1), nothing,
+        )
+        @test size(IOM.read_outputs(store, key)) == (0, 2)
+    end
+
+    @testset "EmulationModelStore keeps mixed-type key columns on their labels" begin
+        container = mock_output_container(1:1)
+        # As tuples ("a", 2) < ("a", 10), but as encoded labels "a__10" < "a__2".
+        key = add_sparse_variable_result!(
+            container,
+            Dict(("a", 2, 1) => 2.0, ("a", 10, 1) => 10.0),
+            String[],
+            Int[],
+            Int[],
+        )
+        store = IOM.EmulationModelStore()
+        params = IOM.ModelStoreParams(
+            1, 1, Dates.Millisecond(Dates.Hour(1)), Dates.Millisecond(Dates.Hour(1)),
+            100.0, Base.UUID(0),
+        )
+        IOM.initialize_storage!(store, container, params)
+        IOM.write_model_variable_outputs!(
+            store, MockOutputModel(container), 1, Dates.DateTime(2024, 1, 1), nothing,
+        )
+        result = IOM.read_outputs(store, key)
+        @test result["a__2", 1] == 2.0
+        @test result["a__10", 1] == 10.0
+    end
+
+    @testset "EmulationModelStore rejects columns that differ from its storage" begin
+        store = IOM.EmulationModelStore()
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        storage = DenseAxisArray(fill(NaN, 2, 1), ["a", "b"], 1:1)
+        IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(storage))
+        swapped = DenseAxisArray(reshape([2.0, 1.0], 2, 1), ["b", "a"], 1:1)
+        @test_throws ArgumentError IOM.write_output!(
+            store, :variables, key, 1, Dates.DateTime(2024, 1, 1), swapped,
+        )
+    end
+
+    @testset "read_duals and read_expressions keep every time step of a sparse result" begin
+        container = mock_output_container(1:3)
+        jump_model = IOM.get_jump_model(container)
+        x = IOM.add_variable_container!(
+            container, TestVariableType, MockThermalGen, String[], Int[]; sparse = true,
+        )
+        floor = IOM.add_constraints_container!(
+            container, TestConstraintType, MockThermalGen, String[], Int[];
+            sparse = true,
+        )
+        total = IOM.add_expression_container!(
+            container, TestExpressionType, MockThermalGen, String[], Int[];
+            sparse = true,
+        )
+        # Only step 2 has a row; steps 1 and 3 read NaN.
+        x["a", 2] = JuMP.@variable(jump_model)
+        floor["a", 2] = JuMP.@constraint(jump_model, x["a", 2] >= 5.0)
+        total["a", 2] = JuMP.AffExpr(0.0, x["a", 2] => 2.0)
+        IOM.get_duals(container)[IOM.ConstraintKey(TestConstraintType, MockThermalGen)] =
+            floor
+        JuMP.@objective(jump_model, Min, x["a", 2])
+        JuMP.set_optimizer(jump_model, HiGHS_optimizer)
+        JuMP.optimize!(jump_model)
+
+        duals = only(values(IOM.read_duals(container)))
+        @test isequal(duals[!, "a"], [NaN, 1.0, NaN])
+        expressions = only(values(IOM.read_expressions(container)))
+        @test isequal(expressions[!, "a"], [NaN, 10.0, NaN])
     end
 
     @testset "optimizer stats are read and written the same way for every store" begin
