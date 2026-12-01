@@ -31,6 +31,7 @@ const LOG_BANNER_WIDTH = 80
 
 include("../mocks/mock_system.jl")
 include("../mocks/mock_components.jl")
+include("../mocks/mock_pwl_senses.jl")
 
 struct MockPowerEqualityConstraint <: IOM.ConstraintType end
 struct MockKCLConstraint <: IOM.ConstraintType end
@@ -369,25 +370,36 @@ function build_mip_model(
 
     pwl_link_constraints = IOM.add_constraints_container!(
         container,
-        IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+        MockCostBlockConstraint,
         MockNetworkNode,
         net.gen_nodes,
         time_steps,
+    )
+    pwl_width_constraints = IOM.add_constraints_container!(
+        container,
+        MockCostWidthConstraint,
+        MockNetworkNode,
+        net.gen_nodes,
+        1:1,
+        time_steps;
+        sparse = true,
     )
     for g in net.gen_nodes
         breakpoints = vcat(0.0, cumsum(net.segment_widths[g]))
         pwl_vars = IOM.add_pwl_variables_delta!(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOffer,
+            MockCostBlockVariable,
             MockNetworkNode,
             g,
             1,
             net.K;
             upper_bound = Inf,
         )
-        IOM.add_pwl_block_offer_constraints!(
+        IOM.add_pwl_block_constraints!(
+            MockCostSense(),
             jump_model,
             pwl_link_constraints,
+            pwl_width_constraints,
             g,
             1,
             Pg[g, 1],

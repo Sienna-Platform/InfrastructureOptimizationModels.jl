@@ -1,4 +1,4 @@
-# Incremental piecewise linear (PWL) formulation.
+# Piecewise linear (PWL) formulation with ordered segment variables.
 #
 # This implements the incremental method for PWL approximation using δ (interpolation)
 # and z (binary ordering) variables. Retained for downstream compatibility (POM HVDC models).
@@ -250,7 +250,7 @@ function _add_generic_incremental_interpolation_constraint!(
                 )
             )
 
-            # Incremental ordering constraints using binary variables (SOS2)
+            # Segment ordering constraints using binary variables (SOS2)
             # These ensure that δᵢ₊₁ ≤ zᵢ ≤ δᵢ, which maintains the incremental property:
             # segments must be filled in order (δ₁ before δ₂, δ₂ before δ₃, etc.)
             for i in 1:(num_segments - 1)

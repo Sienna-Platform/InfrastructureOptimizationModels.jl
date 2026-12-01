@@ -54,7 +54,7 @@ flowchart LR
 
     subgraph IOM ["InfrastructureOptimizationModels (IOM)"]
         Lambda["Lambda Formulation\n(convex combination)"]
-        Delta["Delta Formulation\n(block offers)"]
+        Delta["Delta Formulation\n(block variables)"]
         Obj["JuMP Objective"]
     end
 
@@ -161,9 +161,10 @@ include a ``P_{\min}`` offset:
 | [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves                   |
 | [`add_variable_cost_to_objective!`](@ref)   | Entry point — orchestrates variables, constraints, and cost |
 
-## Delta Formulation (Incremental / Block Offers)
+## Delta Formulation (Incremental / Block)
 
-Used by `MarketBidCost` and `ImportExportCost` offer curves.
+Used by POM for offer curves such as `MarketBidCost` and `ImportExportCost`, and for
+`CostCurve{TimeSeriesPiecewiseIncrementalCurve}`.
 
 The delta formulation assigns a variable ``\delta_k`` to each **segment**, representing
 how much of that segment has been used. Think of it as filling buckets: fill the cheapest
@@ -216,47 +217,80 @@ before expensive ones, so no SOS2 constraints or binary variables are needed. Th
 the common case in power systems, where generator marginal costs are typically
 increasing.
 
-### Direction: Incremental vs Decremental
+### Cost Senses
 
-The delta formulation supports two directions:
+IOM does not know whether a curve prices supply or demand. A **cost sense** carries that
+difference. A sense is a subtype of [`AbstractPiecewiseLinearCostSense`](@ref). A domain
+package such as POM defines the concrete senses and the concrete parameter, variable and
+constraint types that go with them. For example, POM defines an incremental sense for
+power produced and a decremental sense for power consumed. IOM defines only the abstract
+types and the interface below.
 
-  - **Incremental (supply):** Represents power *produced*. The generator fills segments
-    from low to high cost. Uses `PiecewiseLinearBlockIncrementalOffer` variables.
-  - **Decremental (demand):** Represents power *consumed*. The load fills segments from
-    high to low willingness-to-pay. Uses `PiecewiseLinearBlockDecrementalOffer` variables.
+A sense implements seven functions:
 
-POM determines which direction to use based on the device type and formulation.
+| Function                             | Returns                                                        |
+|:------------------------------------ |:-------------------------------------------------------------- |
+| [`get_slope_parameter`](@ref)        | The slope parameter type                                       |
+| [`get_breakpoint_parameter`](@ref)   | The breakpoint parameter type                                  |
+| [`get_block_variable`](@ref)         | The block (``\delta_k``) variable type                         |
+| [`get_block_constraint`](@ref)       | The linking constraint type                                    |
+| [`get_block_width_constraint`](@ref) | The width constraint type that pairs with a linking type       |
+| [`get_objective_sign`](@ref)         | `OBJECTIVE_FUNCTION_POSITIVE` or `OBJECTIVE_FUNCTION_NEGATIVE` |
+| [`get_pwl_cost_curve`](@ref)         | The `IS.CostCurve` of a component that the sense reads         |
+
+A positive sign marks a cost that the optimizer minimizes, so the curve must be convex.
+A negative sign marks a benefit, so the curve must be concave.
+[`validate_pwl_cost_curve`](@ref) and [`validate_pwl_cost_data`](@ref) check this.
+
+A sense can also override three hooks. Each has a default.
+
+  - [`get_pwl_block_key`](@ref) and [`get_pwl_link_key`](@ref) set the container keys
+    of the block variables and of the linking rows. A sense can add a prefix to the key.
+  - [`validate_pwl_breakpoints`](@ref) rejects breakpoints that the sense cannot accept.
+    The driver calls it at each time step.
+  - [`add_pwl_term_to_objective!`](@ref) adds the cost term to the production cost
+    expression and to the invariant or variant objective.
 
 ### Variables and Constraints
 
-| Container Type                                           | Description                            |
-|:-------------------------------------------------------- |:-------------------------------------- |
-| [`PiecewiseLinearBlockIncrementalOffer`](@ref)           | Delta variables for incremental offers |
-| [`PiecewiseLinearBlockDecrementalOffer`](@ref)           | Delta variables for decremental offers |
-| [`PiecewiseLinearBlockIncrementalOfferConstraint`](@ref) | Linking + capacity for incremental     |
-| [`PiecewiseLinearBlockDecrementalOfferConstraint`](@ref) | Linking + capacity for decremental     |
+| Container Type                                        | Description                            |
+|:----------------------------------------------------- |:-------------------------------------- |
+| [`AbstractPiecewiseLinearSlopeParameter`](@ref)       | Slopes of the time-varying curve       |
+| [`AbstractPiecewiseLinearBreakpointParameter`](@ref)  | Breakpoints of the time-varying curve  |
+| [`AbstractPiecewiseLinearBlockVariable`](@ref)        | Delta variables of a sense             |
+| [`AbstractPiecewiseLinearBlockConstraint`](@ref)      | Linking constraint of a sense          |
+| [`AbstractPiecewiseLinearBlockWidthConstraint`](@ref) | Segment capacity constraint of a sense |
 
 ### Public API
 
-| Function                                   | Role                                                     |
-|:------------------------------------------ |:-------------------------------------------------------- |
-| [`add_pwl_variables!`](@ref)               | Creates ``n`` delta variables per time step              |
-| [`add_pwl_term!`](@ref)                    | Orchestrates variables, constraints, and cost expression |
-| [`get_pwl_cost_expression`](@ref)          | Builds ``\sum m_k \, \delta_k`` cost expression          |
-| [`add_pwl_block_offer_constraints!`](@ref) | Low-level block-offer constraint builder                 |
-| [`add_variable_cost_to_objective!`](@ref)  | Entry point for offer curve costs                        |
+| Function                                | Role                                                         |
+|:--------------------------------------- |:------------------------------------------------------------ |
+| [`add_pwl_cost_term!`](@ref)            | Driver. Adds the cost term of a component for each time step |
+| [`add_pwl_cost_step!`](@ref)            | Adds the term of one component at one time step              |
+| [`add_pwl_block_constraints!`](@ref)    | Low-level linking and width constraint builder               |
+| [`get_pwl_data`](@ref)                  | Breakpoints and slopes on the system base                    |
+| [`get_raw_pwl_data`](@ref)              | Breakpoints and slopes as stored                             |
+| [`is_nontrivial_curve`](@ref)           | Tells a real curve from the zero placeholder curve           |
+| [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
+| [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
+| [`add_pwl_constraint_delta!`](@ref)     | Builds the linking row with the minimum power offset         |
+
+`add_pwl_cost_term!` has two entries. One entry reads the curve that `get_pwl_cost_curve`
+returns. The other takes the curve as an argument. A static curve gives a term in the
+invariant objective. A time series curve reads the slope and breakpoint parameters and
+gives a term in the variant objective.
 
 ## Comparison
 
-|                      | Lambda (``\lambda``)               | Delta (``\delta``)                  |
-|:-------------------- |:---------------------------------- |:----------------------------------- |
-| **Thinks about**     | Breakpoints (the dots)             | Segments (the lines)                |
-| **Variables**        | ``n + 1`` (one per breakpoint)     | ``n`` (one per segment)             |
-| **Output equation**  | ``p = \sum \lambda_i \, P_i``      | ``p = \sum \delta_k + P_{\min}``    |
-| **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``   | ``C = \sum m_k \, \delta_k``        |
-| **Adjacency rule**   | Must be enforced explicitly (SOS2) | Often automatic (convex case)       |
-| **Binary variables** | Usually needed (non-convex)        | Often not needed (convex case)      |
-| **Used by**          | `CostCurve`, `FuelCurve`           | `MarketBidCost`, `ImportExportCost` |
+|                      | Lambda (``\lambda``)               | Delta (``\delta``)                                             |
+|:-------------------- |:---------------------------------- |:-------------------------------------------------------------- |
+| **Thinks about**     | Breakpoints (the dots)             | Segments (the lines)                                           |
+| **Variables**        | ``n + 1`` (one per breakpoint)     | ``n`` (one per segment)                                        |
+| **Output equation**  | ``p = \sum \lambda_i \, P_i``      | ``p = \sum \delta_k + P_{\min}``                               |
+| **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``   | ``C = \sum m_k \, \delta_k``                                   |
+| **Adjacency rule**   | Must be enforced explicitly (SOS2) | Often automatic (convex case)                                  |
+| **Binary variables** | Usually needed (non-convex)        | Often not needed (convex case)                                 |
+| **Used by**          | `CostCurve`, `FuelCurve`           | Static and time series incremental curves (market bids in POM) |
 
 ## When Does the Choice Matter?
 
@@ -273,15 +307,15 @@ the correct ordering. In that case the lambda formulation is the traditional cho
 
 The following table summarizes which cost data types route to which PWL formulation:
 
-| Cost Data Type                                   | Formulation        | Notes                                       |
-|:------------------------------------------------ |:------------------ |:------------------------------------------- |
-| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                   |
-| `FuelCurve{PiecewisePointCurve}`                 | Lambda             | Fuel consumption curve x fuel price         |
-| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first    |
-| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first    |
-| `MarketBidCost` (offer curves)                   | Delta              | Slopes + breakpoints; supports time-varying |
-| `ImportExportCost` (offer curves)                | Delta              | Import/export block offers                  |
-| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying     |
+| Cost Data Type                                   | Formulation        | Notes                                    |
+|:------------------------------------------------ |:------------------ |:---------------------------------------- |
+| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                |
+| `FuelCurve{PiecewisePointCurve}`                 | Lambda             | Fuel consumption curve x fuel price      |
+| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first |
+| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first |
+| `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying     |
+| `ImportExportCost` (offer curves)                | Delta              | Routed by POM                            |
+| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying  |
 
 ```mermaid
 flowchart TD
@@ -310,7 +344,7 @@ flowchart TB
         A1["Detect cost type on device"]
         A2["Validate cost data"]
         A3["Populate parameter containers\n(slopes, breakpoints per time step)"]
-        A4["Implement proportional_cost\nfor each device type"]
+        A4["Define the cost senses\nand implement proportional_cost\nfor each device type"]
         A5["Override objective_function_multiplier\n(e.g., -1 for loads)"]
     end
 
@@ -319,7 +353,7 @@ flowchart TB
         B2["Add linking and capacity\nconstraints"]
         B3["Build cost expressions"]
         B4["Route to invariant or\nvariant objective"]
-        B5["process_market_bid_parameters!\n(orchestration)"]
+        B5["add_pwl_cost_term!\n(driver)"]
     end
 
     A1 --> B5
@@ -338,10 +372,11 @@ flowchart TB
   - Mathematical formulations (lambda, delta)
   - PWL variable and constraint creation
   - Objective expression building
-  - Parameter orchestration (`process_market_bid_parameters!`, `process_import_export_parameters!`)
+  - The PWL driver `add_pwl_cost_term!` and the sense interface it calls
 
 **POM provides:**
 
+  - The concrete cost senses and their parameter, variable and constraint types
   - Device-specific cost routing (`add_variable_cost_to_objective!` overloads)
   - Parameter population (`add_parameters!` implementations)
   - Cost term extraction (`proportional_cost` implementations)

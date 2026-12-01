@@ -964,8 +964,8 @@ end
 """
 Key tuple type for the empty `SparseAxisArray` auto-created for a `SparseVariableType`.
 
-Defaults to the 3D device-offer PWL shape `(device_name, segment, time)`. A variable type
-that needs an extra axis - e.g. a per-service reserve offer keyed
+Defaults to the 3D device PWL shape `(device_name, segment, time)`. A variable type
+that needs an extra axis - e.g. a per-service reserve block keyed
 `(service_name, device_name, segment, time)` - overrides this method to widen the key. Downstream
 packages extend it for their own sparse variable types.
 """

@@ -73,8 +73,7 @@ Given a `PiecewisePointCurve` with breakpoints ``(P_i, C_i)``, this function:
 Returns a vector of cost expressions, one per time step, which the caller adds to the
 objective function.
 
-See also: [`add_pwl_term_delta!`](@ref) for the delta (block-offer) formulation used by
-`MarketBidCost`.
+See also: [`add_pwl_cost_term!`](@ref) for the delta (block) formulation.
 """
 function add_pwl_term_lambda!(
     container::OptimizationContainer,

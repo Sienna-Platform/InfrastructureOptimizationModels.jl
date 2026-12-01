@@ -1,20 +1,16 @@
 #################################################################################
 # Value Curve Objective Function: Delta PWL Formulation
 #
-# Objective function formulations for ValueCurve-based offer curves using the
-# delta (incremental/block) PWL method. IOM owns the generic pieces:
-#   * `OfferDirection` dispatch tables (parameter / variable / constraint types)
+# Objective function formulations for ValueCurve-based cost curves using the
+# delta (block) PWL method. IOM owns the generic pieces:
 #   * `_consider_parameter` generics
-#   * IS-only PWL predicates (`is_nontrivial_offer`, `curvity_check`)
-#   * The PSY-free time-series delta PWL path
-#     (`add_variable_cost_to_objective!` for `IS.CostCurve{IS.TimeSeriesPiecewiseIncrementalCurve}`
-#      and `_add_ts_incremental_pwl_cost!`)
+#   * IS-only PWL predicates (`is_nontrivial_curve`)
+#   * The PSY-free delta PWL driver `add_pwl_cost_term!` for static and time series curves
 #   * Abstract extension points (stubs) for the PSY orchestration that lives in
 #     downstream packages.
 #
-# PSY-specific orchestration (accessor wrappers for MBC / IEC, validation,
-# parameter processing, the static `add_pwl_term_delta!` entry point) lives in
-# POM's `common_models/market_bid_plumbing.jl`.
+# PSY-specific orchestration (accessor wrappers, validation, parameter processing)
+# lives in downstream packages.
 #################################################################################
 
 #################################################################################
@@ -22,71 +18,6 @@
 # Declared here so IOM can call them generically; downstream packages (POM)
 # add methods for PSY-specific cost types.
 #################################################################################
-
-"""
-    get_offer_curves(direction, device_or_cost)
-
-Return the output/input offer curve(s) for the given direction. POM provides
-methods dispatching on `PSY.StaticInjection` and `PSY.OfferCurveCost`.
-"""
-function get_offer_curves end
-
-"""
-    get_initial_input(direction, device)
-
-Return the `initial_input` scalar (cost at minimum) from the direction's side of
-the offer curve. POM provides methods dispatching on `PSY.StaticInjection`.
-"""
-function get_initial_input end
-
-"""
-    validate_occ_component(::Type{<:ParameterType}, device)
-
-Validate that `device` can be processed by the given offer-curve-cost parameter.
-POM provides overloads per device type.
-"""
-function validate_occ_component end
-
-"""
-    validate_occ_breakpoints_slopes(device, direction)
-
-Validate breakpoints/slopes on the given direction's offer curve.
-"""
-function validate_occ_breakpoints_slopes end
-
-"""
-    _get_parameter_field(::Type{<:ParameterType}, op_cost)
-
-Extract the raw field corresponding to this parameter type from an operation
-cost object. POM provides overloads.
-"""
-function _get_parameter_field end
-
-"""
-    _get_pwl_data(direction, container, component, time)
-
-Return `(breakpoints, slopes)` for the given component at the given time step,
-ready for unit conversion. POM's static-curve overload forwards to
-`_get_raw_pwl_data`.
-"""
-function _get_pwl_data end
-
-"""
-    _get_raw_pwl_data(direction, container, ComponentType, name, cost_data, time)
-
-Return `(breakpoint_cost, slope_cost, unit_system)`. The IS-backed TS method
-lives here in IOM; the static `CostCurve{PiecewiseIncrementalCurve}` method is
-provided by POM.
-"""
-function _get_raw_pwl_data end
-
-"""
-    add_pwl_term_delta!(direction, container, component, cost_function, ::Type{VariableType}, ::Type{Formulation})
-
-Add the delta PWL objective term for a static cost function. POM provides the
-method dispatching on `PSY.OfferCurveCost`.
-"""
-function add_pwl_term_delta! end
 
 """
     add_vom_cost_to_objective!(container, ::Type{VariableType}, component, op_cost, ::Type{Formulation})
@@ -97,34 +28,8 @@ cost of a device formulation. Not exported. Extend it as
 """
 function add_vom_cost_to_objective! end
 
-"Default: most formulations use incremental offers. POM overrides for loads."
-function _vom_offer_direction end
-
 "Predicate: is this op_cost time-series-backed? POM extends for TS types."
 _is_time_series_cost(::Any) = false
-
-#################################################################################
-# Section 2: OfferDirection Type Dispatch Table
-# Maps OfferDirection to the appropriate parameter/variable/constraint types.
-#################################################################################
-
-_slope_param(::IncrementalOffer) = IncrementalPiecewiseLinearSlopeParameter
-_slope_param(::DecrementalOffer) = DecrementalPiecewiseLinearSlopeParameter
-
-_breakpoint_param(::IncrementalOffer) = IncrementalPiecewiseLinearBreakpointParameter
-_breakpoint_param(::DecrementalOffer) = DecrementalPiecewiseLinearBreakpointParameter
-
-_block_offer_var(::IncrementalOffer) = PiecewiseLinearBlockIncrementalOffer
-_block_offer_var(::DecrementalOffer) = PiecewiseLinearBlockDecrementalOffer
-
-_block_offer_constraint(::IncrementalOffer) = PiecewiseLinearBlockIncrementalOfferConstraint
-_block_offer_constraint(::DecrementalOffer) = PiecewiseLinearBlockDecrementalOfferConstraint
-
-_block_width_constraint(::IncrementalOffer) = PiecewiseLinearBlockIncrementalWidthConstraint
-_block_width_constraint(::DecrementalOffer) = PiecewiseLinearBlockDecrementalWidthConstraint
-
-_objective_sign(::IncrementalOffer) = OBJECTIVE_FUNCTION_POSITIVE
-_objective_sign(::DecrementalOffer) = OBJECTIVE_FUNCTION_NEGATIVE
 
 #################################################################################
 # Section 3: _consider_parameter (generic versions)
@@ -163,59 +68,49 @@ _consider_parameter(
 ) where {T, D} = true
 
 #################################################################################
-# Section 4: Curvity + IS-only predicates
+# Section 4: IS-only predicates
 #################################################################################
 
-curvity_check(::IncrementalOffer, x) = IS.is_convex(x)
-curvity_check(::DecrementalOffer, x) = IS.is_concave(x)
-expected_curvity(::IncrementalOffer) = "convex"
-expected_curvity(::DecrementalOffer) = "concave"
-
 """
-Is this offer curve carrying meaningful data, as opposed to the default
-`ZERO_OFFER_CURVE` placeholder that PSY assigns to unused sides of a
-`MarketBidCost` / `ImportExportCost`? Only used for load formulations.
+Does this cost curve carry data, as opposed to the zero placeholder curve that a
+downstream package assigns to an unused side of a cost? Only used for load formulations.
 """
-function is_nontrivial_offer(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
+function is_nontrivial_curve(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
     lo, hi = IS.get_domain(IS.get_function_data(IS.get_value_curve(curve)))
     return hi > lo
 end
-# A TS-backed offer side is the absent/placeholder side of a one-sided participant
-# (a load with no supply offer, or a generator with no demand offer) when it carries
-# the reserved zero association id — the store mints ids from 1, so a real key can
-# never be zero. Any store-minted key references a real forecast, so it is a genuine
-# offer. This is the TS analog of the static `ZERO_OFFER_CURVE` placeholder check
-# above, until the static-or-TS union offer fields (the convention PSY's ORDC
-# `variable` field already uses) reach the TS bid costs and the absent side becomes
-# the static placeholder itself.
-function is_nontrivial_offer(curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve})
+# A time series curve is the placeholder side of a one-sided participant when it carries
+# the reserved zero association id. The store mints ids from 1, so a real key is never
+# zero. Any store-minted key references a real forecast. This is the time series analog
+# of the static placeholder check above.
+function is_nontrivial_curve(curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve})
     return !iszero(IS.get_association_id(IS.get_time_series_key(curve)))
 end
 
 """
-    is_nontrivial_offer(container, component, curve)
+    is_nontrivial_curve(container, component, curve)
 
-Build-context form of the predicate: does this offer side carry any quantity? A caller
-holding the component and container can resolve a time-series-backed side and test the
-quantity it actually offers, instead of inferring presence from the key alone. Use this
+Build-context form of the predicate: does this curve carry any quantity? A caller
+holding the component and container can resolve a time series curve and test the
+quantity it carries, instead of inferring presence from the key alone. Use this
 form wherever both are in scope; the one-argument methods above answer from the key.
 """
-is_nontrivial_offer(
+is_nontrivial_curve(
     ::OptimizationContainer,
     ::IS.InfrastructureSystemsComponent,
     curve,
-) = is_nontrivial_offer(curve)
+) = is_nontrivial_curve(curve)
 
-# A one-sided bid may store a real but inert series on its unoffered side: every step
-# function spans zero MW. The key is genuine, so the key-only check above says "present";
-# resolving the window and applying the static method's own `hi > lo` domain test is what
-# separates an inert side from a real one.
-function is_nontrivial_offer(
+# A one-sided participant may store a real but inert series: every step function spans
+# zero MW. The key is genuine, so the key-only check above says "present". Resolving the
+# window and applying the static method's own `hi > lo` domain test separates an inert
+# series from a real one.
+function is_nontrivial_curve(
     container::OptimizationContainer,
     component::IS.InfrastructureSystemsComponent,
     curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
 )
-    is_nontrivial_offer(curve) || return false
+    is_nontrivial_curve(curve) || return false
     ts_type = get_default_time_series_type(container)
     # A thin key carries only its association id; the name the window cache is keyed by
     # lives in the owner's metadata catalog.
@@ -228,18 +123,18 @@ function is_nontrivial_offer(
         window = get_time_series_initial_values!(container, ts_type, component, ts_name)
         # `!= 0`, not `> 0`: a NaN-first curve is legal ("undefined first breakpoint") and
         # must stay genuine.
-        return any(_offer_step_span(fd) != 0.0 for fd in window)
+        return any(_curve_step_span(fd) != 0.0 for fd in window)
     end
     return false
 end
 
-function _offer_step_span(fd::IS.PiecewiseStepData)
+function _curve_step_span(fd::IS.PiecewiseStepData)
     x = IS.get_x_coords(fd)
     return last(x) - first(x)
 end
 
 # Unknown window element type: treat as genuine so callers keep their strict behavior.
-_offer_step_span(::Any) = Inf
+_curve_step_span(::Any) = Inf
 
 #################################################################################
 # Section 5: TimeSeriesValueCurve Objective Formulation (PSY-free)
@@ -247,12 +142,31 @@ _offer_step_span(::Any) = Inf
 # Reads slopes/breakpoints from pre-populated parameter containers.
 #################################################################################
 
-# TS-backed PWL data retrieval. Parameter containers for Slope/Breakpoint are
-# allocated with axes `(names, segments|points, times)`, so the 3-index lookup
-# mirrors `_fill_pwl_data_from_arrays!`. The parameter values carry the units
-# declared on the `CostCurve`, so we forward those through (don't hardcode).
-function _get_raw_pwl_data(
-    dir::OfferDirection,
+# Fill `out` with `arr[name, k, t] * mult[name, k, t]` over the middle axis.
+function _fill_scaled_parameter!(out::Vector{Float64}, arr, mult, name::String, t::Int)
+    for (i, k) in enumerate(axes(arr)[2])
+        out[i] = arr[name, k, t] * mult[name, k, t]
+    end
+    return
+end
+
+function _scaled_parameter_arrays(
+    container::OptimizationContainer,
+    ::Type{P},
+    ::Type{T},
+    meta = CONTAINER_KEY_EMPTY_META,
+) where {P <: ParameterType, T <: IS.InfrastructureSystemsComponent}
+    arr = get_parameter_array(container, P, T, meta)
+    mult = get_parameter_multiplier_array(container, P, T, meta)
+    @assert size(arr) == size(mult)
+    return arr, mult
+end
+
+# Time series PWL data retrieval. Parameter containers for Slope/Breakpoint are
+# allocated with axes `(names, segments|points, times)`. The parameter values carry the
+# units declared on the `CostCurve`, so we forward those through (don't hardcode).
+function get_raw_pwl_data(
+    sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
     ::Type{T},
     name::String,
@@ -260,161 +174,358 @@ function _get_raw_pwl_data(
     time::Int;
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {T <: IS.InfrastructureSystemsComponent}
-    SlopeParam = _slope_param(dir)
-    slope_arr = get_parameter_array(container, SlopeParam, T, meta)
-    slope_mult = get_parameter_multiplier_array(container, SlopeParam, T, meta)
-    @assert size(slope_arr) == size(slope_mult)
-    seg_axis = axes(slope_arr)[2]
-    slope_cost_component = Vector{Float64}(undef, length(seg_axis))
-    for (i, seg) in enumerate(seg_axis)
-        slope_cost_component[i] = slope_arr[name, seg, time] * slope_mult[name, seg, time]
-    end
+    slope_arr, slope_mult =
+        _scaled_parameter_arrays(container, get_slope_parameter(sense), T, meta)
+    slope_cost_component = Vector{Float64}(undef, length(axes(slope_arr)[2]))
+    _fill_scaled_parameter!(slope_cost_component, slope_arr, slope_mult, name, time)
 
-    BreakpointParam = _breakpoint_param(dir)
-    bp_arr = get_parameter_array(container, BreakpointParam, T, meta)
-    bp_mult = get_parameter_multiplier_array(container, BreakpointParam, T, meta)
-    @assert size(bp_arr) == size(bp_mult)
-    point_axis = axes(bp_arr)[2]
-    breakpoint_cost_component = Vector{Float64}(undef, length(point_axis))
-    for (i, pt) in enumerate(point_axis)
-        breakpoint_cost_component[i] = bp_arr[name, pt, time] * bp_mult[name, pt, time]
-    end
+    bp_arr, bp_mult =
+        _scaled_parameter_arrays(container, get_breakpoint_parameter(sense), T, meta)
+    breakpoint_cost_component = Vector{Float64}(undef, length(axes(bp_arr)[2]))
+    _fill_scaled_parameter!(breakpoint_cost_component, bp_arr, bp_mult, name, time)
 
     @assert_op length(slope_cost_component) == length(breakpoint_cost_component) - 1
     return breakpoint_cost_component, slope_cost_component, IS.get_power_units(cost_data)
 end
 
 """
-    add_variable_cost_to_objective!(container, ::T, component, cost_function, ::U; dir)
+    get_raw_pwl_data(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
 
-Objective function dispatch for `CostCurve{IS.TimeSeriesPiecewiseIncrementalCurve}`.
-Routes to the PSY-free delta PWL formulation that reads from parameter containers.
+Return `(breakpoints, slopes, unit_system)` read directly from a static cost curve.
 """
-function add_variable_cost_to_objective!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component::C,
-    cost_function::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
-    ::Type{U};
-    dir::OfferDirection = IncrementalOffer(),
-) where {
-    T <: VariableType,
-    C <: IS.InfrastructureSystemsComponent,
-    U <: AbstractDeviceFormulation,
-}
-    power_units = IS.get_power_units(cost_function)
-    device_base_power = get_base_power(component)
-    _add_ts_incremental_pwl_cost!(dir, container, component, T, U,
-        power_units, device_base_power)
-    return
+function get_raw_pwl_data(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
+    function_data = IS.get_function_data(IS.get_value_curve(curve))
+    return IS.get_x_coords(function_data),
+    IS.get_y_coords(function_data),
+    IS.get_power_units(curve)
 end
 
-"""
-PSY-free delta PWL objective formulation for time-series-backed incremental
-value curves. Reads slopes/breakpoints from parameter containers populated
-externally. All parameter array lookups and buffer allocations are hoisted
-before the time loop to avoid repeated dictionary lookups and allocations.
-"""
-function _add_ts_incremental_pwl_cost!(
-    dir::D,
+function _pwl_data_per_system_unit(
     container::OptimizationContainer,
-    component::C,
-    ::Type{T},
-    ::Type{U},
-    power_units::IS.AbstractUnitSystem,
-    device_base_power::Float64,
-) where {
-    D <: OfferDirection,
-    C <: IS.InfrastructureSystemsComponent,
-    T <: VariableType,
-    U <: AbstractDeviceFormulation,
-}
-    W = _block_offer_var(dir)
-    X = _block_offer_constraint(dir)
-    name = get_name(component)
-    dt = get_resolution_in_hours(container)
-    sign_dt = _objective_sign(dir) * dt
-    model_base_power = get_model_base_power(container)
-
-    # Hoist parameter array lookups out of the time loop (4 dict lookups total, not 4*T)
-    SlopeParam = _slope_param(dir)
-    BPParam = _breakpoint_param(dir)
-    slope_arr = get_parameter_array(container, SlopeParam, C)
-    slope_mult = get_parameter_multiplier_array(container, SlopeParam, C)
-    bp_arr = get_parameter_array(container, BPParam, C)
-    bp_mult = get_parameter_multiplier_array(container, BPParam, C)
-
-    # Pre-allocate buffers sized from the parameter array axes
-    seg_axis = axes(slope_arr)[2]
-    point_axis = axes(bp_arr)[2]
-    n_segments = length(seg_axis)
-    n_points = length(point_axis)
-    @assert_op n_segments == n_points - 1
-    slopes = Vector{Float64}(undef, n_segments)
-    breakpoints = Vector{Float64}(undef, n_points)
-
-    for t in get_time_steps(container)
-        _fill_pwl_data_from_arrays!(
-            slopes, breakpoints, slope_arr, slope_mult, bp_arr, bp_mult,
-            seg_axis, point_axis, name, t,
-            power_units, model_base_power, device_base_power)
-        pwl_vars = add_pwl_variables_delta!(
-            container, W, C, name, t, n_segments; upper_bound = Inf)
-        add_pwl_constraint_delta!(
-            container,
-            component,
-            T,
-            U,
-            breakpoints,
-            pwl_vars,
-            t,
-            X,
-        )
-        pwl_cost = get_pwl_cost_expression_delta(pwl_vars, slopes, sign_dt)
-        add_variant_cost_to_expression!(
-            container, ProductionCostExpression, pwl_cost, C, name, t)
-        add_to_objective_variant_expression!(container, pwl_cost)
-    end
-    return
-end
-
-"""
-Fill pre-allocated slope and breakpoint buffers from parameter arrays for a single
-time step. Reads raw values from parameter arrays, then applies unit conversion
-via `get_piecewise_curve_per_system_unit`.
-"""
-function _fill_pwl_data_from_arrays!(
-    slopes::Vector{Float64},
-    breakpoints::Vector{Float64},
-    slope_arr::DenseAxisArray{Float64},
-    slope_mult::DenseAxisArray{Float64},
-    bp_arr::DenseAxisArray{Float64},
-    bp_mult::DenseAxisArray{Float64},
-    seg_axis::UnitRange{Int64},
-    point_axis::UnitRange{Int64},
-    name::String,
-    time::Int,
-    power_units::IS.AbstractUnitSystem,
-    model_base_power::Float64,
-    device_base_power::Float64,
+    component::IS.InfrastructureSystemsComponent,
+    breakpoints,
+    slopes,
+    unit_system,
 )
-    # Read raw values from parameter arrays
-    for (i, seg) in enumerate(seg_axis)
-        slopes[i] = slope_arr[name, seg, time] * slope_mult[name, seg, time]
+    return get_piecewise_curve_per_system_unit(
+        breakpoints,
+        slopes,
+        unit_system,
+        get_model_base_power(container),
+        get_base_power(component),
+    )
+end
+
+"""
+    get_pwl_data(sense, container, component, t; meta)
+    get_pwl_data(sense, container, component, curve, t; meta)
+
+Return `(breakpoints, slopes)` of a cost curve for `component` at time step `t`, on the
+system base. The first form reads the curve that `sense` selects. A static curve
+gives the same data at each `t`. A time series curve reads the parameter containers.
+"""
+function get_pwl_data(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    t::Int;
+    meta = CONTAINER_KEY_EMPTY_META,
+)
+    return get_pwl_data(
+        sense,
+        container,
+        component,
+        get_pwl_cost_curve(sense, component),
+        t;
+        meta = meta,
+    )
+end
+
+function get_pwl_data(
+    ::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+    ::Int;
+    meta = CONTAINER_KEY_EMPTY_META,
+)
+    breakpoints, slopes, unit_system = get_raw_pwl_data(curve)
+    return _pwl_data_per_system_unit(container, component, breakpoints, slopes, unit_system)
+end
+
+function get_pwl_data(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::T,
+    curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+    t::Int;
+    meta = CONTAINER_KEY_EMPTY_META,
+) where {T <: IS.InfrastructureSystemsComponent}
+    breakpoints, slopes, unit_system = get_raw_pwl_data(
+        sense, container, T, IS.get_name(component), curve, t; meta = meta)
+    return _pwl_data_per_system_unit(container, component, breakpoints, slopes, unit_system)
+end
+
+#################################################################################
+# Section 6: Curvature validation
+#################################################################################
+
+_has_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}, data) = IS.is_convex(data)
+_has_expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}, data) = IS.is_concave(data)
+
+_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}) = "convex"
+_expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}) = "concave"
+
+function _check_pwl_curvature(
+    sense::AbstractPiecewiseLinearCostSense,
+    component::IS.InfrastructureSystemsComponent,
+    data,
+    suffix::String = "",
+)
+    sign = Val(get_objective_sign(sense))
+    if !_has_expected_curvature(sign, data)
+        throw(
+            ArgumentError(
+                "$(uppercasefirst(string(sense))) cost curve for " *
+                "$(nameof(typeof(component))) $(IS.get_name(component)) " *
+                "is non-$(_expected_curvature(sign))$suffix",
+            ),
+        )
     end
-    for (i, pt) in enumerate(point_axis)
-        breakpoints[i] = bp_arr[name, pt, time] * bp_mult[name, pt, time]
+    return
+end
+
+"""
+    validate_pwl_cost_curve(sense, component)
+
+Check that the cost curve that `sense` selects for `component` has the curvature the
+objective needs: convex for a positive objective sign, concave for a negative one.
+A time series curve has no data yet, so `validate_pwl_cost_data` checks it.
+Throw `ArgumentError` on a wrong curvature.
+"""
+function validate_pwl_cost_curve(
+    sense::AbstractPiecewiseLinearCostSense,
+    component::IS.InfrastructureSystemsComponent,
+)
+    return _validate_pwl_cost_curve(
+        sense,
+        component,
+        get_pwl_cost_curve(sense, component),
+    )
+end
+
+function _validate_pwl_cost_curve(
+    sense::AbstractPiecewiseLinearCostSense,
+    component::IS.InfrastructureSystemsComponent,
+    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+)
+    _check_pwl_curvature(sense, component, curve)
+    return
+end
+
+_validate_pwl_cost_curve(
+    ::AbstractPiecewiseLinearCostSense,
+    ::IS.InfrastructureSystemsComponent,
+    ::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+) = nothing
+
+"""
+    validate_pwl_cost_data(sense, component, data)
+
+Check the curvature of each element of `data`. `data` holds one curve for each time
+step. Throw `ArgumentError` that names the first time step with a wrong curvature.
+"""
+function validate_pwl_cost_data(
+    sense::AbstractPiecewiseLinearCostSense,
+    component::IS.InfrastructureSystemsComponent,
+    data,
+)
+    for (t, curve) in enumerate(data)
+        _check_pwl_curvature(sense, component, curve, " at time step $t")
     end
-    # Convert to system per-unit
-    converted_bp, converted_slopes = get_piecewise_curve_per_system_unit(
-        breakpoints, slopes, power_units, model_base_power, device_base_power)
-    copyto!(slopes, converted_slopes)
-    copyto!(breakpoints, converted_bp)
     return
 end
 
 #################################################################################
-# Section 6: Tranche-axis helpers for time-varying PWL parameters (PSY-free)
+# Delta PWL driver
+#################################################################################
+
+"""
+    add_pwl_cost_term!(sense, container, component, ::Type{V}, ::Type{F})
+    add_pwl_cost_term!(sense, container, component, ::Type{V}, ::Type{F}, curve)
+
+Add the delta PWL cost term of `component` for each time step. `V` is the priced variable
+type and `F` is the formulation type. The first form reads the curve that
+`get_pwl_cost_curve(sense, component)` returns. A static curve gives a term that does not
+change between solves. A time series curve reads the parameter containers and gives a term
+that changes between solves.
+
+See also [`add_pwl_cost_step!`](@ref).
+"""
+function add_pwl_cost_term!(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{V},
+    ::Type{F},
+) where {V <: VariableType, F}
+    add_pwl_cost_term!(
+        sense,
+        container,
+        component,
+        V,
+        F,
+        get_pwl_cost_curve(sense, component),
+    )
+    return
+end
+
+function add_pwl_cost_term!(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::C,
+    ::Type{V},
+    ::Type{F},
+    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F}
+    name = get_name(component)
+    time_steps = get_time_steps(container)
+    dt = get_resolution_in_hours(container)
+    variables = get_variable(container, V, C)
+    link_container, width_container =
+        _lazy_pwl_constraint_containers!(
+            container, get_block_constraint(sense), C, variables)
+    breakpoints, slopes =
+        get_pwl_data(sense, container, component, curve, first(time_steps))
+    for t in time_steps
+        validate_pwl_breakpoints(sense, component, F, breakpoints)
+        add_pwl_cost_step!(
+            sense,
+            container,
+            C,
+            name,
+            t,
+            variables[name, t],
+            breakpoints,
+            slopes,
+            _pwl_offset(container, component, V, F, breakpoints, t),
+            dt,
+            link_container,
+            width_container,
+            false,
+        )
+    end
+    return
+end
+
+function add_pwl_cost_term!(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::C,
+    ::Type{V},
+    ::Type{F},
+    curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F}
+    name = get_name(component)
+    time_steps = get_time_steps(container)
+    dt = get_resolution_in_hours(container)
+    unit_system = IS.get_power_units(curve)
+    variables = get_variable(container, V, C)
+    link_container, width_container =
+        _lazy_pwl_constraint_containers!(
+            container, get_block_constraint(sense), C, variables)
+
+    slope_arr, slope_mult =
+        _scaled_parameter_arrays(container, get_slope_parameter(sense), C)
+    bp_arr, bp_mult =
+        _scaled_parameter_arrays(container, get_breakpoint_parameter(sense), C)
+
+    seg_axis = axes(slope_arr)[2]
+    point_axis = axes(bp_arr)[2]
+    @assert_op length(seg_axis) == length(point_axis) - 1
+    raw_slopes = Vector{Float64}(undef, length(seg_axis))
+    raw_breakpoints = Vector{Float64}(undef, length(point_axis))
+
+    for t in time_steps
+        _fill_scaled_parameter!(raw_slopes, slope_arr, slope_mult, name, t)
+        _fill_scaled_parameter!(raw_breakpoints, bp_arr, bp_mult, name, t)
+        breakpoints, slopes = _pwl_data_per_system_unit(
+            container, component, raw_breakpoints, raw_slopes, unit_system)
+        validate_pwl_breakpoints(sense, component, F, breakpoints)
+        add_pwl_cost_step!(
+            sense,
+            container,
+            C,
+            name,
+            t,
+            variables[name, t],
+            breakpoints,
+            slopes,
+            _pwl_offset(container, component, V, F, breakpoints, t),
+            dt,
+            link_container,
+            width_container,
+            true,
+        )
+    end
+    return
+end
+
+"""
+    add_pwl_cost_step!(sense, container, ::Type{C}, name, t, priced_var, breakpoints,
+        slopes, offset, dt, link_container, width_container, variant)
+
+Add the delta PWL cost term of component `name` for time step `t`. This adds the block
+variables, the row that links them to `priced_var` plus `offset`, one width row for each
+block, and the cost term. `variant` selects the variant or the invariant objective.
+The keys of the block variables and of the rows come from [`get_pwl_block_key`](@ref)
+and [`get_pwl_link_key`](@ref).
+"""
+function add_pwl_cost_step!(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    ::Type{C},
+    name::String,
+    t::Int,
+    priced_var,
+    breakpoints,
+    slopes,
+    offset,
+    dt::Float64,
+    link_container,
+    width_container,
+    variant::Bool,
+) where {C <: IS.InfrastructureSystemsComponent}
+    pwl_vars = add_pwl_variables_delta!(
+        sense,
+        container,
+        get_block_variable(sense),
+        C,
+        name,
+        t,
+        length(slopes);
+        upper_bound = Inf,
+    )
+    add_pwl_block_constraints!(
+        sense,
+        get_jump_model(container),
+        link_container,
+        width_container,
+        name,
+        t,
+        priced_var,
+        pwl_vars,
+        breakpoints,
+        offset,
+    )
+    cost_expr =
+        get_pwl_cost_expression_delta(pwl_vars, slopes, get_objective_sign(sense) * dt)
+    add_pwl_term_to_objective!(sense, container, C, name, t, cost_expr, variant)
+    return
+end
+
+#################################################################################
+# Section 7: Tranche-axis helpers for time-varying PWL parameters (PSY-free)
 #
 # Time-varying piecewise-linear cost curves are stored in 3-D parameter arrays
 # `(component, tranche, time)`. These helpers size the tranche axis to the global
@@ -448,7 +559,7 @@ get_max_tranches(data::AbstractDict) = maximum(get_max_tranches.(values(data)))
 unwrap_for_param(::ParameterType, ts_elem, expected_axs) = ts_elem
 
 # Scalar-linear cost time series (shut-down / no-load and other scalar cost fields
-# of a time-series offer cost, incremental or decremental): the resolved per-hour
+# of a time series cost): the resolved per-hour
 # element is an `IS.LinearFunctionData` whose proportional term carries the scalar
 # cost. This mirrors the static path's `_shutdown_cost_value(::IS.LinearCurve)`
 # extraction. Return the scalar so the parameter container is filled with a

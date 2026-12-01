@@ -372,7 +372,7 @@ export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraint
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
 export add_shut_down_cost!, add_start_up_cost!
-export add_pwl_term_delta!, add_pwl_constraint_delta!
+export add_pwl_constraint_delta!
 export add_pwl_term_lambda!, _get_sos_value, _onvar_cost
 export uses_commitment_variables
 export add_cost_to_expression!, add_variant_cost_to_expression!
@@ -405,22 +405,33 @@ export SOSStatusVariable
 export OptimizationModelExportFormat
 # Parameter types
 export FuelCostParameter, VariableValueParameter, FixValueParameter
-# Offer curve types (parameter, variable, constraint)
+# Piecewise linear cost types and interface
+export AbstractPiecewiseLinearCostSense
 export AbstractCostAtMinParameter,
-    IncrementalCostAtMinParameter, DecrementalCostAtMinParameter
-export AbstractPiecewiseLinearSlopeParameter,
-    IncrementalPiecewiseLinearSlopeParameter, DecrementalPiecewiseLinearSlopeParameter
-export AbstractPiecewiseLinearBreakpointParameter,
-    IncrementalPiecewiseLinearBreakpointParameter,
-    DecrementalPiecewiseLinearBreakpointParameter
-export AbstractPiecewiseLinearBlockOffer,
-    PiecewiseLinearBlockIncrementalOffer, PiecewiseLinearBlockDecrementalOffer
-export AbstractPiecewiseLinearBlockOfferConstraint,
-    PiecewiseLinearBlockIncrementalOfferConstraint,
-    PiecewiseLinearBlockDecrementalOfferConstraint
-export AbstractPiecewiseLinearBlockWidthConstraint,
-    PiecewiseLinearBlockIncrementalWidthConstraint,
-    PiecewiseLinearBlockDecrementalWidthConstraint
+    AbstractPiecewiseLinearSlopeParameter,
+    AbstractPiecewiseLinearBreakpointParameter,
+    AbstractPiecewiseLinearBlockVariable,
+    AbstractPiecewiseLinearBlockConstraint,
+    AbstractPiecewiseLinearBlockWidthConstraint
+export get_slope_parameter,
+    get_breakpoint_parameter,
+    get_block_variable,
+    get_block_constraint,
+    get_block_width_constraint,
+    get_objective_sign,
+    get_pwl_cost_curve,
+    get_pwl_block_key,
+    get_pwl_link_key,
+    validate_pwl_cost_curve,
+    validate_pwl_cost_data,
+    get_pwl_data,
+    get_raw_pwl_data,
+    is_nontrivial_curve,
+    add_pwl_block_constraints!,
+    add_pwl_cost_term!,
+    add_pwl_cost_step!,
+    validate_pwl_breakpoints,
+    add_pwl_term_to_objective!
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,
     LOG_GROUP_COST_FUNCTIONS,
@@ -654,8 +665,8 @@ include("objective_function/start_up_shut_down.jl") # add_{start_up, shut_down}_
 include("objective_function/linear_curve.jl")
 include("objective_function/quadratic_curve.jl")
 
-# Offer curve types (pure type definitions, no dependencies)
-include("objective_function/offer_curve_types.jl")
+# PWL cost types and interface (pure type definitions, no dependencies)
+include("objective_function/pwl_cost_types.jl")
 
 # Pure PWL formulation math (must come before cost-data-specific files)
 include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex combination PWL

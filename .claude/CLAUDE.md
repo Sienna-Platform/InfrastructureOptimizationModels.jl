@@ -118,7 +118,7 @@ The export list in the main module file (`src/InfrastructureOptimizationModels.j
 
 ## Time-Varying MarketBidCost (cross-repo)
 
-Relevant to `src/objective_function/value_curve_cost.jl`, `offer_curve_types.jl`,
+Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
 `start_up_shut_down.jl`, and parameter-update logic. Summary; see `InfrastructureSystems.jl/.claude/CLAUDE.md`
 → "Time-Varying Cost Curve Type Hierarchy" for the full IS type tree.
 
@@ -130,17 +130,18 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `offer_curve_types.jl`
   `TimeSeriesKey` (time-varying); time-varying data lives in the System's time-series store.
 - **POM owns `process_market_bid_parameters!`**: it filters devices, checks time-variance,
   and calls `add_parameters!`, which decomposes each `PiecewiseStepData` into slope,
-  breakpoint, and at-min parameter arrays (`IncrementalPiecewiseLinearSlopeParameter`,
-  `…BreakpointParameter`, `IncrementalCostAtMinParameter`, `StartupCostParameter`,
-  `ShutdownCostParameter`; decremental variants mirror these). IOM holds the stubs and the
-  generic objective builders.
-- `add_pwl_term_delta!` builds, per time step, the delta PWL variables, the linking
+  breakpoint, and at-min parameter arrays. POM also owns the concrete `Incremental*` and
+  `Decremental*` parameter, variable, and constraint types and the `OfferDirection` dispatch.
+  IOM holds only the abstract types, the sense interface, and the generic objective builders.
+- IOM drives the delta PWL term through `AbstractPiecewiseLinearCostSense`. POM defines one
+  sense per curve role and implements `get_slope_parameter`, `get_breakpoint_parameter`,
+  `get_block_variable`, `get_block_constraint`, `get_block_width_constraint`,
+  `get_objective_sign`, and `get_pwl_cost_curve` for it. The hooks `get_pwl_block_key`,
+  `get_pwl_link_key`, `validate_pwl_breakpoints`, and `add_pwl_term_to_objective!` have
+  defaults. `add_pwl_cost_term!` builds, per time step, the delta PWL variables, the linking
   constraint `p = Σ δ_k`, the width bounds, and the cost expression `Σ slope_k·δ_k·dt`,
   routing to **variant** expressions (time-varying, rebuilt each step) or **invariant**
-  (static, computed once). POM supplies its static entry point. `add_pwl_term_lambda!`
-  builds the lambda form.
-- Direction dispatch via `OfferDirection` (`IncrementalOffer`/`DecrementalOffer`,
-  `src/core/definitions.jl`) selects accessors and parameter types.
+  (static, computed once). `add_pwl_term_lambda!` builds the lambda form.
 
 ## Cross-Package Coupling
 

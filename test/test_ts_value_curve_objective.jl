@@ -47,7 +47,7 @@ end
         @test cc isa IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve}
     end
 
-    @testset "is_nontrivial_offer reads the association id" begin
+    @testset "is_nontrivial_curve reads the association id" begin
         placeholder = IS.CostCurve(
             IS.TimeSeriesPiecewiseIncrementalCurve(
                 _make_pwl_forecast_key(0),
@@ -55,8 +55,8 @@ end
                 _make_scalar_forecast_key(0),
             ),
         )
-        @test !IOM.is_nontrivial_offer(placeholder)
-        @test IOM.is_nontrivial_offer(_make_ts_incremental_cost_curve())
+        @test !IOM.is_nontrivial_curve(placeholder)
+        @test IOM.is_nontrivial_curve(_make_ts_incremental_cost_curve())
     end
 
     @testset "Delta formulation with static parameters" begin
@@ -87,25 +87,26 @@ end
         device = make_mock_thermal("gen1")
 
         # Call the new dispatch
-        IOM.add_variable_cost_to_objective!(
+        IOM.add_pwl_cost_term!(
+            MockCostSense(),
             container,
-            TestVariableType,
             device,
-            cost_fn,
+            TestVariableType,
             TestDeviceFormulation,
+            cost_fn,
         )
 
-        # Verify delta variables were created (PiecewiseLinearBlockIncrementalOffer)
+        # Verify delta variables were created (MockCostBlockVariable)
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOffer,
+            MockCostBlockVariable,
             MockThermalGen,
         )
 
         # Verify block constraints were created
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
             MockThermalGen,
         )
 
@@ -121,7 +122,7 @@ end
         dt = 1.0
 
         delta_var_container = IOM.get_variable(
-            container, IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen)
+            container, MockCostBlockVariable, MockThermalGen)
         for t in time_steps
             for (k, expected_slope) in enumerate(expected_slopes_normalized)
                 delta_var = delta_var_container[("gen1", k, t)]
@@ -160,11 +161,17 @@ end
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        IOM.add_variable_cost_to_objective!(
-            container, TestVariableType, device, cost_fn, TestDeviceFormulation)
+        IOM.add_pwl_cost_term!(
+            MockCostSense(),
+            container,
+            device,
+            TestVariableType,
+            TestDeviceFormulation,
+            cost_fn,
+        )
 
         delta_var_container = IOM.get_variable(
-            container, IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen)
+            container, MockCostBlockVariable, MockThermalGen)
         obj = IOM.get_objective_expression(container)
         variant = IOM.get_variant_terms(obj)
 
@@ -219,12 +226,18 @@ end
         # Run objective for both devices
         for name in names
             device = make_mock_thermal(name)
-            IOM.add_variable_cost_to_objective!(
-                container, TestVariableType, device, cost_fn, TestDeviceFormulation)
+            IOM.add_pwl_cost_term!(
+                MockCostSense(),
+                container,
+                device,
+                TestVariableType,
+                TestDeviceFormulation,
+                cost_fn,
+            )
         end
 
         delta_var_container = IOM.get_variable(
-            container, IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen)
+            container, MockCostBlockVariable, MockThermalGen)
         obj = IOM.get_objective_expression(container)
         variant = IOM.get_variant_terms(obj)
 
@@ -267,13 +280,19 @@ end
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        IOM.add_variable_cost_to_objective!(
-            container, TestVariableType, device, cost_fn, TestDeviceFormulation)
+        IOM.add_pwl_cost_term!(
+            MockCostSense(),
+            container,
+            device,
+            TestVariableType,
+            TestDeviceFormulation,
+            cost_fn,
+        )
 
         # dt = 15min / 60min = 0.25
         dt = 0.25
         delta_var_container = IOM.get_variable(
-            container, IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen)
+            container, MockCostBlockVariable, MockThermalGen)
         obj = IOM.get_objective_expression(container)
         variant = IOM.get_variant_terms(obj)
 
@@ -285,7 +304,7 @@ end
         end
     end
 
-    @testset "Decremental direction" begin
+    @testset "Benefit sense" begin
         time_steps = 1:2
         names = ["gen1"]
         breakpoints = [0.0, 50.0, 100.0]
@@ -303,31 +322,36 @@ end
         bp_mat = [breakpoints for _ in 1:length(names), _ in time_steps]
         setup_delta_pwl_parameters!(
             container, MockThermalGen, names, slopes_mat, bp_mat, time_steps;
-            dir = IOM.DecrementalOffer())
+            sense = MockBenefitSense())
 
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        IOM.add_variable_cost_to_objective!(
-            container, TestVariableType, device, cost_fn, TestDeviceFormulation;
-            dir = IOM.DecrementalOffer())
+        IOM.add_pwl_cost_term!(
+            MockBenefitSense(),
+            container,
+            device,
+            TestVariableType,
+            TestDeviceFormulation,
+            cost_fn,
+        )
 
         # Verify decremental variable and constraint types used
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockDecrementalOffer,
+            MockBenefitBlockVariable,
             MockThermalGen,
         )
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockDecrementalOfferConstraint,
+            MockBenefitBlockConstraint,
             MockThermalGen,
         )
 
         # Verify negative sign: OBJECTIVE_FUNCTION_NEGATIVE = -1.0
         dt = 1.0
         delta_var_container = IOM.get_variable(
-            container, IOM.PiecewiseLinearBlockDecrementalOffer, MockThermalGen)
+            container, MockBenefitBlockVariable, MockThermalGen)
         obj = IOM.get_objective_expression(container)
         variant = IOM.get_variant_terms(obj)
 
@@ -387,15 +411,20 @@ end
                 cost_fn = _make_ts_incremental_cost_curve(; power_units = unit_system)
                 device = make_mock_thermal("gen1"; base_power = device_base)
 
-                IOM.add_variable_cost_to_objective!(
-                    container, TestVariableType, device, cost_fn,
-                    TestDeviceFormulation)
+                IOM.add_pwl_cost_term!(
+                    MockCostSense(),
+                    container,
+                    device,
+                    TestVariableType,
+                    TestDeviceFormulation,
+                    cost_fn,
+                )
 
                 # Check objective coefficients reflect the converted slopes
                 dt = 1.0
                 delta_var_container = IOM.get_variable(
                     container,
-                    IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen)
+                    MockCostBlockVariable, MockThermalGen)
                 obj = IOM.get_objective_expression(container)
                 variant = IOM.get_variant_terms(obj)
 
@@ -422,7 +451,7 @@ end
         breakpoints = [0.0, 0.5, 1.0]
         pwl_vars = IOM.add_pwl_variables_delta!(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOffer,
+            MockCostBlockVariable,
             MockThermalGen,
             "gen1",
             1,
@@ -439,12 +468,12 @@ end
             breakpoints,
             pwl_vars,
             1,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
         )
 
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
             MockThermalGen,
         )
     end
@@ -466,7 +495,7 @@ end
         breakpoints = [10.0, 50.0, 100.0]
         pwl_vars = IOM.add_pwl_variables_delta!(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOffer,
+            MockCostBlockVariable,
             MockThermalGen,
             "gen1",
             1,
@@ -482,17 +511,17 @@ end
             breakpoints,
             pwl_vars,
             1,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
         )
 
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
             MockThermalGen,
         )
         con_rhs(c) = JuMP.normalized_rhs(
             IOM.get_constraint(
-                c, IOM.PiecewiseLinearBlockIncrementalOfferConstraint, MockThermalGen,
+                c, MockCostBlockConstraint, MockThermalGen,
             )[
                 "gen1",
                 1,
@@ -509,13 +538,13 @@ end
                 fill(on_status, length(names), 1); eltype = eltype,
             )
             vars = IOM.add_pwl_variables_delta!(
-                c, IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen, "gen1", 1,
+                c, MockCostBlockVariable, MockThermalGen, "gen1", 1,
                 2;
                 upper_bound = Inf,
             )
             IOM.add_pwl_constraint_delta!(
                 c, device, TestVariableType, TestConstantMinGenFormulation, breakpoints,
-                vars, 1, IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+                vars, 1, MockCostBlockConstraint,
             )
             return c
         end
@@ -528,7 +557,7 @@ end
         on_param =
             IOM.get_parameter_array(c, IOM.OnStatusParameter, MockThermalGen)["gen1", 1]
         con = IOM.get_constraint(
-            c, IOM.PiecewiseLinearBlockIncrementalOfferConstraint, MockThermalGen,
+            c, MockCostBlockConstraint, MockThermalGen,
         )[
             "gen1",
             1,
@@ -542,7 +571,7 @@ end
         # update_pwl_offset! moves the row to a new first breakpoint the way the build sets it.
         function update_to_30!(c)
             row = IOM.get_constraint(
-                c, IOM.PiecewiseLinearBlockIncrementalOfferConstraint, MockThermalGen,
+                c, MockCostBlockConstraint, MockThermalGen,
             )[
                 "gen1",
                 1,
@@ -594,7 +623,7 @@ end
         breakpoints = [10.0, 50.0, 100.0]
         pwl_vars = IOM.add_pwl_variables_delta!(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOffer,
+            MockCostBlockVariable,
             MockThermalGen,
             "gen1",
             1,
@@ -610,16 +639,16 @@ end
             breakpoints,
             pwl_vars,
             1,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
         )
 
         @test IOM.has_container_key(
             container,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
             MockThermalGen,
         )
         row = IOM.get_constraint(
-            container, IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            container, MockCostBlockConstraint,
             MockThermalGen,
         )[
             "gen1",
@@ -652,17 +681,17 @@ end
             on_vars["gen1", 1] = JuMP.@variable(
                 IOM.get_jump_model(container), base_name = "On_gen1_1", binary = true)
         pwl_vars = IOM.add_pwl_variables_delta!(
-            container, IOM.PiecewiseLinearBlockIncrementalOffer, MockThermalGen, "gen1",
+            container, MockCostBlockVariable, MockThermalGen, "gen1",
             1, 2;
             upper_bound = Inf,
         )
         IOM.add_pwl_constraint_delta!(
             container, device, IOM.PowerAboveMinimumVariable, TestCommitmentFormulation,
             [10.0, 50.0, 100.0], pwl_vars, 1,
-            IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            MockCostBlockConstraint,
         )
         row = IOM.get_constraint(
-            container, IOM.PiecewiseLinearBlockIncrementalOfferConstraint,
+            container, MockCostBlockConstraint,
             MockThermalGen,
         )[
             "gen1",

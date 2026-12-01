@@ -135,6 +135,35 @@ function add_test_parameter!(
 end
 
 """
+Build a container with a `TestVariableType` variable and a `ProductionCostExpression`
+container for one `MockThermalGen`. Returns `(container, component)`. Base power is 100.
+"""
+function setup_pwl_driver_container(name::String; steps::Int = 3)
+    time_steps = 1:steps
+    container = make_test_container(time_steps; base_power = 100.0)
+    for t in time_steps
+        add_test_variable!(container, TestVariableType, MockThermalGen, name, t)
+    end
+    add_test_expression!(
+        container, IOM.ProductionCostExpression, MockThermalGen, [name], time_steps)
+    return container, make_mock_thermal(name)
+end
+
+"""
+A static incremental cost curve with two blocks of 50 MW. Slopes are `[10, 20]` when
+`convex` and `[20, 10]` otherwise. The first breakpoint is `start` MW.
+"""
+function make_pwl_test_curve(; convex::Bool = true, start::Float64 = 0.0)
+    slopes = [10.0, 20.0]
+    if !convex
+        reverse!(slopes)
+    end
+    return IS.CostCurve(
+        IS.PiecewiseIncrementalCurve(0.0, [start, start + 50.0, start + 100.0], slopes),
+    )
+end
+
+"""
 Populate slope + breakpoint parameter containers for delta PWL testing.
 
 # Arguments
@@ -144,7 +173,7 @@ Populate slope + breakpoint parameter containers for delta PWL testing.
 - `slopes`: Matrix of slope Vectors, size (n_devices × n_times)
 - `breakpoints`: Matrix of breakpoint Vectors, size (n_devices × n_times)
 - `time_steps`: time step range
-- `dir`: OfferDirection (default IncrementalOffer)
+- `sense`: piecewise linear cost sense (default `MockCostSense()`)
 """
 # NOTE: assumes time_steps starts at 1 (slopes/breakpoints matrices are indexed directly by t)
 function setup_delta_pwl_parameters!(
@@ -154,7 +183,7 @@ function setup_delta_pwl_parameters!(
     slopes::Matrix{Vector{Float64}},
     breakpoints::Matrix{Vector{Float64}},
     time_steps::UnitRange{Int};
-    dir::IOM.OfferDirection = IOM.IncrementalOffer(),
+    sense::IOM.AbstractPiecewiseLinearCostSense = MockCostSense(),
 ) where {C <: IS.InfrastructureSystemsComponent}
     # Handle varying tranche counts: pad to the maximum across all devices and times.
     # Slopes are padded with 0.0, breakpoints with the last value (so dx = 0),
@@ -164,8 +193,8 @@ function setup_delta_pwl_parameters!(
     @assert maximum(length, breakpoints) == n_points ||
             maximum(length, breakpoints) == n_segments + 1
 
-    SlopeParam = IOM._slope_param(dir)
-    BPParam = IOM._breakpoint_param(dir)
+    SlopeParam = IOM.get_slope_parameter(sense)
+    BPParam = IOM.get_breakpoint_parameter(sense)
 
     # Build 3D slope array: (names × segments × time)
     slope_vals = zeros(Float64, length(names), n_segments, length(time_steps))

@@ -46,7 +46,7 @@ costs. Helpers live in `src/objective_function/value_curve_cost.jl` (Section 6).
         @test IOM.unwrap_for_param(TestParameterType(), 3.0, (1:5,)) == 3.0
 
         @testset "slope parameter (pads y-coords with 0.0)" begin
-            slope_param = IOM.DecrementalPiecewiseLinearSlopeParameter()
+            slope_param = MockBenefitSlopeParameter()
             # exact length: no padding
             @test IOM.unwrap_for_param(slope_param, psd, (IOM.make_tranche_axis(2),)) ==
                   [10.0, 20.0]
@@ -59,7 +59,7 @@ costs. Helpers live in `src/objective_function/value_curve_cost.jl` (Section 6).
         end
 
         @testset "breakpoint parameter (repeats last breakpoint)" begin
-            bp_param = IOM.DecrementalPiecewiseLinearBreakpointParameter()
+            bp_param = MockBenefitBreakpointParameter()
             # exact length (tranches + 1): no padding
             @test IOM.unwrap_for_param(bp_param, psd, (IOM.make_tranche_axis(3),)) ==
                   [0.0, 1.0, 2.0]
