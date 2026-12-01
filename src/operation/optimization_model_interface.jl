@@ -113,7 +113,7 @@ function get_schedule_catalog!(model::AbstractOptimizationModel)
     sys = get_system(model)
     uuid = get_system_uuid(sys)
     catalog = get_schedule_catalog(internal)
-    if catalog.system_uuid != uuid
+    if get_catalog_system_uuid(catalog) != uuid
         catalog = ScheduleCatalog(uuid, schedule_candidates(sys))
         set_schedule_catalog!(internal, catalog)
     end

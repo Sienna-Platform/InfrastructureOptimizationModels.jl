@@ -90,32 +90,34 @@ end
     @testset "a new model holds the empty catalog" begin
         catalog = IOM.get_schedule_catalog(IOM.get_internal(model))
         @test catalog isa IOM.ScheduleCatalog
-        @test catalog.system_uuid == Base.UUID(UInt128(0))
-        @test isempty(catalog.candidates)
+        @test IOM.get_catalog_system_uuid(catalog) == Base.UUID(UInt128(0))
+        @test isempty(IOM.get_candidates(catalog))
     end
 
     @testset "the first read scans the model's system" begin
         SCHEDULE_SCANS[] = 0
         catalog = IOM.get_schedule_catalog!(model)
         @test SCHEDULE_SCANS[] == 1
-        @test catalog.system_uuid == IOM.get_system_uuid(sys)
-        @test length(catalog.candidates) == 2
-        @test catalog.candidates[1] === first_component
-        @test catalog.candidates[2] === second_component
+        @test IOM.get_catalog_system_uuid(catalog) == IOM.get_system_uuid(sys)
+        candidates = IOM.get_candidates(catalog)
+        @test candidates isa Vector{IS.InfrastructureSystemsComponent}
+        @test length(candidates) == 2
+        @test candidates[1] === first_component
+        @test candidates[2] === second_component
     end
 
     @testset "later reads reuse the scan" begin
         SCHEDULE_SCANS[] = 0
         catalog = IOM.get_schedule_catalog!(model)
         @test SCHEDULE_SCANS[] == 0
-        @test length(catalog.candidates) == 2
+        @test length(IOM.get_candidates(catalog)) == 2
     end
 
     @testset "a reset empties the catalog and the next read scans again" begin
         IOM.reset_schedule_catalog!(model)
         catalog = IOM.get_schedule_catalog(IOM.get_internal(model))
-        @test catalog.system_uuid == Base.UUID(UInt128(0))
-        @test isempty(catalog.candidates)
+        @test IOM.get_catalog_system_uuid(catalog) == Base.UUID(UInt128(0))
+        @test isempty(IOM.get_candidates(catalog))
         SCHEDULE_SCANS[] = 0
         IOM.get_schedule_catalog!(model)
         @test SCHEDULE_SCANS[] == 1
@@ -124,7 +126,7 @@ end
     @testset "public names are documented" begin
         for name in (
             :ScheduleCatalog, :schedule_candidates, :get_schedule_catalog!,
-            :reset_schedule_catalog!,
+            :reset_schedule_catalog!, :get_candidates, :get_catalog_system_uuid,
         )
             @test Base.Docs.hasdoc(IOM, name)
             @test Base.isexported(IOM, name)

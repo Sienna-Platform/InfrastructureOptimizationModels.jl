@@ -17,6 +17,20 @@ ScheduleCatalog() =
     ScheduleCatalog(Base.UUID(UInt128(0)), IS.InfrastructureSystemsComponent[])
 
 """
+    get_candidates(catalog::ScheduleCatalog) -> Vector{IS.InfrastructureSystemsComponent}
+
+The components of the catalog's system that carry a schedule, available or not.
+"""
+get_candidates(catalog::ScheduleCatalog) = catalog.candidates
+
+"""
+    get_catalog_system_uuid(catalog::ScheduleCatalog) -> Base.UUID
+
+The UUID of the system the catalog was scanned from; the zero UUID for the empty catalog.
+"""
+get_catalog_system_uuid(catalog::ScheduleCatalog) = catalog.system_uuid
+
+"""
     schedule_candidates(sys) -> Vector{IS.InfrastructureSystemsComponent}
 
 Extension point: the components of `sys` that carry a schedule, whether or not they are

@@ -354,7 +354,7 @@ export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
 
 # Schedule catalog
-export ScheduleCatalog, schedule_candidates
+export ScheduleCatalog, schedule_candidates, get_candidates, get_catalog_system_uuid
 export get_schedule_catalog!, reset_schedule_catalog!
 
 # Rebuilds and per-step parameter refresh

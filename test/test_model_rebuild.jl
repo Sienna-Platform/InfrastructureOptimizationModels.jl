@@ -168,7 +168,7 @@ function IOM.build_problem!(
     catalog::IOM.ScheduleCatalog,
 )
     push!(REBUILD_INITIAL_TIMES, IOM.get_initial_time(IOM.get_settings(container)))
-    push!(REBUILD_CATALOG_UUIDS, catalog.system_uuid)
+    push!(REBUILD_CATALOG_UUIDS, IOM.get_catalog_system_uuid(catalog))
     @test isempty(IOM.get_variables(container))
     var = IOM.add_variable_container!(
         container, TestVariableType, MockThermalGen, ["A"],
