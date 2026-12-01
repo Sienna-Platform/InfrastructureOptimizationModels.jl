@@ -353,6 +353,10 @@ export get_component_status_array, scaled_by_component_status
 export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
 
+# Schedule catalog
+export ScheduleCatalog, schedule_candidates
+export get_schedule_catalog!, reset_schedule_catalog!
+
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
 export reset_optimization_model!, rebuild_model!, update_model_parameters!
@@ -615,6 +619,7 @@ include("core/optimization_container_metadata.jl")    # Metadata depends on keys
 include("core/model_store_params.jl")                 # Store params depend on metadata
 include("core/optimization_problem_outputs_export.jl") # Export config
 include("core/optimization_problem_outputs.jl")       # Outputs depends on all above
+include("core/schedule_catalog.jl")
 include("core/model_internal.jl")                     # Internal state (needs ModelBuildStatus, ModelStoreParams)
 
 include("core/time_series_parameter_types.jl")

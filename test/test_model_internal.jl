@@ -60,3 +60,74 @@ IOM.validate_time_series!(::IOM.DecisionModel{ReleaseTestProblem}) = nothing
     IOM.set_released!(model, false)
     @test IOM.get_jump_model(model) isa JuMP.Model
 end
+
+struct NoScheduleSystem <: IS.InfrastructureSystemsContainer end
+
+const SCHEDULE_SCANS = Ref(0)
+function IOM.schedule_candidates(sys::MockSystem)
+    SCHEDULE_SCANS[] += 1
+    return IS.InfrastructureSystemsComponent[get_components(IS.TestComponent, sys)...]
+end
+
+@testset "Schedule catalog" begin
+    @testset "a system without schedules has no candidates" begin
+        candidates = IOM.schedule_candidates(NoScheduleSystem())
+        @test candidates isa Vector{IS.InfrastructureSystemsComponent}
+        @test isempty(candidates)
+    end
+
+    sys = MockSystem(100.0, false)
+    first_component = IS.TestComponent("first", 1)
+    second_component = IS.TestComponent("second", 2)
+    add_component!(sys, first_component)
+    add_component!(sys, second_component)
+    model = IOM.DecisionModel{ReleaseTestProblem}(
+        ReleaseTestTemplate(),
+        sys;
+        name = "Catalog",
+    )
+
+    @testset "a new model holds the empty catalog" begin
+        catalog = IOM.get_schedule_catalog(IOM.get_internal(model))
+        @test catalog isa IOM.ScheduleCatalog
+        @test catalog.system_uuid == Base.UUID(UInt128(0))
+        @test isempty(catalog.candidates)
+    end
+
+    @testset "the first read scans the model's system" begin
+        SCHEDULE_SCANS[] = 0
+        catalog = IOM.get_schedule_catalog!(model)
+        @test SCHEDULE_SCANS[] == 1
+        @test catalog.system_uuid == IOM.get_system_uuid(sys)
+        @test length(catalog.candidates) == 2
+        @test catalog.candidates[1] === first_component
+        @test catalog.candidates[2] === second_component
+    end
+
+    @testset "later reads reuse the scan" begin
+        SCHEDULE_SCANS[] = 0
+        catalog = IOM.get_schedule_catalog!(model)
+        @test SCHEDULE_SCANS[] == 0
+        @test length(catalog.candidates) == 2
+    end
+
+    @testset "a reset empties the catalog and the next read scans again" begin
+        IOM.reset_schedule_catalog!(model)
+        catalog = IOM.get_schedule_catalog(IOM.get_internal(model))
+        @test catalog.system_uuid == Base.UUID(UInt128(0))
+        @test isempty(catalog.candidates)
+        SCHEDULE_SCANS[] = 0
+        IOM.get_schedule_catalog!(model)
+        @test SCHEDULE_SCANS[] == 1
+    end
+
+    @testset "public names are documented" begin
+        for name in (
+            :ScheduleCatalog, :schedule_candidates, :get_schedule_catalog!,
+            :reset_schedule_catalog!,
+        )
+            @test Base.Docs.hasdoc(IOM, name)
+            @test Base.isexported(IOM, name)
+        end
+    end
+end
