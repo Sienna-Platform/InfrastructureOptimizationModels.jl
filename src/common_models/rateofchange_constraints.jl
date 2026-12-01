@@ -36,11 +36,13 @@ function _get_ramp_constraint_devices(
 end
 
 """
-Select the devices that get ramp constraints under a device model.
-Formulations whose filter depends on the device model extend this method; the default
-drops devices whose ramp limits cannot bind.
+    get_ramp_constraint_devices(container, devices, model::DeviceModel)
+
+Extension point: the devices that get ramp constraints under `model`. Formulations whose
+selection depends on the device model add a method; the default drops the devices whose ramp
+limits cannot bind at the container's resolution.
 """
-function _get_ramp_constraint_devices(
+function get_ramp_constraint_devices(
     container::OptimizationContainer,
     devices,
     ::DeviceModel,
@@ -101,7 +103,7 @@ function add_linear_ramp_constraints!(
     # common setup for all ramp constraints
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
-    ramp_devices = _get_ramp_constraint_devices(container, devices, model)
+    ramp_devices = get_ramp_constraint_devices(container, devices, model)
     minutes_per_period = _get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
@@ -149,7 +151,7 @@ function _add_linear_ramp_constraints_impl!(
     # common setup for all ramp constraints
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
-    ramp_devices = _get_ramp_constraint_devices(container, devices, model)
+    ramp_devices = get_ramp_constraint_devices(container, devices, model)
     minutes_per_period = _get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
@@ -222,7 +224,7 @@ function add_linear_ramp_constraints!(
     # common setup for all ramp constraints
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
-    ramp_devices = _get_ramp_constraint_devices(container, devices, model)
+    ramp_devices = get_ramp_constraint_devices(container, devices, model)
     minutes_per_period = _get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
@@ -349,7 +351,7 @@ function add_semicontinuous_ramp_constraints!(
     # common setup for all ramp constraints
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
-    ramp_devices = _get_ramp_constraint_devices(container, devices, model)
+    ramp_devices = get_ramp_constraint_devices(container, devices, model)
     minutes_per_period = _get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)

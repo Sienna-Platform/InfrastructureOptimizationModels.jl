@@ -73,6 +73,21 @@ end
             @test Base.isexported(IOM, name)
         end
     end
+
+    @testset "operating variables are fixed while inactive" begin
+        for T in (
+            IOM.ActivePowerVariable,
+            IOM.ActivePowerInVariable,
+            IOM.ActivePowerOutVariable,
+            IOM.PowerAboveMinimumVariable,
+            IOM.OnVariable,
+        )
+            @test IOM.fixed_when_inactive(T)
+        end
+        for T in (IOM.StartVariable, IOM.StopVariable, IOM.ReservationVariable)
+            @test !IOM.fixed_when_inactive(T)
+        end
+    end
 end
 
 @testset "each_component_entry" begin

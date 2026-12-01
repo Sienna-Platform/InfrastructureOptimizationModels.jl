@@ -15,6 +15,14 @@ struct OnVariable <: VariableType end
 struct StartVariable <: VariableType end
 struct StopVariable <: VariableType end
 
+# A component's power and commitment are zero while it is inactive; its start and stop
+# variables stay free so a component that goes inactive while running shuts down.
+fixed_when_inactive(::Type{ActivePowerVariable}) = true
+fixed_when_inactive(::Type{ActivePowerInVariable}) = true
+fixed_when_inactive(::Type{ActivePowerOutVariable}) = true
+fixed_when_inactive(::Type{PowerAboveMinimumVariable}) = true
+fixed_when_inactive(::Type{OnVariable}) = true
+
 # Reservation Variable (used in range_constraint for reserve bounds)
 struct ReservationVariable <: VariableType end
 

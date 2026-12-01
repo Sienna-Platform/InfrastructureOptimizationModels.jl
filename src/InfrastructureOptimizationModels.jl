@@ -396,6 +396,7 @@ export device_duration_compact_retrospective!
 export device_duration_parameters!, device_duration_retrospective!
 # Ramp helpers
 export add_linear_ramp_constraints!
+export get_ramp_constraint_devices
 export get_min_max_limits
 export get_min_max_limit_values
 export get_min_active_power_values
