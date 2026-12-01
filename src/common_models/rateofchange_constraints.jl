@@ -1,5 +1,10 @@
-# NOTE: not included currently.
-function _get_minutes_per_period(container::OptimizationContainer)
+"""
+    get_minutes_per_period(container) -> Real
+
+The length of one time step of `container` in minutes, as the ramp rows scale per-minute ramp
+limits. Resolutions under one minute give a fraction of a minute, with a warning.
+"""
+function get_minutes_per_period(container::OptimizationContainer)
     resolution = get_resolution(container)
     if resolution > Dates.Minute(1)
         minutes_per_period = Dates.value(Dates.Minute(resolution))
@@ -14,7 +19,7 @@ function _get_ramp_constraint_devices(
     container::OptimizationContainer,
     devices::Union{Vector{U}, IS.FlattenIteratorWrapper{U}},
 ) where {U <: IS.InfrastructureSystemsComponent}
-    minutes_per_period = _get_minutes_per_period(container)
+    minutes_per_period = get_minutes_per_period(container)
     filtered_device = Vector{U}()
     for d in devices
         ramp_limits = get_ramp_limits(d)
@@ -104,7 +109,7 @@ function add_linear_ramp_constraints!(
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
     ramp_devices = get_ramp_constraint_devices(container, devices, model)
-    minutes_per_period = _get_minutes_per_period(container)
+    minutes_per_period = get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
     jump_model = get_jump_model(container)
@@ -152,7 +157,7 @@ function _add_linear_ramp_constraints_impl!(
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
     ramp_devices = get_ramp_constraint_devices(container, devices, model)
-    minutes_per_period = _get_minutes_per_period(container)
+    minutes_per_period = get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
     jump_model = get_jump_model(container)
@@ -225,7 +230,7 @@ function add_linear_ramp_constraints!(
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
     ramp_devices = get_ramp_constraint_devices(container, devices, model)
-    minutes_per_period = _get_minutes_per_period(container)
+    minutes_per_period = get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
     jump_model = get_jump_model(container)
@@ -352,7 +357,7 @@ function add_semicontinuous_ramp_constraints!(
     time_steps = get_time_steps(container)
     variable = get_variable(container, U, V)
     ramp_devices = get_ramp_constraint_devices(container, devices, model)
-    minutes_per_period = _get_minutes_per_period(container)
+    minutes_per_period = get_minutes_per_period(container)
     IC = _get_initial_condition_type(T, V, W)
     initial_conditions_power = get_initial_condition(container, IC, V)
     jump_model = get_jump_model(container)

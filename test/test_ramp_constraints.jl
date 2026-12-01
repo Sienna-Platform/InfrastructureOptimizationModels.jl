@@ -385,3 +385,20 @@ end
             IOM.InitialCondition(MockInitialCondition, dev, 50.0)
     end
 end
+
+@testset "get_minutes_per_period reads the container resolution in minutes" begin
+    mock_sys = MockSystem(100.0)
+    for (resolution, minutes) in ((Dates.Hour(1), 60), (Dates.Minute(5), 5))
+        settings = IOM.Settings(
+            mock_sys;
+            horizon = Dates.Hour(2),
+            resolution = resolution,
+            time_series_cache_size = 0,
+        )
+        container =
+            IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+        @test IOM.get_minutes_per_period(container) == minutes
+    end
+    @test Base.isexported(IOM, :get_minutes_per_period)
+    @test Base.Docs.hasdoc(IOM, :get_minutes_per_period)
+end
