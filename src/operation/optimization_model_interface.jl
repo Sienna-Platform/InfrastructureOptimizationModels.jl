@@ -474,11 +474,12 @@ function serialize_optimization_model(
 end
 
 """
-    build_problem!(container, template, sys)
+    build_problem!(container, template, sys, catalog::ScheduleCatalog)
 
 Extension point: build the optimization problem described by `template` for the system `sys`
-into `container`, whose JuMP model is empty. Downstream packages add a method for their
-template and system types; [`rebuild_model!`](@ref) calls it.
+into `container`, whose JuMP model is empty. `catalog` is the model's [`ScheduleCatalog`](@ref)
+of `sys`, so the build reads the schedules without scanning the system. Downstream packages
+add a method for their template and system types; [`rebuild_model!`](@ref) calls it.
 """
 function build_problem! end
 
@@ -513,7 +514,12 @@ function rebuild_model!(model::AbstractOptimizationModel; initial_time::Dates.Da
     original_time = get_initial_time(model)
     set_initial_time!(model, initial_time)
     try
-        build_problem!(container, get_template(model), get_system(model))
+        build_problem!(
+            container,
+            get_template(model),
+            get_system(model),
+            get_schedule_catalog!(model),
+        )
     catch
         set_status!(model, ModelBuildStatus.FAILED)
         rethrow()

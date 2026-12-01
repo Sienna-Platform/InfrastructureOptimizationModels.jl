@@ -159,13 +159,16 @@ mutable struct RebuildTestModel <: IOM.AbstractOptimizationModel
 end
 
 const REBUILD_INITIAL_TIMES = DateTime[]
+const REBUILD_CATALOG_UUIDS = Base.UUID[]
 
 function IOM.build_problem!(
     container::IOM.OptimizationContainer,
     ::RebuildTestTemplate,
     ::MockSystem,
+    catalog::IOM.ScheduleCatalog,
 )
     push!(REBUILD_INITIAL_TIMES, IOM.get_initial_time(IOM.get_settings(container)))
+    push!(REBUILD_CATALOG_UUIDS, catalog.system_uuid)
     @test isempty(IOM.get_variables(container))
     var = IOM.add_variable_container!(
         container, TestVariableType, MockThermalGen, ["A"],
@@ -176,17 +179,21 @@ end
 
 @testset "rebuild_model!" begin
     empty!(REBUILD_INITIAL_TIMES)
+    empty!(REBUILD_CATALOG_UUIDS)
     container = _rebuild_container(; rebuild_model = true)
+    sys = MockSystem(100.0)
     model = RebuildTestModel(
-        :rebuild_test, RebuildTestTemplate(), MockSystem(100.0),
+        :rebuild_test, RebuildTestTemplate(), sys,
         IOM.ModelInternal(container), nothing, IOM.DecisionModelStore(),
         Dict{String, Any}())
-    IOM.build_problem!(container, RebuildTestTemplate(), MockSystem(100.0))
+    IOM.build_problem!(
+        container, RebuildTestTemplate(), MockSystem(100.0), IOM.ScheduleCatalog())
     @test JuMP.num_variables(IOM.get_jump_model(container)) == 1
     original = IOM.get_initial_time(model)
     step_time = original + Dates.Hour(2)
     IOM.rebuild_model!(model; initial_time = step_time)
     @test REBUILD_INITIAL_TIMES == [original, step_time]
+    @test last(REBUILD_CATALOG_UUIDS) == IOM.get_system_uuid(sys)
     @test IOM.get_initial_time(model) == original
     @test JuMP.num_variables(IOM.get_jump_model(container)) == 1
     @test Base.Docs.hasdoc(IOM, :rebuild_model!)
@@ -199,7 +206,8 @@ end
         :rebuild_test, RebuildTestTemplate(), MockSystem(100.0),
         IOM.ModelInternal(container), nothing, IOM.DecisionModelStore(),
         Dict{String, Any}())
-    IOM.build_problem!(container, RebuildTestTemplate(), MockSystem(100.0))
+    IOM.build_problem!(
+        container, RebuildTestTemplate(), MockSystem(100.0), IOM.ScheduleCatalog())
     IOM.reset_optimization_model!(container)
     IOM.set_released!(model, true)
     IOM.rebuild_model!(model; initial_time = IOM.get_initial_time(model))
@@ -213,6 +221,7 @@ function IOM.build_problem!(
     container::IOM.OptimizationContainer,
     ::FailingRebuildTemplate,
     ::MockSystem,
+    ::IOM.ScheduleCatalog,
 )
     IOM.add_variable_container!(
         container, TestVariableType, MockThermalGen, ["A"],
@@ -233,7 +242,8 @@ end
         :rebuild_test, RebuildTestTemplate(), MockSystem(100.0),
         IOM.ModelInternal(container), nothing, IOM.DecisionModelStore(),
         Dict{String, Any}())
-    IOM.build_problem!(container, RebuildTestTemplate(), MockSystem(100.0))
+    IOM.build_problem!(
+        container, RebuildTestTemplate(), MockSystem(100.0), IOM.ScheduleCatalog())
     @test_throws IS.ConflictingInputsError IOM.rebuild_model!(
         model; initial_time = IOM.get_initial_time(model))
     @test JuMP.num_variables(IOM.get_jump_model(container)) == 1
