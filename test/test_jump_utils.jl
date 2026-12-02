@@ -170,6 +170,17 @@ struct MockVariableType <: ISOPT.VariableType end
         @test axes(dense) == (String[], 1:1)
     end
 
+    @testset "_to_dense_output - rejects keys that share a column label" begin
+        # ("a__b", "c") and ("a", "b__c") both encode to "a__b__c".
+        colliding = SparseAxisArray(
+            Dict(("a__b", "c", 1) => 1.0, ("a", "b__c", 1) => 2.0),
+        )
+        @test_throws ArgumentError IOM._to_dense_output(colliding, 1:1)
+        # One key at several time steps is one column, not a collision.
+        repeated = SparseAxisArray(Dict(("a", "b", 1) => 1.0, ("a", "b", 2) => 2.0))
+        @test axes(IOM._to_dense_output(repeated, 1:2)) == (["a__b"], 1:2)
+    end
+
     @testset "_to_dense_output - rejects a key whose last element is not a time step" begin
         # Keyed (name, t, stage): the stage sits where the time step belongs.
         misordered = SparseAxisArray(Dict(("a", 1, 2) => 1.0))

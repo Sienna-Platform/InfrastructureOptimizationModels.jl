@@ -158,8 +158,19 @@ function _to_dense_output(
     time_steps::UnitRange{Int},
 ) where {T, N, K <: NTuple{N, Any}}
     labels = Vector{String}(only(get_column_names_from_axis_array(array)))
-    column_of_label =
-        Dict(encode_tuple_to_column(k[1:(N - 1)]) => k[1:(N - 1)] for k in keys(array.data))
+    column_of_label = Dict{String, Tuple}()
+    for k in keys(array.data)
+        column = k[1:(N - 1)]
+        label = encode_tuple_to_column(column)
+        existing = get!(column_of_label, label, column)
+        if existing != column
+            throw(
+                ArgumentError(
+                    "Entries $existing and $column share the column label \"$label\".",
+                ),
+            )
+        end
+    end
     columns = [column_of_label[label] for label in labels]
     matrix = _to_matrix(array, columns, time_steps)
     return DenseAxisArray(permutedims(matrix), labels, time_steps)
