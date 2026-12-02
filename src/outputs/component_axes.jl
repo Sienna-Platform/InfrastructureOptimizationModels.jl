@@ -3,6 +3,7 @@ struct AxisRegistry
     axes::Dict{String, IS.OutputAxis}
     data::Dict{Tuple{String, String}, IS.AxisData}
     model::String
+    resolved::Dict{Tuple{Type, Vector{String}}, Tuple{Vector{Int64}, Vector{String}}}
 end
 
 function AxisRegistry(model::String, axes::Vector{<:IS.OutputAxis})
@@ -10,6 +11,7 @@ function AxisRegistry(model::String, axes::Vector{<:IS.OutputAxis})
         Dict{String, IS.OutputAxis}(IS.axis_name(a) => a for a in axes),
         Dict{Tuple{String, String}, IS.AxisData}(),
         model,
+        Dict{Tuple{Type, Vector{String}}, Tuple{Vector{Int64}, Vector{String}}}(),
     )
 end
 
@@ -28,7 +30,20 @@ Return `true` if every label contains the name delimiter. A mix is plain names: 
 name can contain the delimiter.
 """
 function is_encoded(labels::Vector{String})
-    return !isempty(labels) && all(l -> occursin(PSI_NAME_DELIMITER, l), labels)
+    return !isempty(labels) && all(l -> occursin(COMPONENT_NAME_DELIMITER, l), labels)
+end
+
+function _resolve_labels!(
+    reg::AxisRegistry,
+    sys,
+    ::Type{U},
+    labels::Vector{String},
+) where {U}
+    return get!(reg.resolved, (U, labels)) do
+        (resolved_ids, names) = resolve_component_axis(sys, U, labels)
+        _check_resolved(string(nameof(U)), resolved_ids, names, labels)
+        return (Vector{Int64}(resolved_ids), names)
+    end
 end
 
 function _check_resolved(axis::String, ids, names, labels::Vector{String})
@@ -76,9 +91,7 @@ function register_component_axis!(
     ids = Int64[]
     names = labels
     if !is_encoded(labels)
-        (resolved_ids, names) = resolve_component_axis(sys, U, labels)
-        _check_resolved(string(nameof(U)), resolved_ids, names, labels)
-        ids = Vector{Int64}(resolved_ids)
+        (ids, names) = _resolve_labels!(reg, sys, U, labels)
     end
     has_ids = !isempty(ids)
     id_matrix = _id_matrix(ids)

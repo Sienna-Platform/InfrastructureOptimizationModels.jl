@@ -53,6 +53,7 @@ struct DecrementalPiecewiseLinearBreakpointParameter <:
 
 "Abstract type for piecewise linear block offer variables"
 abstract type AbstractPiecewiseLinearBlockOffer <: SparseVariableType end
+should_write_resulting_value(::Type{<:AbstractPiecewiseLinearBlockOffer}) = false
 
 """
 Struct to dispatch the creation of piecewise linear block incremental offer variables for objective function

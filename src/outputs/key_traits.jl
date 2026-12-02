@@ -158,11 +158,6 @@ IS.Optimization.output_unit_system(::Type{VOMCostExpression}) = IS.NU
 IS.Optimization.quantity_kind(::Type{VOMCostExpression}) = "Money"
 IS.Optimization.natural_units(::Type{VOMCostExpression}) = "USD"
 
-# The legacy store skips these. The outputs artifact follows the same rule.
-should_write_resulting_value(::Type{PiecewiseLinearCostVariable}) = false
-should_write_resulting_value(::Type{PiecewiseLinearBlockIncrementalOffer}) = false
-should_write_resulting_value(::Type{PiecewiseLinearBlockDecrementalOffer}) = false
-
 # The outputs artifact skips a key when this is false. SiennaSchemas has no fuel quantity kind.
 writes_output_dataset(::Type{T}) where {T} = should_write_resulting_value(T)
 writes_output_dataset(::Type{FuelConsumptionExpression}) = false

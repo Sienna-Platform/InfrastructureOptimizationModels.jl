@@ -109,14 +109,16 @@ function OptimizerStats(data::Vector{Float64})
     return OptimizerStats(vals...)
 end
 
+to_nan(::Missing) = NaN
+to_nan(x::Real) = x
+
 """
 Convert OptimizerStats to a matrix of floats that can be serialized.
 """
 function to_matrix(stats::T) where {T <: OptimizerStats}
     field_values = Matrix{Float64}(undef, fieldcount(T), 1)
     for (ix, field) in enumerate(fieldnames(T))
-        value = getproperty(stats, field)
-        field_values[ix] = ismissing(value) ? NaN : value
+        field_values[ix] = to_nan(getproperty(stats, field))
     end
     return field_values
 end

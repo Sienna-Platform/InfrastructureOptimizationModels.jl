@@ -1,7 +1,4 @@
-_nan(::Missing) = NaN
-_nan(x::Real) = Float64(x)
-
-_float_column(stats, field::Symbol) = Float64[_nan(getfield(s, field)) for s in stats]
+_float_column(stats, field::Symbol) = Float64[to_nan(getfield(s, field)) for s in stats]
 _int_column(stats, field::Symbol) = Int64[getfield(s, field) for s in stats]
 
 function _natural_column(name::String, quantity_kind::String, units::String)
@@ -61,7 +58,7 @@ function execution_slice(array::DenseAxisArray)
 end
 
 function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
-    if isempty(IS.dataset_key(d)[2])
+    if isempty(IS.get_component_type(d))
         return vec(values)
     end
     return values
@@ -163,19 +160,16 @@ function _key_dataset!(
     array = first(store_arrays(store, key))
     labels = column_labels(key, array)
     trailing = _trailing_axes(store, key, array, params)
-    if is_componentless(key, labels)
-        axes = _data_axes(store, String[], trailing)
-        return dataset_descriptor_componentless(
-            key;
-            axes = IS.OutputAxis[reg.axes[name] for name in axes],
-        )
+    componentless = is_componentless(key, labels)
+    components = String[]
+    if !componentless
+        components = dataset_axes!(reg, sys, key, labels, encode_key_as_string(key))
     end
-    components = dataset_axes!(reg, sys, key, labels, encode_key_as_string(key))
-    axes = _data_axes(store, components, trailing)
-    return dataset_descriptor(
-        key;
-        axes = IS.OutputAxis[reg.axes[name] for name in axes],
-    )
+    axes = IS.OutputAxis[reg.axes[name] for name in _data_axes(store, components, trailing)]
+    if componentless
+        return dataset_descriptor_componentless(key; axes = axes)
+    end
+    return dataset_descriptor(key; axes = axes)
 end
 
 """
@@ -236,7 +230,7 @@ function write_executions!(
     for (key, d) in datasets
         dkey = IS.dataset_key(d)
         has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
-        flat = isempty(dkey[2])
+        flat = isempty(IS.get_component_type(d))
         for (i, array) in enumerate(store_arrays(store, key))
             IS.write_execution!(
                 w,
