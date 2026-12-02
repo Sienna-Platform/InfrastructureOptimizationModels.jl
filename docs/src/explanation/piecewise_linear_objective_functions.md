@@ -42,7 +42,7 @@ formulation.
 ```mermaid
 flowchart LR
     subgraph PSY ["PowerSystems (PSY)"]
-        CC["CostCurve / FuelCurve"]
+        CC["CostCurve / EnergyInputCurve"]
         MBC["MarketBidCost"]
         IEC["ImportExportCost"]
     end
@@ -77,7 +77,7 @@ flowchart LR
 
 ## Lambda Formulation (Convex Combination)
 
-Used by `CostCurve{PiecewisePointCurve}` and `FuelCurve{PiecewisePointCurve}`.
+Used by `CostCurve{PiecewisePointCurve}` and `EnergyInputCurve{PiecewisePointCurve}`.
 
 The lambda formulation assigns a weight ``\lambda_i`` to each **breakpoint**. The
 operating point and cost are expressed as a weighted average of the breakpoint values.
@@ -256,7 +256,7 @@ POM determines which direction to use based on the device type and formulation.
 | **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``   | ``C = \sum m_k \, \delta_k``        |
 | **Adjacency rule**   | Must be enforced explicitly (SOS2) | Often automatic (convex case)       |
 | **Binary variables** | Usually needed (non-convex)        | Often not needed (convex case)      |
-| **Used by**          | `CostCurve`, `FuelCurve`           | `MarketBidCost`, `ImportExportCost` |
+| **Used by**          | `CostCurve`, `EnergyInputCurve`    | `MarketBidCost`, `ImportExportCost` |
 
 ## When Does the Choice Matter?
 
@@ -276,7 +276,7 @@ The following table summarizes which cost data types route to which PWL formulat
 | Cost Data Type                                   | Formulation        | Notes                                       |
 |:------------------------------------------------ |:------------------ |:------------------------------------------- |
 | `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                   |
-| `FuelCurve{PiecewisePointCurve}`                 | Lambda             | Fuel consumption curve x fuel price         |
+| `EnergyInputCurve{PiecewisePointCurve}`          | Lambda             | Fuel consumption curve x fuel price         |
 | `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first    |
 | `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first    |
 | `MarketBidCost` (offer curves)                   | Delta              | Slopes + breakpoints; supports time-varying |

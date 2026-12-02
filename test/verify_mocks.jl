@@ -37,7 +37,7 @@ get_bus(gen)
 IOM.get_active_power_limits(gen)
 IOM.get_base_power(gen)
 IOM.get_operation_cost(gen)
-IS.get_fuel_cost(gen)
+IS.get_energy_input_cost(gen)
 
 # MockRenewableGen
 renewable = MockRenewableGen("wind1", true, bus, 50.0)

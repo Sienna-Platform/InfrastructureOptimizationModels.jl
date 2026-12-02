@@ -5,7 +5,7 @@
 # Variables λ_i ∈ [0,1], Σ λ_i = on_status, P = Σ λ_i * P_i,
 # cost = Σ λ_i * C_i.
 #
-# Cost-data-specific mapping (CostCurve/FuelCurve → PiecewiseLinearData)
+# Cost-data-specific mapping (CostCurve/EnergyInputCurve → PiecewiseLinearData)
 # stays in piecewise_linear.jl.
 #
 # Data type relationship:

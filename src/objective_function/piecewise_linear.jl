@@ -1,8 +1,8 @@
 ##################################################
-######## CostCurve/FuelCurve → Lambda PWL ########
+######## CostCurve/EnergyInputCurve → Lambda PWL ########
 ##################################################
 
-_get_pwl_cost_multiplier(::IS.FuelCurve{IS.PiecewisePointCurve},
+_get_pwl_cost_multiplier(::IS.EnergyInputCurve{IS.PiecewisePointCurve},
     ::Type{<:VariableType},
     ::Type{<:AbstractDeviceFormulation},
 ) = 1.0
@@ -13,13 +13,13 @@ _get_pwl_cost_multiplier(::IS.CostCurve{IS.PiecewisePointCurve},
 ) where {U <: VariableType, V <: AbstractDeviceFormulation} =
     objective_function_multiplier(U, V)
 
-# FuelCurve/CostCurve: scale for units, then call function data version
+# EnergyInputCurve/CostCurve: scale for units, then call function data version
 function get_pwl_cost_expression_lambda(
     container::OptimizationContainer,
     component::T,
     time_period::Int,
     cost_function::Union{
-        IS.FuelCurve{IS.PiecewisePointCurve},
+        IS.EnergyInputCurve{IS.PiecewisePointCurve},
         IS.CostCurve{IS.PiecewisePointCurve},
     },
     ::Type{U},
@@ -81,7 +81,7 @@ function add_pwl_term_lambda!(
     component::T,
     cost_function::Union{
         IS.CostCurve{IS.PiecewisePointCurve},
-        IS.FuelCurve{IS.PiecewisePointCurve},
+        IS.EnergyInputCurve{IS.PiecewisePointCurve},
     },
     ::Type{U},
     ::Type{V},
@@ -190,19 +190,20 @@ Creates piecewise linear cost function using a sum of variables and expression w
   - container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
   - var_key::VariableKey: The variable name
   - component_name::String: The component_name of the variable container
-  - cost_function::IS.FuelCurve{IS.PiecewisePointCurve}: container for piecewise linear cost
+  - cost_function::IS.EnergyInputCurve{IS.PiecewisePointCurve}: container for piecewise linear cost
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
     ::Type{T},
     component::V,
-    cost_function::IS.FuelCurve{IS.PiecewisePointCurve},
+    cost_function::IS.EnergyInputCurve{IS.PiecewisePointCurve},
     ::Type{U},
 ) where {
     T <: VariableType,
     V <: IS.InfrastructureSystemsComponent,
     U <: AbstractDeviceFormulation,
 }
+    _check_fuel_input(component, cost_function)
     component_name = get_name(component)
     @debug "PWL Variable Cost" _group = LOG_GROUP_COST_FUNCTIONS component_name
     pwl_fuel_consumption_expressions =
@@ -216,7 +217,7 @@ function add_variable_cost_to_objective!(
             mult = get_parameter_multiplier_array(container, FuelCostParameter, V)
             param[component_name, t] * mult[component_name, t]
         else
-            get_fuel_cost(component)
+            get_energy_input_cost(component)
         end
         pwl_cost_expression = pwl_fuel_consumption_expressions[t] * fuel_cost_value
         if is_time_variant_
@@ -260,12 +261,13 @@ Creates piecewise linear cost function using a sum of variables and expression w
 """
 _rebuild_with_value_curve(c::IS.CostCurve, vc) =
     IS.CostCurve(; value_curve = vc, power_units = IS.get_power_units(c))
-_rebuild_with_value_curve(c::IS.FuelCurve, vc) = IS.FuelCurve(;
+_rebuild_with_value_curve(c::IS.EnergyInputCurve, vc) = IS.EnergyInputCurve(;
     value_curve = vc,
     power_units = IS.get_power_units(c),
-    fuel_units = IS.get_fuel_units(c),
-    fuel_cost = IS.get_fuel_cost(c),
-    fuel_cost_time_series = IS.get_fuel_cost_time_series(c),
+    energy_input_units = IS.get_energy_input_units(c),
+    energy_input_cost = IS.get_energy_input_cost(c),
+    energy_input_cost_time_series = IS.get_energy_input_cost_time_series(c),
+    energy_input_type = IS.get_energy_input_type(c),
 )
 
 function add_variable_cost_to_objective!(
@@ -275,8 +277,8 @@ function add_variable_cost_to_objective!(
     cost_function::Union{
         IS.CostCurve{IS.PiecewiseIncrementalCurve},
         IS.CostCurve{IS.PiecewiseAverageCurve},
-        IS.FuelCurve{IS.PiecewiseIncrementalCurve},
-        IS.FuelCurve{IS.PiecewiseAverageCurve},
+        IS.EnergyInputCurve{IS.PiecewiseIncrementalCurve},
+        IS.EnergyInputCurve{IS.PiecewiseAverageCurve},
     },
     ::Type{U},
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}

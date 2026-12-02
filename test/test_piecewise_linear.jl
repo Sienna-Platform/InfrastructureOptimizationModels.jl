@@ -118,10 +118,10 @@ function setup_pwl_test(;
     resolution = Dates.Hour(1),
     points = CONVEX_PWL_POINTS,
     unit_system = IS.NaturalUnit(),
-    fuel_cost = nothing,  # If set, creates FuelCurve instead of CostCurve
+    fuel_cost = nothing,  # If set, creates EnergyInputCurve instead of CostCurve
 )
     # When fuel_cost is provided, the device's operation_cost must also have it
-    # because get_fuel_cost(device) is called to look up the cost multiplier
+    # because get_energy_input_cost(device) is called to look up the cost multiplier
     if isnothing(fuel_cost)
         op_cost = MockOperationCost(0.0, false, 0.0)
     else
@@ -141,7 +141,7 @@ function setup_pwl_test(;
             unit_system,
         )
     else
-        cost_curve = IS.FuelCurve(
+        cost_curve = IS.EnergyInputCurve(
             IS.InputOutputCurve(pwl_data),
             unit_system,
             IS.CommodityUnits.MMBtu,
@@ -473,7 +473,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with FuelCurve{PiecewisePointCurve}" begin
+    @testset "add_variable_cost_to_objective! with EnergyInputCurve{PiecewisePointCurve}" begin
         # Fuel curve: heat rate (MMBTU/h) vs power (MW)
         # Points: (0 MW, 0), (50 MW, 400), (100 MW, 900) MMBTU/h
         fuel_points = [
@@ -771,7 +771,7 @@ end
         @test norm_set.value ≈ param_value
     end
 
-    @testset "FuelCurve: different fuel prices scale objective proportionally" begin
+    @testset "EnergyInputCurve: different fuel prices scale objective proportionally" begin
         # Two generators with identical heat rate curves but different fuel costs
         # Objective coefficients should scale proportionally with fuel_cost
         fuel_points = [
@@ -814,7 +814,7 @@ end
         end
     end
 
-    @testset "FuelCurve with non-unity resolution scales by dt" begin
+    @testset "EnergyInputCurve with non-unity resolution scales by dt" begin
         fuel_points = [
             (x = 0.0, y = 0.0),
             (x = 100.0, y = 800.0),
@@ -849,8 +849,8 @@ end
         @test JuMP.coefficient(invariant, var_y800) ≈ 2000.0 atol = 1e-10
     end
 
-    @testset "FuelCurve{PiecewiseIncrementalCurve} converts and produces correct objective" begin
-        # FuelCurve with incremental (marginal heat rate) data
+    @testset "EnergyInputCurve{PiecewiseIncrementalCurve} converts and produces correct objective" begin
+        # EnergyInputCurve with incremental (marginal heat rate) data
         # x_coords: [0, 50, 100] MW, slopes: [8, 10] MMBTU/MWh
         # Converts to points: (0, 0), (50, 400), (100, 900) MMBTU/h
         fuel_cost = 5.0  # $/MMBTU
@@ -859,7 +859,7 @@ end
             [0.0, 50.0, 100.0],
             [8.0, 10.0],
         )
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             incremental_curve,
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,

@@ -213,15 +213,16 @@ linear cost term `sum(variable)*cost_data[2]`
 * container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
 * var_key::VariableKey: The variable name
 * component_name::String: The component_name of the variable container
-* cost_component::IS.FuelCurve{IS.QuadraticCurve} : container for quadratic factors
+* cost_component::IS.EnergyInputCurve{IS.QuadraticCurve} : container for quadratic factors
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
     ::Type{T},
     component::IS.InfrastructureSystemsComponent,
-    cost_function::IS.FuelCurve{IS.QuadraticCurve},
+    cost_function::IS.EnergyInputCurve{IS.QuadraticCurve},
     ::Type{U},
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    _check_fuel_input(component, cost_function)
     base_power = get_model_base_power(container)
     device_base_power = get_base_power(component)
     value_curve = IS.get_value_curve(cost_function)
@@ -241,11 +242,11 @@ function add_variable_cost_to_objective!(
         base_power,
         device_base_power,
     )
-    # Exactly one of the FuelCurve's fixed/time-series fuel cost fields is set.
+    # Exactly one of the EnergyInputCurve's fixed/time-series fuel cost fields is set.
     fuel_cost = if IS.is_time_series_backed(cost_function)
-        IS.get_fuel_cost_time_series(cost_function)
+        IS.get_energy_input_cost_time_series(cost_function)
     else
-        IS.get_fuel_cost(cost_function)
+        IS.get_energy_input_cost(cost_function)
     end
     # No objective_function_multiplier: there is no negative cost for fuel curves
     # (matches the linear fuel path).

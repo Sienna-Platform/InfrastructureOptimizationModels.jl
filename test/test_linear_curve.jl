@@ -343,7 +343,7 @@ end
         @test coefs[:NATURAL_UNITS] ≈ rate * system_base atol = 1e-10
     end
 
-    @testset "add_variable_cost_to_objective! with FuelCurve{LinearCurve}" begin
+    @testset "add_variable_cost_to_objective! with EnergyInputCurve{LinearCurve}" begin
         time_steps = 1:3
         device = make_mock_thermal("gen1"; base_power = 50.0)
         container = setup_container_with_variables(
@@ -352,11 +352,11 @@ end
             resolution = Dates.Hour(1),
         )
 
-        # FuelCurve: fuel consumption rate (MMBTU/MWh) × fuel cost ($/MMBTU)
+        # EnergyInputCurve: fuel consumption rate (MMBTU/MWh) × fuel cost ($/MMBTU)
         # Linear fuel consumption: 8.0 MMBTU/MWh
         # Fuel cost: 5.0 $/MMBTU
         # Total cost: 8.0 * 5.0 = 40.0 $/MWh
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             IS.LinearCurve(8.0),  # MMBTU/MWh
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
@@ -384,7 +384,28 @@ end
         )
     end
 
-    @testset "FuelCurve{LinearCurve} time-variant fuel cost adds to variant objective" begin
+    @testset "EnergyInputCurve with a HEAT input is refused" begin
+        device = make_mock_thermal("gen1"; base_power = 50.0)
+        container = setup_container_with_variables(1:3, device; resolution = Dates.Hour(1))
+        heat_curve = IS.EnergyInputCurve(
+            IS.LinearCurve(8.0),
+            IS.NaturalUnit(),
+            IS.CommodityUnits.MMBtu,
+            0.0,
+            IS.LinearCurve(0.0),
+            IS.LinearCurve(0.0),
+            IS.EnergyInputType.HEAT,
+        )
+        @test_throws r"energy_input_type HEAT; only FUEL inputs are modeled" InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            container,
+            TestActivePowerVariable,
+            device,
+            heat_curve,
+            TestLinearFormulation,
+        )
+    end
+
+    @testset "EnergyInputCurve{LinearCurve} time-variant fuel cost adds to variant objective" begin
         # When fuel_cost is a TimeSeriesKey, the cost goes to the variant objective
         # and is computed as: FuelConsumptionExpression[name, t] * FuelCostParameter[name, t]
         time_steps = 1:3
@@ -432,11 +453,11 @@ end
             reshape(fuel_prices, 1, :),
         )
 
-        # Create a FuelCurve with a TimeSeriesKey as fuel_cost
+        # Create a EnergyInputCurve with a TimeSeriesKey as fuel_cost
         # Store-minted in production; fabricated here because this path reads the price
         # from the pre-populated FuelCostParameter, never from a store.
         ts_key = IS.TimeSeriesKey{IS.SingleTimeSeries{Float64}}(1)
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             IS.LinearCurve(proportional_term),
             IS.SystemBaseUnit(),  # already normalized
             IS.CommodityUnits.MMBtu,

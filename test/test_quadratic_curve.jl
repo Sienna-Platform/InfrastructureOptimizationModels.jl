@@ -482,7 +482,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with FuelCurve{QuadraticCurve}" begin
+    @testset "add_variable_cost_to_objective! with EnergyInputCurve{QuadraticCurve}" begin
         time_steps = 1:3
         device = make_mock_thermal(
             "gen1";
@@ -493,10 +493,10 @@ end
             time_steps, device; resolution = Dates.Hour(1),
         )
 
-        # FuelCurve with quadratic fuel consumption
+        # EnergyInputCurve with quadratic fuel consumption
         # Quadratic: 0.02 MMBTU/MW²h, Linear: 7.0 MMBTU/MWh
         # Fuel cost: 4.0 $/MMBTU
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             IS.QuadraticCurve(0.02, 7.0, 0.0),  # (quadratic, linear, constant)
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,

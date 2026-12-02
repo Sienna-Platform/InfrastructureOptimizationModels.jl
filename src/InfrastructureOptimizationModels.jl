@@ -21,7 +21,7 @@ import InfrastructureSystems.InfrastructureMatrices:
 import InfrastructureSystems: @assert_op, TableFormat, list_recorder_events, get_name
 import InfrastructureSystems:
     get_value_curve, get_power_units, get_function_data, get_proportional_term,
-    get_quadratic_term, get_fuel_cost
+    get_quadratic_term, get_energy_input_cost
 
 import InfrastructureSystems.Simulation:
     SimulationInfo,
@@ -662,7 +662,7 @@ include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex c
 include("objective_function/objective_function_pwl_delta.jl")  # delta/incremental block PWL
 
 # Cost-data-specific mapping to PWL formulations
-include("objective_function/piecewise_linear.jl")    # CostCurve/FuelCurve → lambda PWL
+include("objective_function/piecewise_linear.jl")    # CostCurve/EnergyInputCurve → lambda PWL
 include("objective_function/value_curve_cost.jl")    # ValueCurve → delta PWL
 
 # Quadratic approximations (PWL via SOS2)

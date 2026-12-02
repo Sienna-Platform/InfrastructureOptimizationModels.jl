@@ -103,6 +103,23 @@ Parameter to define fuel cost time series
 """
 struct FuelCostParameter <: ObjectiveFunctionParameter end
 
+# The fuel expressions and FuelCostParameter hold fuel only; heat input is not modeled yet.
+function _check_fuel_input(
+    component::IS.InfrastructureSystemsComponent,
+    cost_function::IS.EnergyInputCurve,
+)
+    input_type = IS.get_energy_input_type(cost_function)
+    if input_type != IS.EnergyInputType.FUEL
+        throw(
+            ArgumentError(
+                "$(nameof(typeof(component))) $(get_name(component)) has an EnergyInputCurve " *
+                "with energy_input_type $(input_type); only FUEL inputs are modeled",
+            ),
+        )
+    end
+    return
+end
+
 # used in quadratic_curve and piecewise_linear objective functions.
 function _add_time_varying_fuel_variable_cost!(
     container::OptimizationContainer,

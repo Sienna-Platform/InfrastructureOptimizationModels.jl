@@ -16,12 +16,12 @@ simulation) or **time-varying** (changing at each time step). For example:
 IOM supports both cases. The key difference is how the objective function terms are
 stored and updated:
 
-| Property          | Static (Invariant)          | Time-Varying (Variant)           |
-|:----------------- |:--------------------------- |:-------------------------------- |
-| Cost data source  | Directly from the component | From parameter containers        |
-| Objective storage | Invariant expression        | Variant expression               |
-| When computed     | Once at model build time    | Rebuilt at each simulation step  |
-| Typical use       | `CostCurve`, `FuelCurve`    | `MarketBidCost` with time series |
+| Property          | Static (Invariant)              | Time-Varying (Variant)           |
+|:----------------- |:------------------------------- |:-------------------------------- |
+| Cost data source  | Directly from the component     | From parameter containers        |
+| Objective storage | Invariant expression            | Variant expression               |
+| When computed     | Once at model build time        | Rebuilt at each simulation step  |
+| Typical use       | `CostCurve`, `EnergyInputCurve` | `MarketBidCost` with time series |
 
 ```mermaid
 flowchart LR
@@ -140,7 +140,7 @@ The optimization container maintains two separate objective expressions:
 ```mermaid
 flowchart TD
     subgraph Build ["Model Build Time"]
-        StaticCosts["Static costs\n(CostCurve, FuelCurve)"]
+        StaticCosts["Static costs\n(CostCurve, EnergyInputCurve)"]
         TVCosts["Time-varying costs\n(MarketBidCost with time series)"]
         StaticCosts --> InvExpr["Invariant Expression\n(fixed for all steps)"]
         TVCosts --> VarExpr["Variant Expression\n(rebuilt each step)"]
@@ -233,7 +233,7 @@ In a rolling-horizon simulation:
 Not all time-varying costs are piecewise linear. Some are simple proportional
 (linear) costs that change over time. For example:
 
-  - **Fuel cost:** A `FuelCurve` with a time-varying fuel price.
+  - **Fuel cost:** A `EnergyInputCurve` with a time-varying fuel price.
   - **On-variable cost:** The cost at minimum generation from a `MarketBidCost`.
   - **Start-up / shut-down costs:** May vary by time step.
 
