@@ -388,17 +388,29 @@ end
 
 @testset "get_minutes_per_period reads the container resolution in minutes" begin
     mock_sys = MockSystem(100.0)
-    for (resolution, minutes) in ((Dates.Hour(1), 60), (Dates.Minute(5), 5))
+    function minutes_container(resolution)
         settings = IOM.Settings(
             mock_sys;
             horizon = Dates.Hour(2),
             resolution = resolution,
             time_series_cache_size = 0,
         )
-        container =
-            IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
-        @test IOM.get_minutes_per_period(container) == minutes
+        return IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
     end
+    for (resolution, minutes) in
+        ((Dates.Hour(1), 60.0), (Dates.Minute(5), 5.0), (Dates.Minute(1), 1.0))
+        container = minutes_container(resolution)
+        @test_logs IOM.get_minutes_per_period(container)
+        result = IOM.get_minutes_per_period(container)
+        @test result isa Float64
+        @test result ≈ minutes
+    end
+    container = minutes_container(Dates.Second(30))
+    result = @test_logs (:warn, r"under 1-minute resolutions") IOM.get_minutes_per_period(
+        container,
+    )
+    @test result isa Float64
+    @test result ≈ 0.5
     @test Base.isexported(IOM, :get_minutes_per_period)
     @test Base.Docs.hasdoc(IOM, :get_minutes_per_period)
 end

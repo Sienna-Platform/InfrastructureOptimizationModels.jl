@@ -1,18 +1,15 @@
 """
-    get_minutes_per_period(container) -> Real
+    get_minutes_per_period(container) -> Float64
 
 The length of one time step of `container` in minutes, as the ramp rows scale per-minute ramp
 limits. Resolutions under one minute give a fraction of a minute, with a warning.
 """
 function get_minutes_per_period(container::OptimizationContainer)
     resolution = get_resolution(container)
-    if resolution > Dates.Minute(1)
-        minutes_per_period = Dates.value(Dates.Minute(resolution))
-    else
+    if resolution < Dates.Minute(1)
         @warn("Not all formulations support under 1-minute resolutions. Exercise caution.")
-        minutes_per_period = Dates.value(Dates.Second(resolution)) / 60
     end
-    return minutes_per_period
+    return Dates.value(Dates.Millisecond(resolution)) / 60_000
 end
 
 function _get_ramp_constraint_devices(
