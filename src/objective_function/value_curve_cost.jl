@@ -5,7 +5,8 @@
 # delta (block) PWL method. IOM owns the generic pieces:
 #   * `_consider_parameter` generics
 #   * IS-only PWL predicates (`is_nontrivial_curve`)
-#   * The PSY-free delta PWL driver `add_pwl_cost_term!` for static and time series curves
+#   * The delta PWL driver `add_pwl_cost_term_data!` for static and time series curves.
+#     It takes plain data. A downstream package reads the data from its components.
 #   * Abstract extension points (stubs) for the PSY orchestration that lives in
 #     downstream packages.
 #
@@ -206,7 +207,7 @@ end
 
 function _pwl_data_per_system_unit(
     container::OptimizationContainer,
-    component::IS.InfrastructureSystemsComponent,
+    component_base_power::Float64,
     breakpoints::Vector{Float64},
     slopes::Vector{Float64},
     unit_system::IS.AbstractUnitSystem,
@@ -216,58 +217,47 @@ function _pwl_data_per_system_unit(
         slopes,
         unit_system,
         get_model_base_power(container),
-        get_base_power(component),
+        component_base_power,
     )
 end
 
 """
-    get_pwl_data(sense, container, component, t; meta)
-    get_pwl_data(sense, container, component, curve, t; meta)
+    get_pwl_data(sense, container, ::Type{C}, name, curve, component_base_power, t; meta)
 
-Return `(breakpoints, slopes)` of a cost curve for `component` at time step `t`, on the
-system base. The first form reads the curve that `sense` selects. A static curve
-gives the same data at each `t`. A time series curve reads the parameter containers.
+Return `(breakpoints, slopes)` of `curve` for component `name` of type `C` at time step `t`,
+on the system base. `component_base_power` is the base power of the component in MVA.
+A static curve gives the same data at each `t`. A time series curve reads the parameter
+containers.
 """
-function get_pwl_data(
-    sense::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    component::IS.InfrastructureSystemsComponent,
-    t::Int;
-    meta::String = CONTAINER_KEY_EMPTY_META,
-)
-    return get_pwl_data(
-        sense,
-        container,
-        component,
-        get_pwl_cost_curve(sense, component),
-        t;
-        meta = meta,
-    )
-end
-
 function get_pwl_data(
     ::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    component::IS.InfrastructureSystemsComponent,
+    ::Type{C},
+    ::String,
     curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+    component_base_power::Float64,
     ::Int;
     meta::String = CONTAINER_KEY_EMPTY_META,
-)
+) where {C <: IS.InfrastructureSystemsComponent}
     breakpoints, slopes, unit_system = get_raw_pwl_data(curve)
-    return _pwl_data_per_system_unit(container, component, breakpoints, slopes, unit_system)
+    return _pwl_data_per_system_unit(
+        container, component_base_power, breakpoints, slopes, unit_system)
 end
 
 function get_pwl_data(
     sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    component::T,
+    ::Type{C},
+    name::String,
     curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+    component_base_power::Float64,
     t::Int;
     meta::String = CONTAINER_KEY_EMPTY_META,
-) where {T <: IS.InfrastructureSystemsComponent}
-    breakpoints, slopes, unit_system = get_raw_pwl_data(
-        sense, container, T, IS.get_name(component), curve, t; meta = meta)
-    return _pwl_data_per_system_unit(container, component, breakpoints, slopes, unit_system)
+) where {C <: IS.InfrastructureSystemsComponent}
+    breakpoints, slopes, unit_system =
+        get_raw_pwl_data(sense, container, C, name, curve, t; meta = meta)
+    return _pwl_data_per_system_unit(
+        container, component_base_power, breakpoints, slopes, unit_system)
 end
 
 #################################################################################
@@ -279,81 +269,18 @@ _has_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}, data::IS.PiecewiseSt
 _has_expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}, data::IS.PiecewiseStepData) =
     IS.is_concave(data)
 
-_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}) = "convex"
-_expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}) = "concave"
-
-function _check_pwl_curvature(
-    sense::AbstractPiecewiseLinearCostSense,
-    component::IS.InfrastructureSystemsComponent,
-    data::IS.PiecewiseStepData,
-    suffix::String = "",
-)
-    sign = Val(get_objective_sign(sense))
-    if !_has_expected_curvature(sign, data)
-        throw(
-            ArgumentError(
-                "$(uppercasefirst(string(sense))) cost curve for " *
-                "$(nameof(typeof(component))) $(IS.get_name(component)) " *
-                "is non-$(_expected_curvature(sign))$suffix",
-            ),
-        )
-    end
-    return
-end
-
 """
-    validate_pwl_cost_curve(sense, component)
+    validate_pwl_cost_data(sense, data::IS.PiecewiseStepData) -> Bool
 
-Check that the cost curve that `sense` selects for `component` has the curvature the
-objective needs: convex for a positive objective sign, concave for a negative one.
-A time series curve has no data yet, so `validate_pwl_cost_data` checks it.
-Throw `ArgumentError` on a wrong curvature.
-"""
-function validate_pwl_cost_curve(
-    sense::AbstractPiecewiseLinearCostSense,
-    component::IS.InfrastructureSystemsComponent,
-)
-    return _validate_pwl_cost_curve(
-        sense,
-        component,
-        get_pwl_cost_curve(sense, component),
-    )
-end
-
-function _validate_pwl_cost_curve(
-    sense::AbstractPiecewiseLinearCostSense,
-    component::IS.InfrastructureSystemsComponent,
-    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
-)
-    _check_pwl_curvature(
-        sense,
-        component,
-        IS.get_function_data(IS.get_value_curve(curve)),
-    )
-    return
-end
-
-_validate_pwl_cost_curve(
-    ::AbstractPiecewiseLinearCostSense,
-    ::IS.InfrastructureSystemsComponent,
-    ::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
-) = nothing
-
-"""
-    validate_pwl_cost_data(sense, component, data)
-
-Check the curvature of each element of `data`. `data` holds one curve for each time
-step. Throw `ArgumentError` that names the first time step with a wrong curvature.
+Return true when `data` has the curvature that the objective needs: convex for a positive
+objective sign and concave for a negative one. The caller throws the error, because only the
+caller knows the component.
 """
 function validate_pwl_cost_data(
     sense::AbstractPiecewiseLinearCostSense,
-    component::IS.InfrastructureSystemsComponent,
-    data::AbstractVector,
-)
-    for (t, curve) in enumerate(data)
-        _check_pwl_curvature(sense, component, curve, " at time step $t")
-    end
-    return
+    data::IS.PiecewiseStepData,
+)::Bool
+    return _has_expected_curvature(Val(get_objective_sign(sense)), data)
 end
 
 #################################################################################
@@ -361,71 +288,62 @@ end
 #################################################################################
 
 """
-    add_pwl_cost_term!(sense, container, component, ::Type{V}, ::Type{F})
-    add_pwl_cost_term!(sense, container, component, ::Type{V}, ::Type{F}, curve)
+    add_pwl_cost_term_data!(sense, container, ::Type{C}, name, ::Type{V}, curve,
+        component_base_power, anchor_points, offset_multipliers)
 
-Add the delta PWL cost term of `component` for each time step. `V` is the priced variable
-type and `F` is the formulation type. The first form reads the curve that
-`get_pwl_cost_curve(sense, component)` returns. A static curve gives a term that does not
-change between solves. A time series curve reads the parameter containers and gives a term
-that changes between solves.
+Add the delta PWL cost term of component `name` of type `C` for each time step. `V` is the
+priced variable type. `component_base_power` is the base power of the component in MVA.
+A static curve gives a term that does not change between solves. A time series curve reads
+the parameter containers and gives a term that changes between solves.
 
-The driver allocates the row containers for the default keys of [`get_pwl_link_key`](@ref)
+`anchor_points` and `offset_multipliers` have one entry for each time step. The offset of
+the linking row at time step `t` is
+`(first(breakpoints) - anchor_points[t]) * offset_multipliers[t]`. A multiplier is a number
+or a JuMP variable. A zero multiplier gives a row with no offset. The function does not
+check the start of the curve; see [`validate_pwl_breakpoints_data`](@ref).
+
+The function allocates the row containers for the default keys of [`get_pwl_link_key`](@ref)
 and [`get_pwl_block_key`](@ref). A sense with other key shapes must call
 [`add_pwl_cost_step!`](@ref) with its own containers.
 
-See also [`add_pwl_cost_step!`](@ref).
+See also [`add_pwl_cost_step!`](@ref) and [`update_pwl_offset!`](@ref).
 """
-function add_pwl_cost_term!(
+function add_pwl_cost_term_data!(
     sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    component::IS.InfrastructureSystemsComponent,
+    ::Type{C},
+    name::String,
     ::Type{V},
-    ::Type{F},
-) where {
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    add_pwl_cost_term!(
-        sense,
-        container,
-        component,
-        V,
-        F,
-        get_pwl_cost_curve(sense, component),
-    )
-    return
-end
-
-function add_pwl_cost_term!(
-    sense::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    component::C,
-    ::Type{V},
-    ::Type{F},
     curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
-) where {
-    C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
+    component_base_power::Float64,
+    anchor_points::Vector{Float64},
+    offset_multipliers::Vector{M},
+) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, M <: JuMPOrFloat}
     variables = get_variable(container, V, C)
     link_container, width_container =
         _lazy_pwl_constraint_containers!(
             container, get_block_constraint(sense), C, variables)
-    breakpoints, slopes =
-        get_pwl_data(sense, container, component, curve, first(get_time_steps(container)))
+    breakpoints, slopes = get_pwl_data(
+        sense,
+        container,
+        C,
+        name,
+        curve,
+        component_base_power,
+        first(get_time_steps(container)),
+    )
     _add_pwl_cost_steps!(
         sense,
         container,
-        component,
-        V,
-        F,
+        C,
+        name,
         variables,
         link_container,
         width_container,
         breakpoints,
         slopes,
+        anchor_points,
+        offset_multipliers,
     )
     return
 end
@@ -433,23 +351,21 @@ end
 function _add_pwl_cost_steps!(
     sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    component::C,
-    ::Type{V},
-    ::Type{F},
+    ::Type{C},
+    name::String,
     variables::JuMPVariableArray,
     link_container::JuMPConstraintArray,
     width_container::SparseAxisArray,
     breakpoints::Vector{Float64},
     slopes::Vector{Float64},
-) where {
-    C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    name = get_name(component)
+    anchor_points::Vector{Float64},
+    offset_multipliers::Vector{M},
+) where {C <: IS.InfrastructureSystemsComponent, M <: JuMPOrFloat}
+    time_steps = get_time_steps(container)
+    @assert_op length(anchor_points) == length(time_steps)
+    @assert_op length(offset_multipliers) == length(time_steps)
     dt = get_resolution_in_hours(container)
-    for t in get_time_steps(container)
-        validate_pwl_breakpoints(sense, container, component, V, F, breakpoints, t)
+    for t in time_steps
         add_pwl_cost_step!(
             sense,
             container,
@@ -459,7 +375,7 @@ function _add_pwl_cost_steps!(
             variables[name, t],
             breakpoints,
             slopes,
-            _pwl_offset(container, component, V, F, breakpoints, t),
+            _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
             dt,
             link_container,
             width_container,
@@ -469,18 +385,17 @@ function _add_pwl_cost_steps!(
     return
 end
 
-function add_pwl_cost_term!(
+function add_pwl_cost_term_data!(
     sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    component::C,
+    ::Type{C},
+    name::String,
     ::Type{V},
-    ::Type{F},
     curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
-) where {
-    C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
+    component_base_power::Float64,
+    anchor_points::Vector{Float64},
+    offset_multipliers::Vector{M},
+) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, M <: JuMPOrFloat}
     variables = get_variable(container, V, C)
     link_container, width_container =
         _lazy_pwl_constraint_containers!(
@@ -492,9 +407,8 @@ function add_pwl_cost_term!(
     _add_pwl_cost_steps!(
         sense,
         container,
-        component,
-        V,
-        F,
+        C,
+        name,
         variables,
         link_container,
         width_container,
@@ -503,6 +417,9 @@ function add_pwl_cost_term!(
         bp_arr,
         bp_mult,
         IS.get_power_units(curve),
+        component_base_power,
+        anchor_points,
+        offset_multipliers,
     )
     return
 end
@@ -510,9 +427,8 @@ end
 function _add_pwl_cost_steps!(
     sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    component::C,
-    ::Type{V},
-    ::Type{F},
+    ::Type{C},
+    name::String,
     variables::JuMPVariableArray,
     link_container::JuMPConstraintArray,
     width_container::SparseAxisArray,
@@ -521,12 +437,13 @@ function _add_pwl_cost_steps!(
     bp_arr::JuMPFloatArray,
     bp_mult::JuMPFloatArray,
     unit_system::IS.AbstractUnitSystem,
-) where {
-    C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    name = get_name(component)
+    component_base_power::Float64,
+    anchor_points::Vector{Float64},
+    offset_multipliers::Vector{M},
+) where {C <: IS.InfrastructureSystemsComponent, M <: JuMPOrFloat}
+    time_steps = get_time_steps(container)
+    @assert_op length(anchor_points) == length(time_steps)
+    @assert_op length(offset_multipliers) == length(time_steps)
     dt = get_resolution_in_hours(container)
     n_segments = size(slope_arr, 2)
     n_points = size(bp_arr, 2)
@@ -534,12 +451,11 @@ function _add_pwl_cost_steps!(
     raw_slopes = Vector{Float64}(undef, n_segments)
     raw_breakpoints = Vector{Float64}(undef, n_points)
 
-    for t in get_time_steps(container)
+    for t in time_steps
         _fill_scaled_parameter!(raw_slopes, slope_arr, slope_mult, name, t)
         _fill_scaled_parameter!(raw_breakpoints, bp_arr, bp_mult, name, t)
         breakpoints, slopes = _pwl_data_per_system_unit(
-            container, component, raw_breakpoints, raw_slopes, unit_system)
-        validate_pwl_breakpoints(sense, container, component, V, F, breakpoints, t)
+            container, component_base_power, raw_breakpoints, raw_slopes, unit_system)
         add_pwl_cost_step!(
             sense,
             container,
@@ -549,7 +465,7 @@ function _add_pwl_cost_steps!(
             variables[name, t],
             breakpoints,
             slopes,
-            _pwl_offset(container, component, V, F, breakpoints, t),
+            _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
             dt,
             link_container,
             width_container,
@@ -645,7 +561,7 @@ get_max_tranches(data::AbstractDict) = maximum(get_max_tranches.(values(data)))
 # series) can unwrap each element into the per-tranche vector that fills the
 # parameter array. The default is the identity used by scalar time-series
 # parameters.
-unwrap_for_param(::ParameterType, ts_elem, expected_axs) = ts_elem
+unwrap_for_param(::ParameterType, ts_elem, expected_axs::Tuple) = ts_elem
 
 # Scalar-linear cost time series (shut-down / no-load and other scalar cost fields
 # of a time series cost): the resolved per-hour

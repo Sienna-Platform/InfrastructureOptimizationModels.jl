@@ -88,13 +88,6 @@ Return `OBJECTIVE_FUNCTION_POSITIVE` or `OBJECTIVE_FUNCTION_NEGATIVE`. The cost 
 function get_objective_sign end
 
 """
-    get_pwl_cost_curve(sense::AbstractPiecewiseLinearCostSense, component)
-
-Return the `IS.CostCurve` of `component` that `sense` reads.
-"""
-function get_pwl_cost_curve end
-
-"""
     get_pwl_block_key(sense, name::String, k::Int, t::Int)
 
 Return the key of block `k` of component `name` at time step `t` in the block containers.
@@ -108,17 +101,6 @@ get_pwl_block_key(::AbstractPiecewiseLinearCostSense, name::String, k::Int, t::I
 Return the key of the linking constraint of component `name` at time step `t`.
 """
 get_pwl_link_key(::AbstractPiecewiseLinearCostSense, name::String, t::Int) = (name, t)
-
-"""
-    validate_pwl_breakpoints(sense, container, component, ::Type{V}, ::Type{F}, breakpoints, t)
-
-Interface function that the driver calls at each time step `t` with the breakpoints on the
-system base. A domain package implements it for its component types. When
-[`has_pwl_offset`](@ref) is false, the method gets the anchor point of `component` from
-[`get_pwl_anchor_point`](@ref), calls [`validate_pwl_breakpoints_data`](@ref), and throws
-when the result is false.
-"""
-function validate_pwl_breakpoints end
 
 """
     validate_pwl_breakpoints_data(breakpoints, anchor_point) -> Bool

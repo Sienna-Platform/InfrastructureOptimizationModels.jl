@@ -226,7 +226,7 @@ constraint types that go with them. For example, POM defines an incremental sens
 power produced and a decremental sense for power consumed. IOM defines only the abstract
 types and the interface below.
 
-A sense implements seven functions:
+A sense implements six functions:
 
 | Function                             | Returns                                                        |
 |:------------------------------------ |:-------------------------------------------------------------- |
@@ -236,17 +236,16 @@ A sense implements seven functions:
 | [`get_block_constraint`](@ref)       | The linking constraint type                                    |
 | [`get_block_width_constraint`](@ref) | The width constraint type that pairs with a linking type       |
 | [`get_objective_sign`](@ref)         | `OBJECTIVE_FUNCTION_POSITIVE` or `OBJECTIVE_FUNCTION_NEGATIVE` |
-| [`get_pwl_cost_curve`](@ref)         | The `IS.CostCurve` of a component that the sense reads         |
 
 A positive sign marks a cost that the optimizer minimizes, so the curve must be convex.
 A negative sign marks a benefit, so the curve must be concave.
-[`validate_pwl_cost_curve`](@ref) and [`validate_pwl_cost_data`](@ref) check this.
+[`validate_pwl_cost_data`](@ref) returns whether a curve has the curvature that its sense
+needs. The domain package throws the error, because only it knows the component.
 
-A domain package also implements [`validate_pwl_breakpoints`](@ref) for its component
-types. The driver calls it at each time step. The method gets the anchor point of the
-component, which is the value at which the curve must start, and calls the IOM method
-[`validate_pwl_breakpoints_data`](@ref). That function returns false for a curve
-that does not start at the anchor point, and the domain method throws the error.
+A linking row with no offset needs a curve that starts at the anchor point of the
+component. The domain package checks this before it calls the driver. It gets the anchor
+point and calls [`validate_pwl_breakpoints_data`](@ref). That function returns false for
+a curve that does not start at the anchor point, and the domain package throws the error.
 
 A sense can also override two hooks. Each has a default.
 
@@ -269,7 +268,7 @@ A sense can also override two hooks. Each has a default.
 
 | Function                                | Role                                                         |
 |:--------------------------------------- |:------------------------------------------------------------ |
-| [`add_pwl_cost_term!`](@ref)            | Driver. Adds the cost term of a component for each time step |
+| [`add_pwl_cost_term_data!`](@ref)       | Driver. Adds the cost term of a component for each time step |
 | [`add_pwl_cost_step!`](@ref)            | Adds the term of one component at one time step              |
 | [`add_pwl_block_constraints!`](@ref)    | Low-level linking and width constraint builder               |
 | [`get_pwl_data`](@ref)                  | Breakpoints and slopes on the system base                    |
@@ -278,10 +277,18 @@ A sense can also override two hooks. Each has a default.
 | [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
 | [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
 
-`add_pwl_cost_term!` has two entries. One entry reads the curve that `get_pwl_cost_curve`
-returns. The other takes the curve as an argument. A static curve gives a term in the
+`add_pwl_cost_term_data!` takes plain data, not a component: the component type and name,
+the curve, the base power of the component, and the offset data of the linking row. The
+domain package reads these values from its components. A static curve gives a term in the
 invariant objective. A time series curve reads the slope and breakpoint parameters and
 gives a term in the variant objective.
+
+The offset data is one anchor point and one multiplier for each time step. The offset of
+the linking row is ``(P_0 - P_{\text{anchor}}) \cdot \text{multiplier}``. The anchor
+point is the power that the priced variable measures from. The multiplier is a number, or
+a JuMP variable such as a commitment variable. A zero multiplier gives a row with no
+offset. [`update_pwl_offset!`](@ref) moves a row to a new first breakpoint between solves;
+it is not exported.
 
 ## Comparison
 
@@ -345,7 +352,7 @@ The following diagram shows where IOM's responsibility ends and POM's begins:
 flowchart TB
     subgraph POM ["POM (PowerOperationsModels)"]
         A1["Detect cost type on device"]
-        A2["Validate cost data"]
+        A2["Validate cost data and read\nplain data from the device"]
         A3["Populate parameter containers\n(slopes, breakpoints per time step)"]
         A4["Define the cost senses\nand implement proportional_cost\nfor each device type"]
         A5["Override objective_function_multiplier\n(e.g., -1 for loads)"]
@@ -356,7 +363,7 @@ flowchart TB
         B2["Add linking and capacity\nconstraints"]
         B3["Build cost expressions"]
         B4["Route to invariant or\nvariant objective"]
-        B5["add_pwl_cost_term!\n(driver)"]
+        B5["add_pwl_cost_term_data!\n(driver)"]
     end
 
     A1 --> B5
@@ -375,11 +382,12 @@ flowchart TB
   - Mathematical formulations (lambda, delta)
   - PWL variable and constraint creation
   - Objective expression building
-  - The PWL driver `add_pwl_cost_term!` and the sense interface it calls
+  - The PWL driver `add_pwl_cost_term_data!` and the sense interface it calls
 
 **POM provides:**
 
   - The concrete cost senses and their parameter, variable and constraint types
+  - The data of each device that the driver takes: name, curve, base power, offset data
   - Device-specific cost routing (`add_variable_cost_to_objective!` overloads)
   - Parameter population (`add_parameters!` implementations)
   - Cost term extraction (`proportional_cost` implementations)

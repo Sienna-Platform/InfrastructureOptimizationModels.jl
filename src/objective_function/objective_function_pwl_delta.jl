@@ -162,128 +162,37 @@ function add_pwl_block_constraints!(
 end
 
 ##################################################
-# Min-Gen-Power Dispatch Defaults
-# POM overrides these for specific device types and formulations.
+# Offset of the linking row
 ##################################################
 
-# Fallbacks accept any formulation (device or service): service formulations
-# (e.g. StepwiseCostReserve) carry no min-gen-power offset, so they resolve here.
-_include_min_gen_power_in_constraint(
-    ::Type,
-    ::Type{<:VariableType},
-    ::Type,
-) = false
-
-_include_constant_min_gen_power_in_constraint(
-    ::Type,
-    ::Type{<:VariableType},
-    ::Type,
-) = false
-
 """
-What the block minimum-power offset multiplies: the device's `OnVariable`, its
-`OnStatusParameter`, `1.0` for a constant offset, or `0.0` when the row has no offset.
-Shared by the build and `update_pwl_offset!` so the two cannot disagree.
-"""
-function _pwl_offset_anchor(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{U},
-    ::Type{D},
-    name::String,
-    period::Int,
-)::Union{
-    Float64,
-    JuMP.VariableRef,
-} where {
-    T <: IS.InfrastructureSystemsComponent,
-    U <: VariableType,
-    D <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    if _include_constant_min_gen_power_in_constraint(T, U, D)
-        # An OnStatusParameter (e.g. from a SemiContinuousFeedforward) can switch the unit
-        # off. Devices outside its axis are always on.
-        has_container_key(container, OnStatusParameter, T) || return 1.0
-        on_status = get_parameter_array(container, OnStatusParameter, T)
-        if name in axes(on_status, 1)
-            return on_status[name, period]
-        end
-        return 1.0
-    elseif _include_min_gen_power_in_constraint(T, U, D)
-        # The OnVariable container holds the non-must-run devices only, so a name absent
-        # from its axis is must-run and always committed.
-        on_vars = get_variable(container, OnVariable, T)
-        if name in axes(on_vars, 1)
-            return on_vars[name, period]
-        end
-        return 1.0
-    end
-    return 0.0
-end
+    update_pwl_offset!(row, first_breakpoint, anchor_point, multiplier)
 
-"""
-    has_pwl_offset(::Type{T}, ::Type{U}, ::Type{D}) -> Bool
-
-Return true when the linking row carries the start of the curve as an offset. A row with no
-offset needs a curve that starts at [`get_pwl_anchor_point`](@ref).
-"""
-function has_pwl_offset(::Type{T}, ::Type{U}, ::Type{D}) where {T, U <: VariableType, D}
-    return _include_constant_min_gen_power_in_constraint(T, U, D) ||
-           _include_min_gen_power_in_constraint(T, U, D)
-end
-
-"""
-    get_pwl_anchor_point(container, component, ::Type{U}, period) -> Float64
-
-Power the first breakpoint is measured from: zero, or the per-step minimum
-for `PowerAboveMinimumVariable`, which holds only the output above it.
-"""
-get_pwl_anchor_point(
-    ::OptimizationContainer,
-    ::IS.InfrastructureSystemsComponent,
-    ::Type{<:VariableType},
-    ::Int,
-) = 0.0
-get_pwl_anchor_point(
-    container::OptimizationContainer,
-    component::IS.InfrastructureSystemsComponent,
-    ::Type{PowerAboveMinimumVariable},
-    period::Int,
-) = get_min_active_power_values(container, component)[period]
-
-"""
-    update_pwl_offset!(container, row, component, U, D, period, first_breakpoint)
-
-Move a block `row` built by `add_pwl_cost_step!` to a new first
-breakpoint in place, for models updated between solves without a rebuild.
+Move a linking `row` that [`add_pwl_cost_step!`](@ref) built to a new first breakpoint in
+place, for a model that is updated between solves and not built again. `anchor_point` and
+`multiplier` are the values that the build received for the time step of `row`. A JuMP
+variable `multiplier` keeps the offset in its coefficient. A number `multiplier` keeps the
+offset in the right-hand side.
 """
 function update_pwl_offset!(
-    container::OptimizationContainer,
     row::JuMP.ConstraintRef,
-    component::T,
-    ::Type{U},
-    ::Type{D},
-    period::Int,
     first_breakpoint::Float64,
-) where {
-    T <: IS.InfrastructureSystemsComponent,
-    U <: VariableType,
-    D <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    _set_pwl_offset!(
-        row,
-        _pwl_offset_anchor(container, T, U, D, get_name(component), period),
-        first_breakpoint - get_pwl_anchor_point(container, component, U, period),
-    )
+    anchor_point::Float64,
+    multiplier::JuMP.VariableRef,
+)
+    JuMP.set_normalized_coefficient(row, multiplier, anchor_point - first_breakpoint)
     return
 end
 
-# The row reads `power - Σδ - offset * anchor == 0`, or `power - Σδ == offset * anchor`,
-# with `offset` the first breakpoint above the base.
-_set_pwl_offset!(row::JuMP.ConstraintRef, anchor::JuMP.VariableRef, offset::Float64) =
-    JuMP.set_normalized_coefficient(row, anchor, -offset)
-_set_pwl_offset!(row::JuMP.ConstraintRef, anchor::Float64, offset::Float64) =
-    JuMP.set_normalized_rhs(row, offset * anchor)
+function update_pwl_offset!(
+    row::JuMP.ConstraintRef,
+    first_breakpoint::Float64,
+    anchor_point::Float64,
+    multiplier::Float64,
+)
+    JuMP.set_normalized_rhs(row, (first_breakpoint - anchor_point) * multiplier)
+    return
+end
 
 ##################################################
 # PWL Block Constraint Wrapper
@@ -321,21 +230,7 @@ function _lazy_pwl_constraint_containers!(
     return link_container::JuMPConstraintArray, width_container::SparseAxisArray
 end
 
-# Offset of the first breakpoint above the base, times the anchor that carries the
-# minimum power of the component.
-function _pwl_offset(
-    container::OptimizationContainer,
-    component::T,
-    ::Type{U},
-    ::Type{D},
-    breakpoints::Vector{Float64},
-    period::Int,
-) where {
-    T <: IS.InfrastructureSystemsComponent,
-    U <: VariableType,
-    D <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    anchor = _pwl_offset_anchor(container, T, U, D, get_name(component), period)
-    offset = first(breakpoints) - get_pwl_anchor_point(container, component, U, period)
-    return offset * anchor
-end
+# Offset of the linking row: the first breakpoint above the anchor point, times the
+# multiplier of the component at that time step.
+_pwl_offset(breakpoints::Vector{Float64}, anchor_point::Float64, multiplier::JuMPOrFloat) =
+    (first(breakpoints) - anchor_point) * multiplier

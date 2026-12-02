@@ -92,7 +92,7 @@ it checks which devices have time series data, validates the data, and calls
 separate slope and breakpoint arrays for JuMP. [`validate_pwl_cost_data`](@ref) checks the
 curvature of the data for a sense.
 
-**Stage 3 — Objective Construction:** At each time step, [`add_pwl_cost_term!`](@ref)
+**Stage 3 — Objective Construction:** At each time step, [`add_pwl_cost_term_data!`](@ref)
 reads the slopes and breakpoints from the parameter containers and builds the delta PWL
 objective terms.
 Because the data changes per step, the cost expression is added to the **variant**
@@ -193,21 +193,23 @@ The slope and breakpoint containers are the types that the sense returns from
 
 ### Step 2: Objective Function Construction
 
-POM calls [`add_pwl_cost_term!`](@ref) with the sense, the component, the priced variable
-type, the formulation type, and the time series curve. For each time step it calls
+POM reads the name, the base power and the offset data of the device. For a linking row
+with no offset, it checks the start of the curve with
+[`validate_pwl_breakpoints_data`](@ref). Then it calls
+[`add_pwl_cost_term_data!`](@ref) with these values, the sense, the priced variable type,
+and the time series curve. For each time step that function calls
 [`add_pwl_cost_step!`](@ref):
 
  1. **Read data:** Fetches slopes and breakpoints from parameter arrays for device `"gen1"`
     at time ``t`` into preallocated buffers, and converts them to the system base.
- 2. **Validate:** Calls [`validate_pwl_breakpoints`](@ref).
- 3. **Create variables:** Creates delta variables ``\delta_1, \delta_2, \ldots, \delta_n``
+ 2. **Create variables:** Creates delta variables ``\delta_1, \delta_2, \ldots, \delta_n``
     of the type from [`get_block_variable`](@ref).
- 4. **Add constraints:** Adds the linking constraint
+ 3. **Add constraints:** Adds the linking constraint
     ``p = \sum \delta_k + P_{\min,\text{offset}}`` and the segment capacity constraints
     ``\delta_k \leq P_{k+1} - P_k`` through [`add_pwl_block_constraints!`](@ref).
- 5. **Build cost:** Computes ``C = \sum m_k \cdot \delta_k \cdot \Delta t`` with the sign
+ 4. **Build cost:** Computes ``C = \sum m_k \cdot \delta_k \cdot \Delta t`` with the sign
     from [`get_objective_sign`](@ref).
- 6. **Add to variant objective:** [`add_pwl_term_to_objective!`](@ref) adds the cost
+ 5. **Add to variant objective:** [`add_pwl_term_to_objective!`](@ref) adds the cost
     expression to the variant objective, because the slopes come from parameters.
 
 ### Step 3: Simulation Updates
@@ -254,15 +256,15 @@ expression.
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                            | POM                                                 |
-|:-------------------------------------- |:---------------------------------------------- |:--------------------------------------------------- |
-| Define parameter types                 | Abstract parameter types, the sense interface  | Concrete parameter types and cost senses            |
-| Orchestrate parameter creation         | —                                              | `process_market_bid_parameters!`                    |
-| Validate device-specific constraints   | Generic validation                             | Device-specific overloads (e.g., multi-start units) |
-| Populate parameter containers          | —                                              | `add_parameters!` implementations                   |
-| Read parameters during objective build | `add_pwl_cost_term!`, `add_cost_term_variant!` | —                                                   |
-| Determine if cost is time-varying      | —                                              | `is_time_variant_proportional` implementations      |
-| Extract proportional cost per step     | —                                              | `proportional_cost` implementations                 |
+| Responsibility                         | IOM                                                 | POM                                                 |
+|:-------------------------------------- |:--------------------------------------------------- |:--------------------------------------------------- |
+| Define parameter types                 | Abstract parameter types, the sense interface       | Concrete parameter types and cost senses            |
+| Orchestrate parameter creation         | —                                                   | `process_market_bid_parameters!`                    |
+| Validate device-specific constraints   | Generic validation                                  | Device-specific overloads (e.g., multi-start units) |
+| Populate parameter containers          | —                                                   | `add_parameters!` implementations                   |
+| Read parameters during objective build | `add_pwl_cost_term_data!`, `add_cost_term_variant!` | —                                                   |
+| Determine if cost is time-varying      | —                                                   | `is_time_variant_proportional` implementations      |
+| Extract proportional cost per step     | —                                                   | `proportional_cost` implementations                 |
 
 ```mermaid
 sequenceDiagram
@@ -278,7 +280,7 @@ sequenceDiagram
     POM->>IOM: Populate breakpoint parameter container
 
     Note over POM,JuMP: Objective Construction
-    POM->>IOM: add_pwl_cost_term!(sense, container, component, var, form, curve)
+    POM->>IOM: add_pwl_cost_term_data!(sense, container, type, name, var, curve, base power, offset data)
     IOM->>IOM: add_pwl_cost_step! for each time step
     IOM->>IOM: Read slopes/breakpoints from parameters
     IOM->>JuMP: Create delta variables

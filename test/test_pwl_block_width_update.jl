@@ -70,7 +70,7 @@ end
     dispatch_mw = 90.0
 
     # The width constraint's RHS lives in system per-unit, the same conversion
-    # `add_pwl_cost_term!` applies at build time (`NaturalUnit`, device and
+    # `add_pwl_cost_term_data!` applies at build time (`NaturalUnit`, device and
     # system base powers equal here, so this is dividing by `base_power`).
     to_pu_breakpoints(bp) = first(
         IOM.get_piecewise_curve_per_system_unit(
@@ -89,14 +89,7 @@ end
     device = make_mock_thermal("gen1"; base_power = base_power)
     cost_fn = _make_ts_incremental_cost_curve()
 
-    IOM.add_pwl_cost_term!(
-        MockCostSense(),
-        container,
-        device,
-        TestVariableType,
-        TestDeviceFormulation,
-        cost_fn,
-    )
+    add_mock_pwl_cost_term!(MockCostSense(), container, device, TestVariableType, cost_fn)
 
     jm = IOM.get_jump_model(container)
     p = IOM.get_variable(container, TestVariableType, MockThermalGen)

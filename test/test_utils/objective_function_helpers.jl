@@ -164,6 +164,25 @@ function make_pwl_test_curve(; convex::Bool = true, start::Float64 = 0.0)
 end
 
 """
+Add the delta PWL cost term of a mock component with no offset in the linking row. This
+function does for a mock component what a domain package does for its components: it reads
+the name and the base power, and gives plain data to IOM.
+"""
+function add_mock_pwl_cost_term!(
+    sense::IOM.AbstractPiecewiseLinearCostSense,
+    container::IOM.OptimizationContainer,
+    component::C,
+    ::Type{V},
+    curve::IS.CostCurve,
+) where {C <: AbstractMockDevice, V <: IOM.VariableType}
+    steps = length(IOM.get_time_steps(container))
+    IOM.add_pwl_cost_term_data!(
+        sense, container, C, get_name(component), V, curve,
+        IOM.get_base_power(component), zeros(steps), zeros(steps))
+    return
+end
+
+"""
 Populate slope + breakpoint parameter containers for delta PWL testing.
 
 # Arguments

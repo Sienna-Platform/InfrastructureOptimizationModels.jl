@@ -36,12 +36,16 @@ function _su_offset_pwl_curve()
     )
 end
 
-function _offset_pwl_container(variable_type = TestVariableType)
+function _offset_pwl_container()
     container = make_test_container(1:1; base_power = 100.0)
-    add_test_variable!(container, variable_type, MockThermalGen, "gen1", 1)
+    add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", 1)
     add_test_expression!(
         container, IOM.ProductionCostExpression, MockThermalGen, ["gen1"], 1:1)
     return container
+end
+
+function _offset_link_row(container::IOM.OptimizationContainer)
+    return IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)["gen1", 1]
 end
 
 @testset "TimeSeriesValueCurve Objective Functions" begin
@@ -102,15 +106,8 @@ end
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        # Call the new dispatch
-        IOM.add_pwl_cost_term!(
-            MockCostSense(),
-            container,
-            device,
-            TestVariableType,
-            TestDeviceFormulation,
-            cost_fn,
-        )
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, device, TestVariableType, cost_fn)
 
         # Verify delta variables were created (MockCostBlockVariable)
         @test IOM.has_container_key(
@@ -177,14 +174,8 @@ end
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        IOM.add_pwl_cost_term!(
-            MockCostSense(),
-            container,
-            device,
-            TestVariableType,
-            TestDeviceFormulation,
-            cost_fn,
-        )
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, device, TestVariableType, cost_fn)
 
         delta_var_container = IOM.get_variable(
             container, MockCostBlockVariable, MockThermalGen)
@@ -242,14 +233,8 @@ end
         # Run objective for both devices
         for name in names
             device = make_mock_thermal(name)
-            IOM.add_pwl_cost_term!(
-                MockCostSense(),
-                container,
-                device,
-                TestVariableType,
-                TestDeviceFormulation,
-                cost_fn,
-            )
+            add_mock_pwl_cost_term!(
+                MockCostSense(), container, device, TestVariableType, cost_fn)
         end
 
         delta_var_container = IOM.get_variable(
@@ -296,14 +281,8 @@ end
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        IOM.add_pwl_cost_term!(
-            MockCostSense(),
-            container,
-            device,
-            TestVariableType,
-            TestDeviceFormulation,
-            cost_fn,
-        )
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, device, TestVariableType, cost_fn)
 
         # dt = 15min / 60min = 0.25
         dt = 0.25
@@ -343,14 +322,8 @@ end
         cost_fn = _make_ts_incremental_cost_curve()
         device = make_mock_thermal("gen1")
 
-        IOM.add_pwl_cost_term!(
-            MockBenefitSense(),
-            container,
-            device,
-            TestVariableType,
-            TestDeviceFormulation,
-            cost_fn,
-        )
+        add_mock_pwl_cost_term!(
+            MockBenefitSense(), container, device, TestVariableType, cost_fn)
 
         # Verify decremental variable and constraint types used
         @test IOM.has_container_key(
@@ -427,14 +400,8 @@ end
                 cost_fn = _make_ts_incremental_cost_curve(; power_units = unit_system)
                 device = make_mock_thermal("gen1"; base_power = device_base)
 
-                IOM.add_pwl_cost_term!(
-                    MockCostSense(),
-                    container,
-                    device,
-                    TestVariableType,
-                    TestDeviceFormulation,
-                    cost_fn,
-                )
+                add_mock_pwl_cost_term!(
+                    MockCostSense(), container, device, TestVariableType, cost_fn)
 
                 # Check objective coefficients reflect the converted slopes
                 dt = 1.0
@@ -454,177 +421,51 @@ end
         end
     end
 
-    @testset "add_pwl_cost_term! with constant min-gen offset" begin
-        # Formulation where _include_constant_min_gen_power_in_constraint returns true
-        IOM._include_constant_min_gen_power_in_constraint(
-            ::Type{MockThermalGen},
-            ::Type{TestVariableType},
-            ::Type{TestConstantMinGenFormulation},
-        ) = true
+    @testset "add_pwl_cost_term_data! with a number multiplier" begin
+        # The curve starts at 10, so the offset of the row is 10 * multiplier.
+        for multiplier in (0.0, 1.0)
+            container = _offset_pwl_container()
+            IOM.add_pwl_cost_term_data!(
+                MockCostSense(), container, MockThermalGen, "gen1", TestVariableType,
+                _su_offset_pwl_curve(), 100.0, [0.0], [multiplier])
+            row = _offset_link_row(container)
+            @test JuMP.normalized_rhs(row) == 10.0 * multiplier
 
-        time_steps = 1:1
-        device = make_mock_thermal("gen1")
-        container = _offset_pwl_container()
-        IOM.add_pwl_cost_term!(
-            MockCostSense(), container, device, TestVariableType,
-            TestConstantMinGenFormulation, _su_offset_pwl_curve(),
-        )
-
-        @test IOM.has_container_key(
-            container,
-            MockCostBlockConstraint,
-            MockThermalGen,
-        )
-        con_rhs(c) = JuMP.normalized_rhs(
-            IOM.get_constraint(
-                c, MockCostBlockConstraint, MockThermalGen,
-            )[
-                "gen1",
-                1,
-            ],
-        )
-        @test con_rhs(container) == 10.0
-
-        # An OnStatusParameter (e.g. a SemiContinuousFeedforward) scales the offset.
-        function build_with_on_status(names, on_status; eltype = Float64)
-            c = _offset_pwl_container()
-            add_test_parameter!(
-                c, IOM.OnStatusParameter, MockThermalGen, names, time_steps,
-                fill(on_status, length(names), 1); eltype = eltype,
-            )
-            IOM.add_pwl_cost_term!(
-                MockCostSense(), c, device, TestVariableType,
-                TestConstantMinGenFormulation, _su_offset_pwl_curve(),
-            )
-            return c
+            IOM.update_pwl_offset!(row, 30.0, 0.0, multiplier)
+            @test JuMP.normalized_rhs(row) == 30.0 * multiplier
         end
-        for on_status in (0.0, 1.0)
-            @test con_rhs(build_with_on_status(["gen1"], on_status)) == 10.0 * on_status
-        end
-
-        # Recurrent builds hold the status as a JuMP parameter: the offset is 10 * status.
-        c = build_with_on_status(["gen1"], 1.0; eltype = JuMP.VariableRef)
-        on_param =
-            IOM.get_parameter_array(c, IOM.OnStatusParameter, MockThermalGen)["gen1", 1]
-        con = IOM.get_constraint(
-            c, MockCostBlockConstraint, MockThermalGen,
-        )[
-            "gen1",
-            1,
-        ]
-        @test JuMP.normalized_coefficient(con, on_param) == -10.0
-        @test con_rhs(c) == 0.0
-
-        # A device outside the parameter's axis (e.g. must-run) keeps the full offset.
-        @test con_rhs(build_with_on_status(["gen2"], 0.0)) == 10.0
-
-        # update_pwl_offset! moves the row to a new first breakpoint the way the build sets it.
-        function update_to_30!(c)
-            row = IOM.get_constraint(
-                c, MockCostBlockConstraint, MockThermalGen,
-            )[
-                "gen1",
-                1,
-            ]
-            IOM.update_pwl_offset!(
-                c, row, device, TestVariableType, TestConstantMinGenFormulation, 1, 30.0,
-            )
-            return row
-        end
-        update_to_30!(container)
-        @test con_rhs(container) == 30.0
-        for on_status in (0.0, 1.0)
-            c = build_with_on_status(["gen1"], on_status)
-            update_to_30!(c)
-            @test con_rhs(c) == 30.0 * on_status
-        end
-        c = build_with_on_status(["gen1"], 1.0; eltype = JuMP.VariableRef)
-        on_param =
-            IOM.get_parameter_array(c, IOM.OnStatusParameter, MockThermalGen)["gen1", 1]
-        row = update_to_30!(c)
-        @test JuMP.normalized_coefficient(row, on_param) == -30.0
-        @test con_rhs(c) == 0.0
-        c = build_with_on_status(["gen2"], 0.0)
-        update_to_30!(c)
-        @test con_rhs(c) == 30.0
     end
 
-    @testset "add_pwl_cost_term! with OnVariable min-gen offset" begin
-        # Formulation where _include_min_gen_power_in_constraint returns true
-        IOM._include_min_gen_power_in_constraint(
-            ::Type{MockThermalGen},
-            ::Type{TestVariableType},
-            ::Type{TestCommitmentFormulation},
-        ) = true
-
-        time_steps = 1:1
+    @testset "add_pwl_cost_term_data! with a JuMP variable multiplier" begin
         container = _offset_pwl_container()
-        device = make_mock_thermal("gen1")
-        on_var_container = IOM.add_variable_container!(
-            container, IOM.OnVariable, MockThermalGen, ["gen1"], time_steps)
-        jump_model = IOM.get_jump_model(container)
-        on_var_container["gen1", 1] = JuMP.@variable(
-            jump_model, base_name = "On_gen1_1", binary = true)
-
-        IOM.add_pwl_cost_term!(
-            MockCostSense(), container, device, TestVariableType,
-            TestCommitmentFormulation, _su_offset_pwl_curve(),
-        )
-
-        @test IOM.has_container_key(
-            container,
-            MockCostBlockConstraint,
-            MockThermalGen,
-        )
-        row = IOM.get_constraint(
-            container, MockCostBlockConstraint,
-            MockThermalGen,
-        )[
-            "gen1",
-            1,
-        ]
-        on_var = on_var_container["gen1", 1]
+        on_var = JuMP.@variable(
+            IOM.get_jump_model(container), base_name = "On_gen1_1", binary = true)
+        IOM.add_pwl_cost_term_data!(
+            MockCostSense(), container, MockThermalGen, "gen1", TestVariableType,
+            _su_offset_pwl_curve(), 100.0, [0.0], [on_var])
+        row = _offset_link_row(container)
         @test JuMP.normalized_coefficient(row, on_var) == -10.0
+        @test iszero(JuMP.normalized_rhs(row))
 
-        IOM.update_pwl_offset!(
-            container, row, device, TestVariableType, TestCommitmentFormulation, 1, 30.0,
-        )
+        IOM.update_pwl_offset!(row, 30.0, 0.0, on_var)
         @test JuMP.normalized_coefficient(row, on_var) == -30.0
-        @test JuMP.normalized_rhs(row) == 0.0
+        @test iszero(JuMP.normalized_rhs(row))
     end
 
-    @testset "add_pwl_cost_term! measures PowerAboveMinimumVariable from P_min" begin
-        # Compact form: p̂ = p - P_min·on, so the row is p̂ - Σδ - (P_0 - P_min)·on == 0.
-        IOM._include_min_gen_power_in_constraint(
-            ::Type{MockThermalGen},
-            ::Type{IOM.PowerAboveMinimumVariable},
-            ::Type{TestCommitmentFormulation},
-        ) = true
-        container = _offset_pwl_container(IOM.PowerAboveMinimumVariable)
-        device = make_mock_thermal("gen1"; limits = (min = 20.0, max = 100.0))
-        on_vars = IOM.add_variable_container!(
-            container, IOM.OnVariable, MockThermalGen, ["gen1"], 1:1)
-        on_var =
-            on_vars["gen1", 1] = JuMP.@variable(
-                IOM.get_jump_model(container), base_name = "On_gen1_1", binary = true)
-        IOM.add_pwl_cost_term!(
-            MockCostSense(), container, device, IOM.PowerAboveMinimumVariable,
-            TestCommitmentFormulation, _su_offset_pwl_curve(),
-        )
-        row = IOM.get_constraint(
-            container, MockCostBlockConstraint,
-            MockThermalGen,
-        )[
-            "gen1",
-            1,
-        ]
+    @testset "add_pwl_cost_term_data! measures the first breakpoint from the anchor point" begin
+        # The priced variable holds the power above 20: p̂ = p - 20·on. The row is
+        # p̂ - Σδ - (P_0 - 20)·on == 0.
+        container = _offset_pwl_container()
+        on_var = JuMP.@variable(
+            IOM.get_jump_model(container), base_name = "On_gen1_1", binary = true)
+        IOM.add_pwl_cost_term_data!(
+            MockCostSense(), container, MockThermalGen, "gen1", TestVariableType,
+            _su_offset_pwl_curve(), 100.0, [20.0], [on_var])
+        row = _offset_link_row(container)
         @test JuMP.normalized_coefficient(row, on_var) == 10.0
-        @test JuMP.normalized_rhs(row) == 0.0
+        @test iszero(JuMP.normalized_rhs(row))
 
-        IOM.update_pwl_offset!(
-            container, row, device, IOM.PowerAboveMinimumVariable,
-            TestCommitmentFormulation, 1, 30.0,
-        )
+        IOM.update_pwl_offset!(row, 30.0, 20.0, on_var)
         @test JuMP.normalized_coefficient(row, on_var) == -10.0
     end
 end

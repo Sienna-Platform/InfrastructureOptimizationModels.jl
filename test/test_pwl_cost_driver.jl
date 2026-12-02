@@ -1,13 +1,9 @@
 @testset "PWL cost driver" begin
     @testset "static curve, cost sense" begin
         container, gen = setup_pwl_driver_container("g1"; steps = 3)
-        try
-            MOCK_PWL_CURVES["g1"] = make_pwl_test_curve(; convex = true)
-            IOM.add_pwl_cost_term!(
-                MockCostSense(), container, gen, TestVariableType, TestDeviceFormulation)
-        finally
-            delete!(MOCK_PWL_CURVES, "g1")
-        end
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            make_pwl_test_curve(; convex = true))
         blocks = IOM.get_variable(container, MockCostBlockVariable, MockThermalGen)
         invariant = IOM.get_invariant_terms(IOM.get_objective_expression(container))
         for t in 1:3
@@ -32,14 +28,9 @@
 
     @testset "static curve, benefit sense has negative coefficients" begin
         container, gen = setup_pwl_driver_container("g1"; steps = 3)
-        try
-            MOCK_PWL_CURVES["g1"] = make_pwl_test_curve(; convex = false)
-            IOM.add_pwl_cost_term!(
-                MockBenefitSense(), container, gen, TestVariableType,
-                TestDeviceFormulation)
-        finally
-            delete!(MOCK_PWL_CURVES, "g1")
-        end
+        add_mock_pwl_cost_term!(
+            MockBenefitSense(), container, gen, TestVariableType,
+            make_pwl_test_curve(; convex = false))
         blocks = IOM.get_variable(container, MockBenefitBlockVariable, MockThermalGen)
         invariant = IOM.get_invariant_terms(IOM.get_objective_expression(container))
         for t in 1:3
@@ -63,8 +54,8 @@
         bp_mat[1, 2] = short_bp
         setup_delta_pwl_parameters!(
             container, MockThermalGen, ["g1"], slopes_mat, bp_mat, time_steps)
-        IOM.add_pwl_cost_term!(
-            MockCostSense(), container, gen, TestVariableType, TestDeviceFormulation,
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
             _make_ts_incremental_cost_curve())
         blocks = IOM.get_variable(container, MockCostBlockVariable, MockThermalGen)
         variant = IOM.get_variant_terms(IOM.get_objective_expression(container))
@@ -83,29 +74,32 @@
         @test JuMP.coefficient(production["g1", 3], blocks[("g1", 2, 3)]) ≈ 2000.0
     end
 
-    @testset "static curve with a nonzero first breakpoint" begin
-        container, gen = setup_pwl_driver_container("g1"; steps = 2)
-        IOM.add_pwl_cost_term!(
-            MockCostSense(), container, gen, TestVariableType, OffsetPwlFormulation,
-            make_pwl_test_curve(; start = 20.0))
+    @testset "offset data of each time step, static curve" begin
+        # The curve starts at 0.2 on the system base.
+        container, _ = setup_pwl_driver_container("g1"; steps = 3)
+        IOM.add_pwl_cost_term_data!(
+            MockCostSense(), container, MockThermalGen, "g1", TestVariableType,
+            make_pwl_test_curve(; start = 20.0), 100.0,
+            [0.0, 0.0, 0.05], [1.0, 0.0, 1.0])
         link = IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)
-        for t in 1:2
-            @test JuMP.normalized_rhs(link["g1", t]) ≈ 0.2
-        end
+        @test JuMP.normalized_rhs(link["g1", 1]) ≈ 0.2
+        @test iszero(JuMP.normalized_rhs(link["g1", 2]))
+        @test JuMP.normalized_rhs(link["g1", 3]) ≈ 0.15
     end
 
-    @testset "curve entry with an explicit curve" begin
-        container, gen = setup_pwl_driver_container("g2"; steps = 3)
-        @test !haskey(MOCK_PWL_CURVES, "g2")
-        IOM.add_pwl_cost_term!(
-            MockCostSense(), container, gen, TestVariableType, TestDeviceFormulation,
-            make_pwl_test_curve(; convex = true))
-        blocks = IOM.get_variable(container, MockCostBlockVariable, MockThermalGen)
-        invariant = IOM.get_invariant_terms(IOM.get_objective_expression(container))
-        for t in 1:3
-            @test JuMP.coefficient(invariant, blocks[("g2", 1, t)]) ≈ 1000.0
-            @test JuMP.coefficient(invariant, blocks[("g2", 2, t)]) ≈ 2000.0
-        end
+    @testset "offset follows the first breakpoint of each time step, time series curve" begin
+        container, _ = setup_pwl_driver_container("g1"; steps = 2)
+        bp_mat = Matrix{Vector{Float64}}(undef, 1, 2)
+        bp_mat[1, 1] = [20.0, 70.0, 120.0]
+        bp_mat[1, 2] = [30.0, 80.0, 130.0]
+        setup_delta_pwl_parameters!(
+            container, MockThermalGen, ["g1"], fill([10.0, 20.0], 1, 2), bp_mat, 1:2)
+        IOM.add_pwl_cost_term_data!(
+            MockCostSense(), container, MockThermalGen, "g1", TestVariableType,
+            _make_ts_incremental_cost_curve(), 100.0, zeros(2), ones(2))
+        link = IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)
+        @test JuMP.normalized_rhs(link["g1", 1]) ≈ 0.2
+        @test JuMP.normalized_rhs(link["g1", 2]) ≈ 0.3
     end
 
     @testset "key hooks are used" begin
@@ -134,24 +128,5 @@
         end
         @test JuMP.normalized_rhs(width[("svc", "g1", 2, 2)]) ≈ 0.5
         @test occursin("svc, g1, 1, 1", JuMP.name(blocks[("svc", "g1", 1, 1)]))
-    end
-
-    @testset "validate_pwl_breakpoints hook runs at each step" begin
-        container, gen = setup_pwl_driver_container("g1"; steps = 3)
-        try
-            MOCK_PWL_CURVES["g1"] = make_pwl_test_curve(; convex = true)
-            @test_throws "bad start" IOM.add_pwl_cost_term!(
-                RejectingSense(), container, gen, TestVariableType,
-                TestDeviceFormulation)
-        finally
-            delete!(MOCK_PWL_CURVES, "g1")
-        end
-        ts_container, ts_gen = setup_pwl_driver_container("g1"; steps = 3)
-        setup_delta_pwl_parameters!(
-            ts_container, MockThermalGen, ["g1"],
-            fill([10.0, 20.0], 1, 3), fill([0.0, 50.0, 100.0], 1, 3), 1:3)
-        @test_throws "bad start" IOM.add_pwl_cost_term!(
-            RejectingSense(), ts_container, ts_gen, TestVariableType,
-            TestDeviceFormulation, _make_ts_incremental_cost_curve())
     end
 end

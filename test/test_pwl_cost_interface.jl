@@ -19,33 +19,13 @@ end
     @test_throws MethodError IOM.get_slope_parameter(UnimplementedSense())
 end
 
-@testset "validate_pwl_cost_curve" begin
-    convex =
-        IS.CostCurve(IS.PiecewiseIncrementalCurve(0.0, [0.0, 50.0, 100.0], [10.0, 20.0]))
-    concave =
-        IS.CostCurve(IS.PiecewiseIncrementalCurve(0.0, [0.0, 50.0, 100.0], [20.0, 10.0]))
-    gen = make_mock_thermal("g1")
-    try
-        MOCK_PWL_CURVES["g1"] = convex
-        @test isnothing(IOM.validate_pwl_cost_curve(MockCostSense(), gen))
-        @test_throws "Benefit cost curve for MockThermalGen g1 is non-concave" IOM.validate_pwl_cost_curve(
-            MockBenefitSense(), gen)
-        MOCK_PWL_CURVES["g1"] = concave
-        @test isnothing(IOM.validate_pwl_cost_curve(MockBenefitSense(), gen))
-        @test_throws "Cost cost curve for MockThermalGen g1 is non-convex" IOM.validate_pwl_cost_curve(
-            MockCostSense(), gen)
-    finally
-        delete!(MOCK_PWL_CURVES, "g1")
-    end
-end
-
-@testset "validate_pwl_cost_data names the step" begin
-    gen = make_mock_thermal("g1")
-    good = IS.PiecewiseStepData([0.0, 50.0, 100.0], [10.0, 20.0])
-    bad = IS.PiecewiseStepData([0.0, 50.0, 100.0], [20.0, 10.0])
-    @test isnothing(IOM.validate_pwl_cost_data(MockCostSense(), gen, [good, good, good]))
-    @test_throws "is non-convex at time step 2" IOM.validate_pwl_cost_data(
-        MockCostSense(), gen, [good, bad, good])
+@testset "validate_pwl_cost_data checks the curvature that the sense needs" begin
+    convex = IS.PiecewiseStepData([0.0, 50.0, 100.0], [10.0, 20.0])
+    concave = IS.PiecewiseStepData([0.0, 50.0, 100.0], [20.0, 10.0])
+    @test IOM.validate_pwl_cost_data(MockCostSense(), convex)
+    @test !IOM.validate_pwl_cost_data(MockCostSense(), concave)
+    @test IOM.validate_pwl_cost_data(MockBenefitSense(), concave)
+    @test !IOM.validate_pwl_cost_data(MockBenefitSense(), convex)
 end
 
 @testset "get_raw_pwl_data static" begin
@@ -59,16 +39,12 @@ end
 
 @testset "get_pwl_data static" begin
     container = make_test_container(1:1; base_power = 100.0)
-    gen = make_mock_thermal("g1")
-    try
-        MOCK_PWL_CURVES["g1"] = IS.CostCurve(
-            IS.PiecewiseIncrementalCurve(0.0, [0.0, 50.0, 100.0], [10.0, 20.0]))
-        bp, sl = IOM.get_pwl_data(MockCostSense(), container, gen, 1)
-        @test bp ≈ [0.0, 0.5, 1.0]
-        @test sl ≈ [1000.0, 2000.0]
-    finally
-        delete!(MOCK_PWL_CURVES, "g1")
-    end
+    curve =
+        IS.CostCurve(IS.PiecewiseIncrementalCurve(0.0, [0.0, 50.0, 100.0], [10.0, 20.0]))
+    bp, sl = IOM.get_pwl_data(
+        MockCostSense(), container, MockThermalGen, "g1", curve, 100.0, 1)
+    @test bp ≈ [0.0, 0.5, 1.0]
+    @test sl ≈ [1000.0, 2000.0]
 end
 
 @testset "get_pwl_data time series matches the driver rows" begin
@@ -80,8 +56,7 @@ end
         container, MockThermalGen, ["g1"],
         reshape(slopes, 1, 2), reshape(bps, 1, 2), time_steps)
     curve = _make_ts_incremental_cost_curve()
-    IOM.add_pwl_cost_term!(
-        MockCostSense(), container, gen, TestVariableType, TestDeviceFormulation, curve)
+    add_mock_pwl_cost_term!(MockCostSense(), container, gen, TestVariableType, curve)
     ref_bps = [[0.0, 0.5, 1.0], [0.0, 0.4, 1.0]]
     ref_slopes = [[1000.0, 2000.0], [1500.0, 2500.0]]
     blocks = IOM.get_variable(container, MockCostBlockVariable, MockThermalGen)
@@ -90,7 +65,8 @@ end
     sign = IOM.get_objective_sign(MockCostSense())
     dt = IOM.get_resolution_in_hours(container)
     for t in time_steps
-        bp, sl = IOM.get_pwl_data(MockCostSense(), container, gen, curve, t)
+        bp, sl = IOM.get_pwl_data(
+            MockCostSense(), container, MockThermalGen, "g1", curve, 100.0, t)
         @test bp ≈ ref_bps[t]
         @test sl ≈ ref_slopes[t]
         for k in 1:2
