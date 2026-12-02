@@ -360,6 +360,10 @@ type and `F` is the formulation type. The first form reads the curve that
 change between solves. A time series curve reads the parameter containers and gives a term
 that changes between solves.
 
+The driver allocates the row containers for the default keys of [`get_pwl_link_key`](@ref)
+and [`get_pwl_block_key`](@ref). A sense with other key shapes must call
+[`add_pwl_cost_step!`](@ref) with its own containers.
+
 See also [`add_pwl_cost_step!`](@ref).
 """
 function add_pwl_cost_term!(
