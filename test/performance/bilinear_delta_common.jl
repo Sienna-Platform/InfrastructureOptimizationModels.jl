@@ -387,6 +387,7 @@ function build_mip_model(
     for g in net.gen_nodes
         breakpoints = vcat(0.0, cumsum(net.segment_widths[g]))
         pwl_vars = IOM.add_pwl_variables_delta!(
+            MockCostSense(),
             container,
             MockCostBlockVariable,
             MockNetworkNode,

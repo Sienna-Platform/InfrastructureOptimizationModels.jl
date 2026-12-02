@@ -85,23 +85,12 @@
 
     @testset "static curve with a nonzero first breakpoint" begin
         container, gen = setup_pwl_driver_container("g1"; steps = 2)
-        direct, _ = setup_pwl_driver_container("g1"; steps = 2)
         IOM.add_pwl_cost_term!(
             MockCostSense(), container, gen, TestVariableType, OffsetPwlFormulation,
             make_pwl_test_curve(; start = 20.0))
         link = IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)
         for t in 1:2
-            vars = IOM.add_pwl_variables_delta!(
-                direct, MockCostBlockVariable, MockThermalGen, "g1", t, 2;
-                upper_bound = Inf)
-            IOM.add_pwl_constraint_delta!(
-                direct, gen, TestVariableType, OffsetPwlFormulation,
-                [0.2, 0.7, 1.2], vars, t, MockCostBlockConstraint)
-        end
-        reference = IOM.get_constraint(direct, MockCostBlockConstraint, MockThermalGen)
-        for t in 1:2
             @test JuMP.normalized_rhs(link["g1", t]) ≈ 0.2
-            @test JuMP.normalized_rhs(reference["g1", t]) ≈ 0.2
         end
     end
 
@@ -157,5 +146,12 @@
         finally
             delete!(MOCK_PWL_CURVES, "g1")
         end
+        ts_container, ts_gen = setup_pwl_driver_container("g1"; steps = 3)
+        setup_delta_pwl_parameters!(
+            ts_container, MockThermalGen, ["g1"],
+            fill([10.0, 20.0], 1, 3), fill([0.0, 50.0, 100.0], 1, 3), 1:3)
+        @test_throws "bad start" IOM.add_pwl_cost_term!(
+            RejectingSense(), ts_container, ts_gen, TestVariableType,
+            TestDeviceFormulation, _make_ts_incremental_cost_curve())
     end
 end

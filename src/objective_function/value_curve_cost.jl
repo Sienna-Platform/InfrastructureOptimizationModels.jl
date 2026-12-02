@@ -32,7 +32,7 @@ function add_vom_cost_to_objective! end
 _is_time_series_cost(::Any) = false
 
 #################################################################################
-# Section 3: _consider_parameter (generic versions)
+# Section 2: _consider_parameter (generic versions)
 # Whether a parameter should be added based on what's in the container.
 # POM overrides for ThermalMultiStart startup (MULTI_START_VARIABLES).
 #################################################################################
@@ -68,12 +68,12 @@ _consider_parameter(
 ) where {T, D} = true
 
 #################################################################################
-# Section 4: IS-only predicates
+# Section 3: IS-only predicates
 #################################################################################
 
 """
 Does this cost curve carry data, as opposed to the zero placeholder curve that a
-downstream package assigns to an unused side of a cost? Only used for load formulations.
+downstream package assigns to an unused side of a cost?
 """
 function is_nontrivial_curve(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
     lo, hi = IS.get_domain(IS.get_function_data(IS.get_value_curve(curve)))
@@ -137,9 +137,7 @@ end
 _curve_step_span(::Any) = Inf
 
 #################################################################################
-# Section 5: TimeSeriesValueCurve Objective Formulation (PSY-free)
-# Delta PWL objective for CostCurve{TimeSeriesPiecewiseIncrementalCurve}.
-# Reads slopes/breakpoints from pre-populated parameter containers.
+# Section 4: PWL data retrieval (static and time series curves)
 #################################################################################
 
 # Fill `out` with `arr[name, k, t] * mult[name, k, t]` over the middle axis.
@@ -267,7 +265,7 @@ function get_pwl_data(
 end
 
 #################################################################################
-# Section 6: Curvature validation
+# Section 5: Curvature validation
 #################################################################################
 
 _has_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}, data) = IS.is_convex(data)
@@ -347,7 +345,7 @@ function validate_pwl_cost_data(
 end
 
 #################################################################################
-# Delta PWL driver
+# Section 6: Delta PWL driver
 #################################################################################
 
 """

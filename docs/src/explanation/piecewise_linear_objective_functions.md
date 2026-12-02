@@ -273,7 +273,6 @@ A sense can also override three hooks. Each has a default.
 | [`is_nontrivial_curve`](@ref)           | Tells a real curve from the zero placeholder curve           |
 | [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
 | [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
-| [`add_pwl_constraint_delta!`](@ref)     | Builds the linking row with the minimum power offset         |
 
 `add_pwl_cost_term!` has two entries. One entry reads the curve that `get_pwl_cost_curve`
 returns. The other takes the curve as an argument. A static curve gives a term in the
@@ -358,8 +357,8 @@ flowchart TB
 
     A1 --> B5
     A2 --> B5
-    B5 --> A3
-    A3 --> B1
+    B5 --> B1
+    A3 -. "time-varying curves only" .-> B5
     B1 --> B2
     B2 --> B3
     A4 --> B3

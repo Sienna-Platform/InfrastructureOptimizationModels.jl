@@ -71,13 +71,47 @@ end
     end
 end
 
+@testset "get_pwl_data time series matches the driver rows" begin
+    time_steps = 1:2
+    container, gen = setup_pwl_driver_container("g1"; steps = 2)
+    slopes = [[10.0, 20.0], [15.0, 25.0]]
+    bps = [[0.0, 50.0, 100.0], [0.0, 40.0, 100.0]]
+    setup_delta_pwl_parameters!(
+        container, MockThermalGen, ["g1"],
+        reshape(slopes, 1, 2), reshape(bps, 1, 2), time_steps)
+    curve = _make_ts_incremental_cost_curve()
+    IOM.add_pwl_cost_term!(
+        MockCostSense(), container, gen, TestVariableType, TestDeviceFormulation, curve)
+    ref_bps = [[0.0, 0.5, 1.0], [0.0, 0.4, 1.0]]
+    ref_slopes = [[1000.0, 2000.0], [1500.0, 2500.0]]
+    blocks = IOM.get_variable(container, MockCostBlockVariable, MockThermalGen)
+    widths = IOM.get_constraint(container, MockCostWidthConstraint, MockThermalGen)
+    variant = IOM.get_variant_terms(IOM.get_objective_expression(container))
+    sign = IOM.get_objective_sign(MockCostSense())
+    dt = IOM.get_resolution_in_hours(container)
+    for t in time_steps
+        bp, sl = IOM.get_pwl_data(MockCostSense(), container, gen, curve, t)
+        @test bp ≈ ref_bps[t]
+        @test sl ≈ ref_slopes[t]
+        for k in 1:2
+            @test JuMP.normalized_rhs(widths[("g1", k, t)]) ≈
+                  ref_bps[t][k + 1] - ref_bps[t][k]
+            @test JuMP.coefficient(variant, blocks[("g1", k, t)]) ≈
+                  sign * dt * ref_slopes[t][k]
+        end
+    end
+end
+
 @testset "IOM src has no offer vocabulary" begin
     src = joinpath(dirname(@__DIR__), "src")
     hits = String[]
     for (root, _, files) in walkdir(src), f in files
         for line in eachline(joinpath(root, f))
             stripped = replace(line, "PiecewiseIncrementalCurve" => "")
-            if occursin(r"Offer|Incremental|Decremental|_occ_|validate_occ", stripped)
+            if occursin(
+                r"Offer|Incremental|Decremental|MarketBid|_occ_|validate_occ",
+                stripped,
+            )
                 push!(hits, "$f: $line")
             end
         end

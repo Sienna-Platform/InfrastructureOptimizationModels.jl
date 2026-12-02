@@ -360,7 +360,8 @@ Test types defined in test_utils/test_types.jl.
             container = make_test_container(1:3)
 
             pwl_vars = IOM.add_pwl_variables_delta!(
-                container, TestPWLVariable, MockThermalGen, "gen1", 1, 4,
+                MockCostSense(), container, TestPWLVariable, MockThermalGen, "gen1", 1,
+                4,
             )
 
             @test length(pwl_vars) == 4
@@ -386,7 +387,8 @@ Test types defined in test_utils/test_types.jl.
             container = make_test_container(1:3)
 
             pwl_vars = IOM.add_pwl_variables_delta!(
-                container, TestPWLVariable, MockThermalGen, "gen1", 1, 3;
+                MockCostSense(), container, TestPWLVariable, MockThermalGen, "gen1", 1,
+                3;
                 upper_bound = 100.0,
             )
 
@@ -401,7 +403,8 @@ Test types defined in test_utils/test_types.jl.
             container = make_test_container(1:3)
 
             pwl_vars = IOM.add_pwl_variables_delta!(
-                container, TestPWLVariable, MockThermalGen, "gen1", 1, 3;
+                MockCostSense(), container, TestPWLVariable, MockThermalGen, "gen1", 1,
+                3;
                 upper_bound = Inf,
             )
 

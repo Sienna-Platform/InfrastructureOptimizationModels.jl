@@ -126,9 +126,6 @@ function _add_time_varying_fuel_variable_cost!(
     return
 end
 
-# Used for dispatch (on/off decision) for devices where operation_cost::Union{MarketBidCost, FooCost}
-# currently: ThermalGen, ControllableLoad subtypes.
-
 # FIXME only called in POM, device specific code.
 function _onvar_cost(::IS.CostCurve{IS.PiecewisePointCurve})
     # OnVariableCost is included in the Point itself for PiecewisePointCurve

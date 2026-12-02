@@ -5,13 +5,12 @@ struct StartupCostParameter <: ObjectiveFunctionParameter end
 "Parameter to define shutdown cost time series"
 struct ShutdownCostParameter <: ObjectiveFunctionParameter end
 
-# Extract the scalar shutdown cost from either a Float64 (ThermalGenerationCost) or
-# a LinearCurve (MarketBidCost) whose proportional term is the cost.
+# The shutdown cost is a Float64 or a LinearCurve whose proportional term is the cost.
 _shutdown_cost_value(x::Float64) = x
 _shutdown_cost_value(x::IS.LinearCurve) = IS.get_proportional_term(x)
 
 # Trait: does this cost type store startup/shutdown in time-series parameters?
-# POM adds an override for PSY.MarketBidTimeSeriesCost; mocks can duck-type.
+# A downstream package overrides it for its time series cost types.
 _is_time_series_cost(::IS.DeviceParameter) = false
 
 #################################################################################

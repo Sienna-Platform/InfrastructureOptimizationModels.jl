@@ -29,9 +29,8 @@ _pwl_key_label(key::Tuple) = join(key, ", ")
 """
 Create PWL delta variables for a component at a given time period.
 
-Creates `n_points` variables with specified bounds. The method with a leading `sense`
-keys each variable with `get_pwl_block_key(sense, name, k, t)`. The method without it
-keys each variable `(name, k, t)`.
+Creates `n_points` variables with specified bounds. Each variable is keyed
+with `get_pwl_block_key(sense, name, k, t)`.
 
 # Arguments
 - `sense`: the piecewise linear cost sense that selects the keys
@@ -81,27 +80,6 @@ function add_pwl_variables_delta!(
         end
     end
     return pwl_vars
-end
-
-function add_pwl_variables_delta!(
-    container::OptimizationContainer,
-    ::Type{V},
-    ::Type{C},
-    name::String,
-    t::Int,
-    n_points::Int;
-    upper_bound::Float64 = 1.0,
-) where {V <: SparseVariableType, C <: IS.InfrastructureSystemsComponent}
-    return add_pwl_variables_delta!(
-        DefaultPiecewiseLinearSense(),
-        container,
-        V,
-        C,
-        name,
-        t,
-        n_points;
-        upper_bound = upper_bound,
-    )
 end
 
 ##################################################
@@ -263,7 +241,7 @@ _pwl_offset_base(
 """
     update_pwl_offset!(container, row, component, U, D, period, first_breakpoint)
 
-Move a block `row` built by `add_pwl_constraint_delta!` to a new first
+Move a block `row` built by `add_pwl_cost_step!` to a new first
 breakpoint in place, for models updated between solves without a rebuild.
 """
 function update_pwl_offset!(
@@ -341,47 +319,4 @@ function _pwl_offset(
         jump_fixed_value(first(breakpoints))::Float64 -
         _pwl_offset_base(container, component, U, period)
     return offset * anchor
-end
-
-"""
-Implement the constraints for PWL block variables. That is:
-
-```math
-\\sum_{k\\in\\mathcal{K}} \\delta_{k,t} = p_t \\\\
-\\sum_{k\\in\\mathcal{K}} \\delta_{k,t} \\leq P_{k+1,t}^{max} - P_{k,t}^{max}
-```
-
-The row also carries the offset `(P_0 - base)·anchor` from `_pwl_offset_anchor`
-and `_pwl_offset_base`, so the blocks start at the first breakpoint `P_0`.
-"""
-function add_pwl_constraint_delta!(
-    container::OptimizationContainer,
-    component::T,
-    ::Type{U},
-    ::Type{D},
-    break_points::Vector{<:JuMPOrFloat},
-    pwl_vars::Vector{JuMP.VariableRef},
-    period::Int,
-    ::Type{W};
-    meta = CONTAINER_KEY_EMPTY_META,
-) where {T <: IS.InfrastructureSystemsComponent, U <: VariableType,
-    D,
-    W <: AbstractPiecewiseLinearBlockConstraint}
-    variables = get_variable(container, U, T, meta)
-    link_container, width_container =
-        _lazy_pwl_constraint_containers!(container, W, T, variables; meta = meta)
-    name = get_name(component)
-    add_pwl_block_constraints!(
-        DefaultPiecewiseLinearSense(),
-        get_jump_model(container),
-        link_container,
-        width_container,
-        name,
-        period,
-        variables[name, period],
-        pwl_vars,
-        break_points,
-        _pwl_offset(container, component, U, D, break_points, period),
-    )
-    return
 end

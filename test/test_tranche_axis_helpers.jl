@@ -1,7 +1,7 @@
 """
 Unit tests for the PSY-free tranche-axis helpers used to size and fill the 3-D
 `(component, tranche, time)` PWL parameter arrays for time-varying ORDC / market-bid
-costs. Helpers live in `src/objective_function/value_curve_cost.jl` (Section 6).
+costs. Helpers live in `src/objective_function/value_curve_cost.jl` (Section 7).
 """
 
 @testset "Tranche-axis helpers (time-varying PWL)" begin

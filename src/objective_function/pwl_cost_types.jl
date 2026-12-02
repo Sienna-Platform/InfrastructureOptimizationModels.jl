@@ -110,12 +110,6 @@ Return the key of the linking constraint of component `name` at time step `t`.
 get_pwl_link_key(::AbstractPiecewiseLinearCostSense, name::String, t::Int) = (name, t)
 
 """
-Sense with the default keys. `add_pwl_constraint_delta!` and the sense-less
-`add_pwl_variables_delta!` use it.
-"""
-struct DefaultPiecewiseLinearSense <: AbstractPiecewiseLinearCostSense end
-
-"""
     validate_pwl_breakpoints(sense, component, ::Type{F}, breakpoints)
 
 Hook that the driver calls at each time step with the breakpoints on the system base.
