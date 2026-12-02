@@ -69,20 +69,49 @@ function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
     return values
 end
 
+# A container with no entries (e.g. a sparse container that no index filled) is stored
+# with a zero-length label axis. It has no data to write, so the artifact omits it.
+function _has_no_elements(array::DenseAxisArray)
+    return any(iszero, size(array)[1:(end - 1)])
+end
+
+function _all_arrays_empty(store::AbstractModelStore, key::OptimizationContainerKey)
+    arrays = store_arrays(store, key)
+    empty_executions = findall(_has_no_elements, arrays)
+    if isempty(empty_executions)
+        return false
+    end
+    if length(empty_executions) != length(arrays)
+        throw(
+            ArgumentError(
+                "key $(encode_key_as_string(key)) has no elements in executions " *
+                "$empty_executions but has elements in the others",
+            ),
+        )
+    end
+    return true
+end
+
 function _store_keys(store::AbstractModelStore)
     keys_found = OptimizationContainerKey[]
     skipped = String[]
+    no_elements = String[]
     for type in STORE_CONTAINERS
         for key in Base.keys(get_data_field(store, type))
-            if writes_output_dataset(key)
-                push!(keys_found, key)
-            else
+            if !writes_output_dataset(key)
                 push!(skipped, encode_key_as_string(key))
+            elseif _all_arrays_empty(store, key)
+                push!(no_elements, encode_key_as_string(key))
+            else
+                push!(keys_found, key)
             end
         end
     end
     if !isempty(skipped)
         @info "Outputs artifact skips keys without a schema quantity kind: $(join(sort!(skipped), ", "))"
+    end
+    if !isempty(no_elements)
+        @info "Outputs artifact skips keys with no elements: $(join(sort!(no_elements), ", "))"
     end
     return sort!(keys_found; by = encode_key_as_string)
 end
@@ -172,13 +201,12 @@ function outputs_metadata(
     entry = IS.OutputsModel(;
         name = model,
         model_type = model_type_name(store),
-        system_uuid = string(uuid),
-        base_power = get_base_power(params),
+        source_data_uuid = string(uuid),
         supports_realized_values_post_calculation = supports_realized_values_post_calculation(
             store,
             params,
         ),
-        settings = settings_dict(settings),
+        settings = settings_dict(settings, get_base_power(params)),
         axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
         datasets = IS.OutputDataset[d for (_, d) in datasets],
         tables = [table],

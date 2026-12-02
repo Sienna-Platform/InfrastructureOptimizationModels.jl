@@ -103,12 +103,13 @@ function _add_optimizer!(dict::Dict{String, Any}, optimizer)
     return nothing
 end
 
-"Return the settings of `settings` that the outputs metadata stores."
-function settings_dict(settings::Settings)
+"Return the settings of `settings` and `base_power` that the outputs metadata stores."
+function settings_dict(settings::Settings, base_power::Float64)
     dict = Dict{String, Any}(
         "horizon" => IS.iso_duration(get_horizon(settings)),
         "interval" => IS.iso_duration(get_interval(settings)),
         "resolution" => IS.iso_duration(get_resolution(settings)),
+        "base_power" => base_power,
     )
     _add_optimizer!(dict, get_optimizer(settings))
     return dict

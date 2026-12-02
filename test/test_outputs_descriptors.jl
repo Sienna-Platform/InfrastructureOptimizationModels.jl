@@ -64,10 +64,11 @@
     @testset "settings dict" begin
         sys = MockSystem(100.0, false)
         s = IOM.Settings(sys; horizon = Hour(48), interval = Hour(24), resolution = Hour(1))
-        d = IOM.settings_dict(s)
+        d = IOM.settings_dict(s, 100.0)
         @test d["horizon"] == "P2D"
         @test d["interval"] == "P1D"
         @test d["resolution"] == "PT1H"
+        @test d["base_power"] == 100.0
         @test !haskey(d, "optimizer")
         s2 = IOM.Settings(
             sys;
@@ -76,7 +77,7 @@
             resolution = Hour(1),
             optimizer = HiGHS.Optimizer,
         )
-        @test occursin("HiGHS", IOM.settings_dict(s2)["optimizer"])
+        @test occursin("HiGHS", IOM.settings_dict(s2, 100.0)["optimizer"])
     end
 
     @testset "resolve component axis stub" begin

@@ -271,6 +271,50 @@ end
         @test occursin("expected 3", message)
     end
 
+    @testset "empty sparse key is skipped with a log" begin
+        store = _test_decision_store()
+        key = IOM.VariableKey(TestVariableType, MockLabelOnlyType)
+        store.variables[key] = IOM.OrderedDict{DateTime, DenseAxisArray{Float64, 2}}()
+        no_entries =
+            JuMP.Containers.SparseAxisArray(Dict{Tuple{String, String, Int}, Float64}())
+        for t in (DateTime(2024, 1, 1), DateTime(2024, 1, 2))
+            IOM.write_output!(store, :x, key, t, t, no_entries)
+        end
+        dir = mktempdir()
+        @test_logs (:info, r"no elements: TestVariableType__MockLabelOnlyType") _test_write(
+            dir, store, 2,
+        )
+        metadata = IS.get_document(IS.open_outputs_reader(dir))
+        names =
+            [IS.get_entry_type(d) for d in IS.get_datasets(only(IS.get_models(metadata)))]
+        @test sort!(names) == ["TestVariableType", "TestVariableType2"]
+    end
+
+    @testset "key empty in some executions throws" begin
+        store = _test_decision_store()
+        key = IOM.VariableKey(TestVariableType, MockLabelOnlyType)
+        store.variables[key] = IOM.OrderedDict{DateTime, DenseAxisArray{Float64, 2}}(
+            DateTime(2024, 1, 1) => DenseAxisArray(zeros(0, 3), String[], 1:3),
+            DateTime(2024, 1, 2) => DenseAxisArray(ones(2, 3), ["g1", "g2"], 1:3),
+        )
+        message = _trait_error_message(store)
+        @test occursin("TestVariableType__MockLabelOnlyType", message)
+        @test occursin("[1]", message)
+    end
+
+    @testset "empty emulation key is skipped" begin
+        store = _test_emulation_store()
+        key = IOM.VariableKey(TestVariableType, MockLabelOnlyType)
+        values = DenseAxisArray(zeros(0, 4), String[], 1:4)
+        IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(values))
+        dir = mktempdir()
+        _test_write(dir, store, 4)
+        metadata = IS.get_document(IS.open_outputs_reader(dir))
+        names =
+            [IS.get_entry_type(d) for d in IS.get_datasets(only(IS.get_models(metadata)))]
+        @test names == ["TestVariableType"]
+    end
+
     @testset "keys with different meta" begin
         store = IOM.DecisionModelStore()
         for meta in ("a", "b")
@@ -308,6 +352,9 @@ end
             first(IOM.optimizer_stats_table(store.optimizer_stats)),
         )
         @test IS.get_meta(only(datasets)[2]) == "MockComponentType2_x"
+        model = only(IS.get_models(metadata))
+        @test IS.get_settings(model)["base_power"] == 100.0
+        @test IS.get_source_data_uuid(model) == string(Base.UUID(UInt128(1)))
         @test isnothing(IS.validate_document(metadata))
     end
 
