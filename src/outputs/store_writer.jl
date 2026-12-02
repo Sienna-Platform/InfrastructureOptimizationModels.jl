@@ -4,8 +4,6 @@ _nan(x::Real) = Float64(x)
 _float_column(stats, field::Symbol) = Float64[_nan(getfield(s, field)) for s in stats]
 _int_column(stats, field::Symbol) = Int64[getfield(s, field) for s in stats]
 
-_column(name::String, dtype::String) = IS.OutputColumn(name, dtype)
-
 function _natural_column(name::String, quantity_kind::String, units::String)
     return IS.OutputColumn(name, "f64", quantity_kind, IS.NU, units)
 end
@@ -20,14 +18,14 @@ function optimizer_stats_table(stats::AbstractDict)
         "optimizer_stats",
         length(rows),
         [
-            _column("execution", "i64"),
-            _column("objective_value", "f64"),
-            _column("termination_status", "i64"),
-            _column("primal_status", "i64"),
-            _column("dual_status", "i64"),
+            IS.OutputColumn("execution", "i64"),
+            IS.OutputColumn("objective_value", "f64"),
+            IS.OutputColumn("termination_status", "i64"),
+            IS.OutputColumn("primal_status", "i64"),
+            IS.OutputColumn("dual_status", "i64"),
             _seconds_column("solve_time"),
             _seconds_column("solver_solve_time"),
-            _column("objective_bound", "f64"),
+            IS.OutputColumn("objective_bound", "f64"),
             _natural_column("relative_gap", "Fraction", "1"),
         ],
     )
@@ -67,6 +65,16 @@ function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
         return vec(values)
     end
     return values
+end
+
+function _decision_values(slice::AbstractArray, has_horizon::Bool, flat::Bool)
+    if !has_horizon
+        return dropdims(slice; dims = 1)
+    end
+    if flat
+        return vec(slice)
+    end
+    return slice
 end
 
 # A container with no entries (e.g. a sparse container that no index filled) is stored
@@ -144,14 +152,6 @@ _data_axes(::DecisionModelStore, components::Vector{String}, trailing::Vector{St
     vcat([IS.axis_name(IS.ExecutionAxis)], components, trailing)
 _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) =
     vcat([IS.axis_name(IS.TimeAxis)], components)
-
-function _decision_values(d::IS.OutputDataset, array::DenseAxisArray)
-    slice = execution_slice(array)
-    if IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
-        return _dataset_values(d, slice)
-    end
-    return dropdims(slice; dims = 1)
-end
 
 function _key_dataset!(
     reg::AxisRegistry,
@@ -232,15 +232,17 @@ function write_executions!(
     model::String,
     store::DecisionModelStore,
     datasets,
-    ::ModelStoreParams,
 )
     for (key, d) in datasets
+        dkey = IS.dataset_key(d)
+        has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
+        flat = isempty(dkey[2])
         for (i, array) in enumerate(store_arrays(store, key))
             IS.write_execution!(
                 w,
                 model,
-                IS.dataset_key(d),
-                _decision_values(d, array),
+                dkey,
+                _decision_values(execution_slice(array), has_horizon, flat),
                 i,
             )
         end
@@ -254,7 +256,6 @@ function write_executions!(
     model::String,
     store::EmulationModelStore,
     datasets,
-    ::ModelStoreParams,
 )
     for (key, d) in datasets
         array = only(store_arrays(store, key))
@@ -291,7 +292,7 @@ function write_store_outputs!(
     )
     w = IS.open_outputs_writer(dir, metadata; axis_data = axis_data)
     try
-        write_executions!(w, model, store, datasets, params)
+        write_executions!(w, model, store, datasets)
         IS.write_table!(w, model, "optimizer_stats", columns)
         IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
     catch
