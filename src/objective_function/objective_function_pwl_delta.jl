@@ -141,8 +141,8 @@ Add block PWL constraints: linking constraint and per-block upper bounds.
 function add_pwl_block_constraints!(
     sense::AbstractPiecewiseLinearCostSense,
     jump_model::JuMP.Model,
-    con_container,
-    width_container,
+    con_container::JuMPArray,
+    width_container::SparseAxisArray,
     name::String,
     t::Int,
     power_var::JuMPOrFloat,
@@ -198,7 +198,7 @@ function _pwl_offset_anchor(
 } where {
     T <: IS.InfrastructureSystemsComponent,
     U <: VariableType,
-    D,
+    D <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
     if _include_constant_min_gen_power_in_constraint(T, U, D)
         # An OnStatusParameter (e.g. from a SemiContinuousFeedforward) can switch the unit
@@ -222,16 +222,29 @@ function _pwl_offset_anchor(
 end
 
 """
+    has_pwl_offset(::Type{T}, ::Type{U}, ::Type{D}) -> Bool
+
+Return true when the linking row carries the start of the curve as an offset. A row with no
+offset needs a curve that starts at [`get_pwl_anchor_point`](@ref).
+"""
+function has_pwl_offset(::Type{T}, ::Type{U}, ::Type{D}) where {T, U <: VariableType, D}
+    return _include_constant_min_gen_power_in_constraint(T, U, D) ||
+           _include_min_gen_power_in_constraint(T, U, D)
+end
+
+"""
+    get_pwl_anchor_point(container, component, ::Type{U}, period) -> Float64
+
 Power the first breakpoint is measured from: zero, or the per-step minimum
 for `PowerAboveMinimumVariable`, which holds only the output above it.
 """
-_pwl_offset_base(
+get_pwl_anchor_point(
     ::OptimizationContainer,
     ::IS.InfrastructureSystemsComponent,
     ::Type{<:VariableType},
     ::Int,
 ) = 0.0
-_pwl_offset_base(
+get_pwl_anchor_point(
     container::OptimizationContainer,
     component::IS.InfrastructureSystemsComponent,
     ::Type{PowerAboveMinimumVariable},
@@ -252,11 +265,15 @@ function update_pwl_offset!(
     ::Type{D},
     period::Int,
     first_breakpoint::Float64,
-) where {T <: IS.InfrastructureSystemsComponent, U <: VariableType, D}
+) where {
+    T <: IS.InfrastructureSystemsComponent,
+    U <: VariableType,
+    D <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
+}
     _set_pwl_offset!(
         row,
         _pwl_offset_anchor(container, T, U, D, get_name(component), period),
-        first_breakpoint - _pwl_offset_base(container, component, U, period),
+        first_breakpoint - get_pwl_anchor_point(container, component, U, period),
     )
     return
 end
@@ -276,8 +293,8 @@ function _lazy_pwl_constraint_containers!(
     container::OptimizationContainer,
     ::Type{W},
     ::Type{T},
-    variables;
-    meta = CONTAINER_KEY_EMPTY_META,
+    variables::JuMPVariableArray;
+    meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: IS.InfrastructureSystemsComponent,
     W <: AbstractPiecewiseLinearBlockConstraint,
@@ -301,7 +318,7 @@ function _lazy_pwl_constraint_containers!(
         sparse = true,
         meta = meta,
     )
-    return link_container, width_container
+    return link_container::JuMPConstraintArray, width_container::SparseAxisArray
 end
 
 # Offset of the first breakpoint above the base, times the anchor that carries the
@@ -311,12 +328,14 @@ function _pwl_offset(
     component::T,
     ::Type{U},
     ::Type{D},
-    breakpoints,
+    breakpoints::Vector{Float64},
     period::Int,
-) where {T <: IS.InfrastructureSystemsComponent, U <: VariableType, D}
+) where {
+    T <: IS.InfrastructureSystemsComponent,
+    U <: VariableType,
+    D <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
+}
     anchor = _pwl_offset_anchor(container, T, U, D, get_name(component), period)
-    offset =
-        jump_fixed_value(first(breakpoints))::Float64 -
-        _pwl_offset_base(container, component, U, period)
+    offset = first(breakpoints) - get_pwl_anchor_point(container, component, U, period)
     return offset * anchor
 end

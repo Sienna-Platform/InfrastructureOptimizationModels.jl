@@ -102,6 +102,11 @@ end
     end
 end
 
+@testset "validate_pwl_breakpoints_data checks the anchor point" begin
+    @test IOM.validate_pwl_breakpoints_data([0.5, 1.0, 2.0], 0.5)
+    @test !IOM.validate_pwl_breakpoints_data([0.2, 1.0], 0.0)
+end
+
 @testset "IOM src has no offer vocabulary" begin
     src = joinpath(dirname(@__DIR__), "src")
     hits = String[]

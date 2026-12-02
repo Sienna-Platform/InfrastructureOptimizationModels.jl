@@ -110,17 +110,24 @@ Return the key of the linking constraint of component `name` at time step `t`.
 get_pwl_link_key(::AbstractPiecewiseLinearCostSense, name::String, t::Int) = (name, t)
 
 """
-    validate_pwl_breakpoints(sense, component, ::Type{F}, breakpoints)
+    validate_pwl_breakpoints(sense, container, component, ::Type{V}, ::Type{F}, breakpoints, t)
 
-Hook that the driver calls at each time step with the breakpoints on the system base.
-Extend it to reject breakpoints that `sense` cannot accept. The default accepts all.
+Interface function that the driver calls at each time step `t` with the breakpoints on the
+system base. A domain package implements it for its component types. When
+[`has_pwl_offset`](@ref) is false, the method gets the anchor point of `component` from
+[`get_pwl_anchor_point`](@ref), calls [`validate_pwl_breakpoints_data`](@ref), and throws
+when the result is false.
 """
-validate_pwl_breakpoints(
-    ::AbstractPiecewiseLinearCostSense,
-    component,
-    ::Type,
-    breakpoints,
-) = nothing
+function validate_pwl_breakpoints end
+
+"""
+    validate_pwl_breakpoints_data(breakpoints, anchor_point) -> Bool
+
+Return true when the first breakpoint is at `anchor_point`. The anchor point is the value at
+which the curve must start because the linking row cannot carry a different start.
+"""
+validate_pwl_breakpoints_data(breakpoints::Vector{Float64}, anchor_point::Float64) =
+    iszero(first(breakpoints) - anchor_point)
 
 """
     add_pwl_term_to_objective!(sense, container, ::Type{C}, name, t, cost_expr, variant)
@@ -134,7 +141,7 @@ function add_pwl_term_to_objective!(
     ::Type{C},
     name::String,
     t::Int,
-    cost_expr,
+    cost_expr::JuMP.AffExpr,
     variant::Bool,
 ) where {C <: IS.InfrastructureSystemsComponent}
     if variant

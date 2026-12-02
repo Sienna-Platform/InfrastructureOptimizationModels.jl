@@ -242,12 +242,16 @@ A positive sign marks a cost that the optimizer minimizes, so the curve must be 
 A negative sign marks a benefit, so the curve must be concave.
 [`validate_pwl_cost_curve`](@ref) and [`validate_pwl_cost_data`](@ref) check this.
 
-A sense can also override three hooks. Each has a default.
+A domain package also implements [`validate_pwl_breakpoints`](@ref) for its component
+types. The driver calls it at each time step. The method gets the anchor point of the
+component, which is the value at which the curve must start, and calls the IOM method
+[`validate_pwl_breakpoints_data`](@ref). That function returns false for a curve
+that does not start at the anchor point, and the domain method throws the error.
+
+A sense can also override two hooks. Each has a default.
 
   - [`get_pwl_block_key`](@ref) and [`get_pwl_link_key`](@ref) set the container keys
     of the block variables and of the linking rows. A sense can add a prefix to the key.
-  - [`validate_pwl_breakpoints`](@ref) rejects breakpoints that the sense cannot accept.
-    The driver calls it at each time step.
   - [`add_pwl_term_to_objective!`](@ref) adds the cost term to the production cost
     expression and to the invariant or variant objective.
 

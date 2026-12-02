@@ -430,6 +430,9 @@ export get_slope_parameter,
     add_pwl_cost_term!,
     add_pwl_cost_step!,
     validate_pwl_breakpoints,
+    validate_pwl_breakpoints_data,
+    has_pwl_offset,
+    get_pwl_anchor_point,
     add_pwl_term_to_objective!
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,

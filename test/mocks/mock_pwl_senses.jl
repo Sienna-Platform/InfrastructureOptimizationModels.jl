@@ -38,6 +38,16 @@ IOM.get_block_width_constraint(::Type{MockBenefitBlockConstraint}) =
     MockBenefitWidthConstraint
 IOM.get_objective_sign(::MockCostSense) = IOM.OBJECTIVE_FUNCTION_POSITIVE
 IOM.get_objective_sign(::MockBenefitSense) = IOM.OBJECTIVE_FUNCTION_NEGATIVE
+# The mock components have no required start.
+IOM.validate_pwl_breakpoints(
+    ::IOM.AbstractPiecewiseLinearCostSense,
+    ::IOM.OptimizationContainer,
+    ::AbstractMockDevice,
+    ::Type,
+    ::Type,
+    ::Vector{Float64},
+    ::Int,
+) = nothing
 
 "Cost curves read by the mock senses, keyed by component name."
 const MOCK_PWL_CURVES = Dict{String, IS.CostCurve}()
@@ -69,8 +79,15 @@ IOM.get_block_variable(::RejectingSense) = MockCostBlockVariable
 IOM.get_block_constraint(::RejectingSense) = MockCostBlockConstraint
 IOM.get_objective_sign(::RejectingSense) = IOM.OBJECTIVE_FUNCTION_POSITIVE
 IOM.get_pwl_cost_curve(::RejectingSense, c::MockThermalGen) = MOCK_PWL_CURVES[get_name(c)]
-IOM.validate_pwl_breakpoints(::RejectingSense, component, ::Type, breakpoints) =
-    error("bad start")
+IOM.validate_pwl_breakpoints(
+    ::RejectingSense,
+    ::IOM.OptimizationContainer,
+    ::AbstractMockDevice,
+    ::Type,
+    ::Type,
+    ::Vector{Float64},
+    ::Int,
+) = error("bad start")
 
 "A sense with no interface methods."
 struct UnimplementedSense <: IOM.AbstractPiecewiseLinearCostSense end
