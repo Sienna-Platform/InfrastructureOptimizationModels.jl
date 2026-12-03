@@ -48,4 +48,5 @@ TimerOutputs = "1"
 julia = "^1.10"
 
 [sources]
-InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl", rev = "IS4"}
+# Until IS #684 merges; back to rev = "IS4" then.
+InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl", rev = "lk/forecast-reader-interval"}
