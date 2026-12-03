@@ -125,3 +125,58 @@ end
         @test values == m[(t + 1):(t + 1), :]
     end
 end
+
+@testset "A model's forecast reader follows the model interval" begin
+    t0 = Dates.DateTime("2020-01-01")
+    values = collect(1.0:24.0)
+    data = IS.SystemData()
+    component = IS.TestComponent("c", 5)
+    IS.add_component!(data, component)
+    IS.add_time_series!(
+        data,
+        component,
+        IS.SingleTimeSeries(;
+            name = "ts",
+            data = IOM.TS.TimeArray(t0 .+ Dates.Hour.(0:23), values),
+        ),
+    )
+    # One series at two intervals, as the auto-transform leaves it.
+    for interval in (Dates.Hour(1), Dates.Hour(2))
+        IS.transform_single_time_series!(
+            data,
+            IS.DeterministicSingleTimeSeries,
+            Dates.Hour(4),
+            interval;
+            delete_existing = false,
+        )
+    end
+    sys = MockSystem(100.0, false)
+    sys.time_series[:data] = data
+
+    for (interval, count) in ((Dates.Hour(1), 21), (Dates.Hour(2), 11))
+        model = IOM.DecisionModel{TSInterfaceProblem}(
+            TSInterfaceTemplate(),
+            sys;
+            resolution = Dates.Hour(1),
+            interval = interval,
+        )
+        reader = IOM.get_time_series_reader!(model, IS.DeterministicSingleTimeSeries, "ts")
+        timeline = IS.get_forecast_reader_timeline(reader)
+        @test timeline.interval == interval
+        @test timeline.count == count
+        IS.read_forecast_window!(reader, t0 + Dates.Hour(2))
+        @test IS.get_forecast_window(reader, 1) == values[3:6]
+    end
+
+    # Without an interval the reader cannot pick one of the two timelines.
+    unset = IOM.DecisionModel{TSInterfaceProblem}(
+        TSInterfaceTemplate(),
+        sys;
+        resolution = Dates.Hour(1),
+    )
+    @test_throws Exception IOM.get_time_series_reader!(
+        unset,
+        IS.DeterministicSingleTimeSeries,
+        "ts",
+    )
+end
