@@ -19,7 +19,6 @@ function _make_lhs_container(time_steps; rebuild_model = false)
         rebuild_model = rebuild_model,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         nothing,
         MockDeterministic;

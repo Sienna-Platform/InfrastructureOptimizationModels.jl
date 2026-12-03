@@ -55,7 +55,6 @@ function setup_quadratic_test_container(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic; mock_model_kwargs(sys)...,

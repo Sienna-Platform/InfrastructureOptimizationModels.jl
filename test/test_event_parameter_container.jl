@@ -18,7 +18,6 @@ function _make_event_parameter_container(time_steps)
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         nothing,
         MockDeterministic;

@@ -104,7 +104,7 @@
     @testset "driver validates the start in the step loop" begin
         # The curve starts at 20 MW, which is 0.2 on the system base.
         container, gen = setup_pwl_driver_container("g1"; steps = 2)
-        @test_throws "It must start at 0.0" add_mock_pwl_cost_term!(
+        @test_throws "It must start at 0.0 (system base per unit, time step 1)." add_mock_pwl_cost_term!(
             MockCostSense(), container, gen, TestVariableType,
             make_pwl_test_curve(; start = 20.0), zeros(2), ones(2),
             NoOffsetPwlFormulation)
@@ -125,7 +125,7 @@
         bp_mat[1, 2] = [30.0, 80.0, 130.0]
         setup_delta_pwl_parameters!(
             container, MockThermalGen, ["g1"], fill([10.0, 20.0], 1, 2), bp_mat, 1:2)
-        @test_throws "It must start at 0.0" add_mock_pwl_cost_term!(
+        @test_throws "starts at 0.3. It must start at 0.0 (system base per unit, time step 2)." add_mock_pwl_cost_term!(
             MockCostSense(), container, gen, TestVariableType,
             _make_ts_incremental_cost_curve(), zeros(2), zeros(2),
             NoOffsetPwlFormulation)

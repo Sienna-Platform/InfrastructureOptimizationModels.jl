@@ -7,7 +7,6 @@ function _make_directional_container(devices, time_steps)
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         nothing,
         MockDeterministic;

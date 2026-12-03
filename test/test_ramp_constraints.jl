@@ -25,25 +25,6 @@ IOM.get_min_max_bounds(
 ) = g.active_power_limits
 
 @testset "Ramp constraints" begin
-    @testset "Initial on/off status for t=1 big-M" begin
-        # `_initial_on_status` derives the prior on/off status that gates the t=1 ramp
-        # big-M, mirroring the `2 - yprev - ycur` relaxation used for t ≥ 2. Without it
-        # the old `1 - ycur` bound made a unit started at t=1 from an off initial state
-        # infeasible whenever Pmin > ramp_up·dt.
-        # Non-recurrent build: power IC is a Float64, status is exact.
-        @test IOM._initial_on_status(0.0) == 0.0          # off
-        @test IOM._initial_on_status(0.5) == 1.0          # on
-        @test IOM._initial_on_status(IOM.ABSOLUTE_TOLERANCE / 2) == 0.0  # below tolerance -> off
-        @test IOM._initial_on_status(2.0 * IOM.ABSOLUTE_TOLERANCE) == 1.0
-
-        # Recurrent build: power IC is a parameter VariableRef whose value is unknown at
-        # build time. Conservatively reported as off (0.0) so the t=1 big-M fully relaxes
-        # — never reintroducing the start-up infeasibility.
-        m = JuMP.Model()
-        JuMP.@variable(m, p)
-        @test IOM._initial_on_status(p) == 0.0
-    end
-
     @testset "Expression-path ramp down limits the decrease in a solved model" begin
         time_steps = 1:2
         dev = make_mock_thermal("A")
@@ -56,7 +37,6 @@ IOM.get_min_max_bounds(
         )
         container =
             IOM.OptimizationContainer(
-                mock_sys,
                 settings,
                 nothing,
                 MockDeterministic;
@@ -123,7 +103,6 @@ function _semicontinuous_ramp_rows(
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         nothing,
         MockDeterministic;
@@ -265,7 +244,6 @@ function _make_ramp_container(devices::Vector, time_steps)
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         nothing,
         MockDeterministic;
@@ -379,6 +357,64 @@ end
         up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
         @test axes(up, 1) == ["B"]
         @test JuMP.normalized_rhs(up["B", 2]) ≈ 0.1 * 60 + 100 * (2 - 1 - 0)
+    end
+
+    # At t = 1 the rows use the initial condition power and the big-M p_max * (1 - y_1),
+    # the psy5 PSI rule. Ramp up 0.1 * 60 = 6, ramp down 0.2 * 60 = 12, p_max = 100.
+    @testset "commitment-gated ramp at t = 1 with a Float64 initial condition" begin
+        container = _make_ramp_container([ramp], time_steps)
+        IOM.get_initial_condition(container, MockInitialCondition(), RampHookGen)[1] =
+            IOM.InitialCondition(MockInitialCondition, ramp, 0.0)
+        add_test_parameter!(
+            container, IOM.OnStatusParameter, RampHookGen, ["B"], time_steps,
+            [1.0 1.0])
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
+            TestPowerModel)
+        up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+        dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
+        @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0 + 100 * (1 - 1)
+        @test JuMP.normalized_rhs(dn["B", 1]) ≈ 12.0 + 100 * (1 - 1)
+    end
+
+    @testset "commitment-gated ramp at t = 1 with a parameter initial condition" begin
+        for (y1, big_m) in ((1.0, 0.0), (0.0, 100.0))
+            container = _make_ramp_container([ramp], time_steps)
+            ic_param = JuMP.@variable(IOM.get_jump_model(container))
+            ic_key = IOM.InitialConditionKey(
+                MockInitialCondition, RampHookGen, IOM.CONTAINER_KEY_EMPTY_META)
+            IOM.get_initial_conditions(container)[ic_key] =
+                [IOM.InitialCondition(MockInitialCondition, ramp, ic_param)]
+            add_test_parameter!(
+                container, IOM.OnStatusParameter, RampHookGen, ["B"], time_steps,
+                [y1 1.0])
+            IOM.add_commitment_gated_linear_ramp_constraints!(
+                container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
+                TestPowerModel)
+            up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+            dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
+            power = IOM.get_variable(container, IOM.ActivePowerVariable, RampHookGen)
+            @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0 + big_m
+            @test JuMP.normalized_rhs(dn["B", 1]) ≈ 12.0 + big_m
+            @test JuMP.normalized_coefficient(up["B", 1], ic_param) ≈ -1.0
+            @test JuMP.normalized_coefficient(up["B", 1], power["B", 1]) ≈ 1.0
+            @test JuMP.normalized_coefficient(dn["B", 1], ic_param) ≈ 1.0
+            @test JuMP.normalized_coefficient(dn["B", 1], power["B", 1]) ≈ -1.0
+        end
+    end
+
+    @testset "must-run commitment-gated ramp at t = 1 has no big-M" begin
+        container = _make_ramp_container([ramp], time_steps)
+        IOM.get_initial_condition(container, MockInitialCondition(), RampHookGen)[1] =
+            IOM.InitialCondition(MockInitialCondition, ramp, 0.0)
+        on_status = JuMP.Containers.DenseAxisArray(ones(1, 2), ["other"], time_steps)
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, on_status, [ramp],
+            model)
+        up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+        dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
+        @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0
+        @test JuMP.normalized_rhs(dn["B", 1]) ≈ 12.0
     end
 
     @testset "hook errors name the types" begin

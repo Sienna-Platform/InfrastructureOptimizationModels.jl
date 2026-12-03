@@ -177,7 +177,6 @@ Unit tests for the time mapping abstraction (core/time_mapping.jl): the generic 
             time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
-            sys,
             settings,
             nothing,
             MockDeterministic;

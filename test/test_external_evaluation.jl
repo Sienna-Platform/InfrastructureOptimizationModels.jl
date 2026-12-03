@@ -72,7 +72,6 @@ function _mock_evaluation_container()
         time_series_cache_size = 0,
     )
     return IOM.OptimizationContainer(
-        mock_sys,
         settings,
         JuMP.Model(),
         MockDeterministic;

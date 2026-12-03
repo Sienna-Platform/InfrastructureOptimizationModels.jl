@@ -27,7 +27,6 @@ function make_test_container(
         resolution = resolution,
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic;

@@ -14,7 +14,6 @@ function _make_duration_test_container(names, time_steps)
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         nothing,
         MockDeterministic;

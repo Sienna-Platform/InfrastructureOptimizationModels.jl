@@ -33,7 +33,6 @@ function _warm_start_container(warm_start::Bool)
         warm_start = warm_start,
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         IS.Deterministic;

@@ -150,7 +150,6 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
 end
 
 function OptimizationContainer(
-    sys,
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
     ::Type{T};

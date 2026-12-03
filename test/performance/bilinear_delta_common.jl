@@ -181,7 +181,6 @@ function make_container(optimizer)
         optimizer_solve_log_print = true,
     )
     container = IOM.OptimizationContainer(
-        system,
         settings,
         JuMP.Model(),
         IS.Deterministic;

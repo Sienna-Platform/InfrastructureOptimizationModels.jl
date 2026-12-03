@@ -240,14 +240,6 @@ function add_linear_ramp_constraints!(
     return _add_linear_ramp_constraints_impl!(container, T, U, devices, model)
 end
 
-# Initial on/off status (1.0 = on) relaxing the t = 1 ramp big-M, mirroring the t ≥ 2
-# `2 - yprev - ycur` gating. Non-recurrent builds have an exact Float64 power IC; recurrent
-# builds have a parameter VariableRef of unknown build-time value, so treat the prior status
-# as off — this fully relaxes t = 1 (never makes a start-up infeasible) and the per-step IC
-# update enforces the ramp on re-solve.
-_initial_on_status(ic_power::Float64) = ic_power > ABSOLUTE_TOLERANCE ? 1.0 : 0.0
-_initial_on_status(::JuMP.VariableRef) = 0.0
-
 """
 Ramp rows on `ActivePowerVariable` gated by a fixed commitment status. With an
 `OnStatusParameter` (from a `SemiContinuousFeedforward`), a big-M of the maximum of
@@ -277,6 +269,11 @@ end
 Ramp rows on `ActivePowerVariable` gated by the commitment status `on_status[name, t]`, a
 fixed 0/1 parameter or a binary variable. A big-M of the maximum of
 [`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down.
+
+At `t = 1`, the rows ramp from the initial-condition power with the big-M
+`p_max * (1 - y_1)`, as in psy5 PowerSimulations. The rows do not read an initial status.
+Thus a unit that is on at `t = 1` with an initial power of 0 must reach its minimum power
+within `r_up * Δt`. When the minimum power is larger than `r_up * Δt`, use ramp slacks.
 """
 function add_commitment_gated_linear_ramp_constraints!(
     container::OptimizationContainer,
@@ -306,15 +303,12 @@ function add_commitment_gated_linear_ramp_constraints!(
         ramp_limits = get_ramp_limits(dev, T, W)
         p_max = get_min_max_bounds(dev, T, W).max
         ic_power = _initial_condition_value(ic_by_name, name, V)
-        y_init = _initial_on_status(ic_power)
         slack_1 = _get_ramp_slack_vars(container, model, name, 1)
 
         if name in on_status_names
-            # --- t = 1: Use ic_power to determine starting ramp condition
+            # t = 1: ramp from the IC power, big-M p_max * (1 - y_1), as in psy5 PSI.
             ycur = on_status[name, 1]
-            # Gate by the initial status as the "previous" status; the old `1 - ycur` gave
-            # big_m = 0 for a unit started at t = 1 from off, infeasible when `Pmin > r_up·dt`.
-            big_m = p_max * (2 - y_init - ycur)
+            big_m = p_max * (1 - ycur)
             startstop = (up = big_m, down = big_m)
             cur = (up = variable[name, 1], down = variable[name, 1])
             add_ramp_constraint_startstop_pair!(
@@ -335,17 +329,13 @@ function add_commitment_gated_linear_ramp_constraints!(
                     slack)
             end
         else
-            # Must-run: commitment is the constant 1.0. At t = 1 this reduces to
-            # p_max * (2 - y_init - 1.0); for t ≥ 2, yprev = ycur = 1.0 makes
-            # big_m = 0 — no start/stop relaxation, only the ramp limits apply.
-            big_m_1 = p_max * (2 - y_init - 1.0)
-            startstop_1 = (up = big_m_1, down = big_m_1)
+            # Must-run: the status is always 1, so every row, t = 1 included, has big-M 0.
+            startstop = (up = 0.0, down = 0.0)
             cur_1 = (up = variable[name, 1], down = variable[name, 1])
             add_ramp_constraint_startstop_pair!(
                 jump_model, cons, name, 1,
-                cur_1, ic_power, ramp_limits, minutes_per_period, startstop_1, slack_1)
+                cur_1, ic_power, ramp_limits, minutes_per_period, startstop, slack_1)
 
-            startstop = (up = 0.0, down = 0.0)
             for t in time_steps[2:end]
                 slack = _get_ramp_slack_vars(container, model, name, t)
                 cur = (up = variable[name, t], down = variable[name, t])

@@ -63,7 +63,6 @@ function setup_pwl_container_with_variables(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic; mock_model_kwargs(sys)...,
@@ -1042,7 +1041,6 @@ end
             sys; horizon = Dates.Hour(length(time_steps)), resolution = Dates.Hour(1))
         container =
             IOM.OptimizationContainer(
-                sys,
                 settings,
                 JuMP.Model(),
                 MockDeterministic;
@@ -1115,7 +1113,6 @@ end
     sys = MockSystem(100.0)
     settings = IOM.Settings(sys; horizon = Dates.Hour(1), resolution = Dates.Hour(1))
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic;

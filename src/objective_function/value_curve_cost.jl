@@ -15,19 +15,8 @@
 #################################################################################
 
 #################################################################################
-# Section 1: Extension points
-# Declared here so IOM can call them generically; downstream packages (POM)
-# add methods for PSY-specific cost types.
+# Section 1: Time-series cost predicate. POM adds methods for its cost types.
 #################################################################################
-
-"""
-    add_vom_cost_to_objective!(container, ::Type{VariableType}, component, op_cost, ::Type{Formulation})
-
-Extension point. A downstream package implements this method to price the VOM
-cost of a device formulation. The method computes the units scaling multiplier of the
-cost curve and calls `add_proportional_cost_invariant!`.
-"""
-function add_vom_cost_to_objective! end
 
 "Predicate: is this op_cost time-series-backed? POM extends for TS types."
 _is_time_series_cost(::Any) = false
@@ -350,13 +339,15 @@ function _validate_pwl_start(
     ::Type{F},
     breakpoints::Vector{Float64},
     anchor_point::Float64,
+    t::Int,
 ) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F}
     has_pwl_offset(C, V, F) ||
         validate_pwl_breakpoints_data(breakpoints, anchor_point) ||
         throw(
             ArgumentError(
                 "The cost curve of $(summary(component)) with $(nameof(F)) starts at " *
-                "$(first(breakpoints)). It must start at $(anchor_point).",
+                "$(first(breakpoints)). It must start at $(anchor_point) " *
+                "(system base per unit, time step $t).",
             ),
         )
     return
@@ -383,7 +374,7 @@ function _add_pwl_cost_steps!(
     name = get_name(component)
     dt = get_resolution_in_hours(container)
     for t in time_steps
-        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t])
+        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t], t)
         add_pwl_cost_step!(
             sense,
             container,
@@ -477,7 +468,7 @@ function _add_pwl_cost_steps!(
         _fill_scaled_parameter!(raw_breakpoints, bp_arr, bp_mult, name, t)
         breakpoints, slopes = get_piecewise_curve_per_system_unit(
             raw_breakpoints, raw_slopes, units_scaling_multiplier)
-        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t])
+        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t], t)
         add_pwl_cost_step!(
             sense,
             container,

@@ -13,7 +13,6 @@ function _make_dual_container(sys, time_steps)
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         nothing,
         MockDeterministic;

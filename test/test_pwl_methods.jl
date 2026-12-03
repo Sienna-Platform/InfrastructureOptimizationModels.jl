@@ -60,7 +60,6 @@ function setup_pwl_test_container(time_steps::UnitRange{Int})
         resolution = Dates.Hour(1),
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         IS.Deterministic;

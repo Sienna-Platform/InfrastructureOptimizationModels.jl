@@ -42,7 +42,6 @@ function EmulationModel{M}(
     finalize_template!(template_, sys)
     internal = ModelInternal(
         OptimizationContainer(
-            sys,
             settings,
             jump_model,
             IS.SingleTimeSeries;

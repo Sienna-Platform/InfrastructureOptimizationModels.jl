@@ -53,7 +53,6 @@ function setup_proportional_test_container(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic; mock_model_kwargs(sys)...,
@@ -145,7 +144,6 @@ function setup_skip_gen_container(time_steps::UnitRange{Int})
         resolution = Dates.Hour(1),
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic;

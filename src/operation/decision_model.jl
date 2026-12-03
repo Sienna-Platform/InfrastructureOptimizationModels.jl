@@ -85,7 +85,6 @@ function DecisionModel{M}(
     ts_type = prepare_time_series!(M, sys, settings)
     internal = ModelInternal(
         OptimizationContainer(
-            sys,
             settings,
             jump_model,
             ts_type;

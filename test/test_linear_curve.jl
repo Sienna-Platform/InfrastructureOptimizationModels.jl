@@ -28,7 +28,6 @@ function setup_container_with_variables(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic; mock_model_kwargs(sys)...,

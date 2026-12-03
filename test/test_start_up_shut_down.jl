@@ -87,7 +87,6 @@ function setup_startup_shutdown_test_container(
         resolution = resolution,
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         MockDeterministic;

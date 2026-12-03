@@ -67,7 +67,6 @@ function _build_milp_with_duals_container(dual_optimizer)
         optimizer = dual_optimizer,
     )
     container = IOM.OptimizationContainer(
-        mock_sys,
         settings,
         JuMP.Model(HiGHS_optimizer),
         MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -120,7 +119,6 @@ end
 
         # Create container - uses duck-typed system and mock time series type
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             nothing,
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -142,7 +140,6 @@ end
         )
         u = Base.UUID("6b0e7a46-3d0c-4a43-9a8e-2b4f6e3c1d11")
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             nothing,
             MockDeterministic;
@@ -163,7 +160,6 @@ end
             time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             nothing,
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -195,7 +191,6 @@ end
             time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             nothing,
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -239,7 +234,6 @@ end
             time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             nothing,
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -272,7 +266,6 @@ end
             time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             nothing,
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -305,7 +298,6 @@ end
             time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             JuMP.Model(),
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -342,7 +334,6 @@ end
             time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             JuMP.Model(),
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -378,7 +369,6 @@ end
             time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             JuMP.Model(),
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -433,7 +423,6 @@ end
         )
         jump_model = JuMP.Model(HiGHS_optimizer)
         container = IOM.OptimizationContainer(
-            mock_sys,
             settings,
             jump_model,
             MockDeterministic; mock_model_kwargs(mock_sys)...,
@@ -497,7 +486,6 @@ end
         jump_model = JuMP.Model(HiGHS_optimizer)
         container =
             IOM.OptimizationContainer(
-                mock_sys,
                 settings,
                 jump_model,
                 MockDeterministic;
@@ -638,7 +626,6 @@ function _make_init_container()
         time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
         IS.Deterministic;

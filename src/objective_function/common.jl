@@ -52,8 +52,8 @@ end
 
 """
 Extension point: add the variable cost and the VOM cost of one device to the objective.
-A downstream package reads the operation cost of the device and calls
-`add_variable_cost_to_objective!` and `add_vom_cost_to_objective!`.
+A downstream package reads the operation cost of the device and adds the variable cost
+and the VOM cost terms.
 """
 function add_variable_cost_per_device!(
     ::OptimizationContainer,
