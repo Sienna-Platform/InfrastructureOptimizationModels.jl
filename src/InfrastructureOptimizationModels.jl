@@ -478,6 +478,9 @@ export FixedCostExpression
 export VOMCostExpression
 export CurtailmentCostExpression
 export FuelConsumptionExpression
+export HeatConsumptionExpression
+export HeatCostExpression
+export EnergyInputConsumptionExpression
 export ActivePowerRangeExpressionLB
 export ActivePowerRangeExpressionUB
 export PostContingencyBranchFlow

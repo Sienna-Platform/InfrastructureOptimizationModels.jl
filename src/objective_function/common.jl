@@ -10,7 +10,7 @@ function add_cost_to_expression!(
     component_name::String,
     time_period::Int,
 ) where {
-    S <: Union{CostExpressions, FuelConsumptionExpression},
+    S <: Union{CostExpressions, EnergyInputConsumptionExpression},
     T <: IS.InfrastructureSystemsComponent,
 }
     if has_container_key(container, S, T)
@@ -103,17 +103,39 @@ Parameter to define fuel cost time series
 """
 struct FuelCostParameter <: ObjectiveFunctionParameter end
 
-# The fuel expressions and FuelCostParameter hold fuel only; heat input is not modeled yet.
-function _check_fuel_input(
+"""
+The expression an `IS.EnergyInputCurve` fills with the energy its device takes in:
+`FuelConsumptionExpression` for `FUEL`, `HeatConsumptionExpression` for `HEAT`.
+"""
+energy_input_consumption_expression(curve::IS.EnergyInputCurve) =
+    _energy_input_consumption_expression(Val(IS.get_energy_input_type(curve)))
+_energy_input_consumption_expression(::Val{IS.EnergyInputType.FUEL}) =
+    FuelConsumptionExpression
+_energy_input_consumption_expression(::Val{IS.EnergyInputType.HEAT}) =
+    HeatConsumptionExpression
+
+"""
+The cost expression an `IS.EnergyInputCurve` prices into: `FuelCostExpression` for `FUEL`,
+`HeatCostExpression` for `HEAT`.
+"""
+energy_input_cost_expression(curve::IS.EnergyInputCurve) =
+    _energy_input_cost_expression(Val(IS.get_energy_input_type(curve)))
+_energy_input_cost_expression(::Val{IS.EnergyInputType.FUEL}) = FuelCostExpression
+_energy_input_cost_expression(::Val{IS.EnergyInputType.HEAT}) = HeatCostExpression
+
+# FuelCostParameter prices fuel only; a time series heat price has no parameter yet.
+function _check_time_varying_energy_input_cost(
     component::IS.InfrastructureSystemsComponent,
     cost_function::IS.EnergyInputCurve,
 )
-    input_type = IS.get_energy_input_type(cost_function)
-    if input_type != IS.EnergyInputType.FUEL
+    if IS.is_time_series_backed(cost_function) &&
+       IS.get_energy_input_type(cost_function) != IS.EnergyInputType.FUEL
         throw(
             ArgumentError(
-                "$(nameof(typeof(component))) $(get_name(component)) has an EnergyInputCurve " *
-                "with energy_input_type $(input_type); only FUEL inputs are modeled",
+                "$(nameof(typeof(component))) $(get_name(component)) has a time series " *
+                "energy_input_cost on an EnergyInputCurve with energy_input_type " *
+                "$(IS.get_energy_input_type(cost_function)); only FUEL inputs take a time " *
+                "series price. Use a fixed energy_input_cost.",
             ),
         )
     end

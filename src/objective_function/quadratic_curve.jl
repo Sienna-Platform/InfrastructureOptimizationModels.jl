@@ -6,7 +6,8 @@ function _add_quadraticcurve_variable_term_to_model!(
     proportional_term_per_unit::Float64,
     quadratic_term_per_unit::Float64,
     time_period::Int,
-) where {T <: VariableType, V <: IS.InfrastructureSystemsComponent}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, V <: IS.InfrastructureSystemsComponent, E <: CostExpressions}
     dt = get_resolution_in_hours(container)
     name = get_name(component)
     var = get_variable(container, T, V)[name, time_period]
@@ -19,11 +20,11 @@ function _add_quadraticcurve_variable_term_to_model!(
         # add_cost_to_expression! handles ConstituentCostExpression -> ProductionCostExpression
         # propagation via _propagate_to_production_cost!.
         add_cost_to_expression!(
-            container, FuelCostExpression, q_cost, V, name, time_period)
+            container, E, q_cost, V, name, time_period)
     else
         add_cost_term_invariant!(
             container, var, proportional_term_per_unit * dt,
-            FuelCostExpression, V, name, time_period)
+            E, V, name, time_period)
     end
     return
 end
@@ -36,7 +37,8 @@ function _add_quadraticcurve_variable_cost!(
     component::IS.InfrastructureSystemsComponent,
     proportional_term_per_unit::Vector{Float64},
     quadratic_term_per_unit::Vector{Float64},
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     lb, ub = get_active_power_limits(component)
     for t in get_time_steps(container)
         _check_quadratic_monotonicity(
@@ -53,6 +55,7 @@ function _add_quadraticcurve_variable_cost!(
             proportional_term_per_unit[t],
             quadratic_term_per_unit[t],
             t,
+            E,
         )
     end
     return
@@ -66,7 +69,8 @@ function _add_quadraticcurve_variable_cost!(
     component::IS.InfrastructureSystemsComponent,
     proportional_term_per_unit::Float64,
     quadratic_term_per_unit::Float64,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     lb, ub = get_active_power_limits(component)
     _check_quadratic_monotonicity(get_name(component),
         quadratic_term_per_unit,
@@ -82,6 +86,7 @@ function _add_quadraticcurve_variable_cost!(
             proportional_term_per_unit,
             quadratic_term_per_unit,
             t,
+            E,
         )
     end
     return
@@ -171,7 +176,8 @@ function _add_fuel_quadratic_variable_cost!(
     proportional_fuel_curve::Float64,
     quadratic_fuel_curve::Float64,
     fuel_cost::Float64,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     _add_quadraticcurve_variable_cost!(
         container,
         T,
@@ -179,6 +185,7 @@ function _add_fuel_quadratic_variable_cost!(
         component,
         proportional_fuel_curve * fuel_cost,
         quadratic_fuel_curve * fuel_cost,
+        E,
     )
 end
 
@@ -190,6 +197,7 @@ function _add_fuel_quadratic_variable_cost!(
     proportional_fuel_curve::Float64,
     quadratic_fuel_curve::Float64,
     fuel_cost::IS.TimeSeriesKey,
+    ::Type{FuelCostExpression} = FuelCostExpression,
 ) where {T <: VariableType}
     _add_time_varying_fuel_variable_cost!(container, T, component, fuel_cost)
 end
@@ -222,7 +230,7 @@ function add_variable_cost_to_objective!(
     cost_function::IS.EnergyInputCurve{IS.QuadraticCurve},
     ::Type{U},
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}
-    _check_fuel_input(component, cost_function)
+    _check_time_varying_energy_input_cost(component, cost_function)
     base_power = get_model_base_power(container)
     device_base_power = get_base_power(component)
     value_curve = IS.get_value_curve(cost_function)
@@ -258,6 +266,7 @@ function add_variable_cost_to_objective!(
         proportional_term_per_unit,
         quadratic_term_per_unit,
         fuel_cost,
+        energy_input_cost_expression(cost_function),
     )
     return
 end

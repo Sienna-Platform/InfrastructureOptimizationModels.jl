@@ -53,7 +53,7 @@ function add_variable_cost_to_objective!(
     cost_function::IS.EnergyInputCurve{IS.LinearCurve},
     ::Type{<:AbstractDeviceFormulation},
 ) where {T <: VariableType}
-    _check_fuel_input(component, cost_function)
+    _check_time_varying_energy_input_cost(component, cost_function)
     value_curve = IS.get_value_curve(cost_function)
     power_units = IS.get_power_units(cost_function)
     proportional_term = IS.get_proportional_term(IS.get_function_data(value_curve))
@@ -71,7 +71,8 @@ function add_variable_cost_to_objective!(
     else
         add_proportional_cost_invariant!(
             container, T, component, proportional_term, power_units,
-            IS.get_energy_input_cost(cost_function), FuelCostExpression)
+            IS.get_energy_input_cost(cost_function),
+            energy_input_cost_expression(cost_function))
     end
     return
 end

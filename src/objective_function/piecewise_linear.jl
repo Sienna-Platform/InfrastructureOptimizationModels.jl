@@ -203,7 +203,9 @@ function add_variable_cost_to_objective!(
     V <: IS.InfrastructureSystemsComponent,
     U <: AbstractDeviceFormulation,
 }
-    _check_fuel_input(component, cost_function)
+    _check_time_varying_energy_input_cost(component, cost_function)
+    cost_expression = energy_input_cost_expression(cost_function)
+    consumption_expression = energy_input_consumption_expression(cost_function)
     component_name = get_name(component)
     @debug "PWL Variable Cost" _group = LOG_GROUP_COST_FUNCTIONS component_name
     pwl_fuel_consumption_expressions =
@@ -222,14 +224,14 @@ function add_variable_cost_to_objective!(
         pwl_cost_expression = pwl_fuel_consumption_expressions[t] * fuel_cost_value
         if is_time_variant_
             add_variant_cost_to_expression!(
-                container, FuelCostExpression, pwl_cost_expression, V, component_name, t)
+                container, cost_expression, pwl_cost_expression, V, component_name, t)
         else
             add_cost_to_expression!(
-                container, FuelCostExpression, pwl_cost_expression, V, component_name, t)
+                container, cost_expression, pwl_cost_expression, V, component_name, t)
         end
         add_cost_to_expression!(
             container,
-            FuelConsumptionExpression,
+            consumption_expression,
             pwl_fuel_consumption_expressions[t],
             V,
             component_name,

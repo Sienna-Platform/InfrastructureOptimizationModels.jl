@@ -384,19 +384,65 @@ end
         )
     end
 
-    @testset "EnergyInputCurve with a HEAT input is refused" begin
+    @testset "EnergyInputCurve with a HEAT input prices into HeatCostExpression" begin
+        time_steps = 1:3
+        device = make_mock_thermal("gen1"; base_power = 50.0)
+        container = setup_container_with_variables(
+            time_steps, device; resolution = Dates.Hour(1))
+        for E in (IOM.FuelCostExpression, IOM.HeatCostExpression)
+            IOM.add_expression_container!(
+                container,
+                E,
+                MockThermalGen,
+                ["gen1"],
+                time_steps,
+            )
+        end
+        heat_curve = IS.EnergyInputCurve(
+            IS.LinearCurve(8.0),
+            IS.NaturalUnit(),
+            IS.CommodityUnits.MMBtu,
+            2.0,
+            IS.LinearCurve(0.0),
+            IS.LinearCurve(0.0),
+            IS.EnergyInputType.HEAT,
+        )
+        @test IOM.energy_input_cost_expression(heat_curve) == IOM.HeatCostExpression
+        @test IOM.energy_input_consumption_expression(heat_curve) ==
+              IOM.HeatConsumptionExpression
+        InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            container,
+            TestActivePowerVariable,
+            device,
+            heat_curve,
+            TestLinearFormulation,
+        )
+        expected_coef = 8.0 * 100.0 * 2.0 * 1.0
+        @test verify_objective_coefficients(
+            container, TestActivePowerVariable, MockThermalGen, "gen1", expected_coef)
+        power_var = IOM.get_variable(container, TestActivePowerVariable, MockThermalGen)
+        heat_cost = IOM.get_expression(container, IOM.HeatCostExpression, MockThermalGen)
+        fuel_cost = IOM.get_expression(container, IOM.FuelCostExpression, MockThermalGen)
+        for t in time_steps
+            @test JuMP.coefficient(heat_cost["gen1", t], power_var["gen1", t]) ≈
+                  expected_coef
+            @test iszero(JuMP.coefficient(fuel_cost["gen1", t], power_var["gen1", t]))
+        end
+    end
+
+    @testset "EnergyInputCurve with a HEAT input refuses a time series price" begin
         device = make_mock_thermal("gen1"; base_power = 50.0)
         container = setup_container_with_variables(1:3, device; resolution = Dates.Hour(1))
         heat_curve = IS.EnergyInputCurve(
             IS.LinearCurve(8.0),
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            0.0,
+            IS.TimeSeriesKey{IS.SingleTimeSeries{Float64}}(1),
             IS.LinearCurve(0.0),
             IS.LinearCurve(0.0),
             IS.EnergyInputType.HEAT,
         )
-        @test_throws r"energy_input_type HEAT; only FUEL inputs are modeled" InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+        @test_throws r"only FUEL inputs take a time series price" InfrastructureOptimizationModels.add_variable_cost_to_objective!(
             container,
             TestActivePowerVariable,
             device,
