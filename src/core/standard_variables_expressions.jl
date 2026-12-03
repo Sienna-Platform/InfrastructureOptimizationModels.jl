@@ -101,7 +101,11 @@ function add_expression_container!(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: CostExpressions,
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: Union{
+        IS.InfrastructureSystemsComponent,
+        IS.InfrastructureSystemsContainer,
+        IS.SupplementalAttribute,
+    },
 }
     expr_container =
         _add_container!(container, T, U, JuMP.QuadExpr, sparse, axs...; meta = meta)
