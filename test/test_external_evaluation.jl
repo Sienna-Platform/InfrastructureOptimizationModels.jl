@@ -71,7 +71,13 @@ function _mock_evaluation_container()
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    return IOM.OptimizationContainer(mock_sys, settings, JuMP.Model(), MockDeterministic)
+    return IOM.OptimizationContainer(
+        mock_sys,
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
 end
 
 struct OrderProbeEvaluatorA <: AbstractEvaluator end

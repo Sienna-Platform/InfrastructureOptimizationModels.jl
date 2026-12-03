@@ -18,7 +18,13 @@ function _make_lhs_container(time_steps; rebuild_model = false)
         time_series_cache_size = 0,
         rebuild_model = rebuild_model,
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        mock_sys,
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end

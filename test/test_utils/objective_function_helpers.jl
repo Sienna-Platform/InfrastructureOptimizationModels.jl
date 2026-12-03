@@ -26,7 +26,13 @@ function make_test_container(
         horizon = Dates.Hour(length(time_steps)),
         resolution = resolution,
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        sys,
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end
@@ -164,9 +170,9 @@ function make_pwl_test_curve(; convex::Bool = true, start::Float64 = 0.0)
 end
 
 """
-Add the delta PWL cost term of a mock component with no offset in the linking row. This
-function does for a mock component what a domain package does for its components: it reads
-the name and the base power, and gives plain data to IOM.
+Add the delta PWL cost term of a mock component under the formulation `F`. The mock hooks
+give the anchor points and the offset multipliers. The default formulation has an offset in
+the linking row, and a component with no offset data has zero multipliers.
 """
 function add_mock_pwl_cost_term!(
     sense::IOM.AbstractPiecewiseLinearCostSense,
@@ -174,13 +180,49 @@ function add_mock_pwl_cost_term!(
     component::C,
     ::Type{V},
     curve::IS.CostCurve,
-) where {C <: AbstractMockDevice, V <: IOM.VariableType}
-    steps = length(IOM.get_time_steps(container))
-    IOM.add_pwl_cost_term_data!(
-        sense, container, C, get_name(component), V, curve,
-        IOM.get_base_power(component), zeros(steps), zeros(steps))
+    ::Type{F} = TestDeviceFormulation,
+) where {C <: AbstractMockDevice, V <: IOM.VariableType, F <: IOM.AbstractDeviceFormulation}
+    m = mock_units_scaling_multiplier(container, component, IS.get_power_units(curve))
+    IOM.add_pwl_cost_term!(sense, container, component, V, F, curve, m)
     return
 end
+
+"""
+Add the delta PWL cost term of a mock component with the given offset data of the linking
+row. The function removes the offset data after the build.
+"""
+function add_mock_pwl_cost_term!(
+    sense::IOM.AbstractPiecewiseLinearCostSense,
+    container::IOM.OptimizationContainer,
+    component::C,
+    ::Type{V},
+    curve::IS.CostCurve,
+    anchor_points::Vector{Float64},
+    offset_multipliers::Vector,
+    ::Type{F} = TestDeviceFormulation,
+) where {C <: AbstractMockDevice, V <: IOM.VariableType, F <: IOM.AbstractDeviceFormulation}
+    MOCK_PWL_OFFSET_DATA[get_name(component)] = (anchor_points, offset_multipliers)
+    try
+        add_mock_pwl_cost_term!(sense, container, component, V, curve, F)
+    finally
+        delete!(MOCK_PWL_OFFSET_DATA, get_name(component))
+    end
+    return
+end
+
+# The system base power in the units of a cost curve, as a downstream package computes it.
+mock_units_scaling_multiplier(::IOM.OptimizationContainer, ::Any, ::IS.SystemBaseUnit) =
+    1.0
+mock_units_scaling_multiplier(
+    container::IOM.OptimizationContainer,
+    component::Any,
+    ::IS.ComponentBaseUnit,
+) = IOM.get_model_base_power(container) / get_base_power(component)
+mock_units_scaling_multiplier(
+    container::IOM.OptimizationContainer,
+    ::Any,
+    ::IS.NaturalUnit,
+) = IOM.get_model_base_power(container)
 
 """
 Populate slope + breakpoint parameter containers for delta PWL testing.

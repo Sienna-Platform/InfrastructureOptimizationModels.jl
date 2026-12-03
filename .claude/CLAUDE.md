@@ -99,11 +99,30 @@ The export list in the main module file (`src/InfrastructureOptimizationModels.j
   `IS.UnitSystem` enum is gone from the cost-curve API in IS4). IOM imports key/formulation abstract types and
   generic accessors from `InfrastructureSystems.Optimization` / `InfrastructureSystems` to
   avoid duplication.
-- **Extension-point stubs.** The main module declares empty generic functions
-  (`get_base_power`, `get_active_power_limits`, `get_ramp_limits`, `get_start_up`,
-  `get_operation_cost`, `has_service`, `validate_time_series!`, …) that downstream packages
-  (chiefly POM) add methods to, dispatched on concrete PSY types. Do not add PSY-specific
-  methods here.
+- **IOM/POM boundary.** IOM owns optimization logic. POM owns every PSY read. Follow these rules:
+  1. IOM declares no function that mirrors a PSY getter for POM to forward.
+  2. IOM hooks are optimization-level. They use the variable or constraint type and the
+     formulation as keys. POM specializes them and calls PSY in the method body.
+  3. IOM can loop over `Vector{<:IS.Component}`.
+  4. Do not use the `_data` pattern. POM does not extract names and arrays for IOM to loop over
+     again. Exception: axes that are not components (reservoirs, reduced branches).
+  5. IOM can call generic IS accessors (`get_name`, `get_available`). A new accessor stub has an
+     informative error default.
+  6. `units_scaling_multiplier` is a `Float64` input to IOM, computed in POM. Do not add a method
+     that reads the system or `sys.data`. Existing methods that read the system carry `# TODO TS refactor:`.
+
+  Forbidden: `IOM.get_max_active_power(c::PSY.Component) = PSY.get_max_active_power(c, u"SU")`.
+  It mirrors a PSY getter.
+
+  Forbidden: `IOM.add_variables_data!(container, V, D, names, ..., lb, ub)`.
+  It uses the `_data` pattern.
+
+  Allowed: IOM declares `get_min_max_bounds(d, ::Type{T}, ::Type{F})`.
+  POM adds a method that calls PSY.
+
+  Naming: use "bounds" only for the min-max hooks (`get_min_max_bounds`,
+  `get_min_max_bound_values`, `get_variable_cost_bounds`). Ramp hooks keep "limits"
+  (`has_ramp_limits`, `get_ramp_limits`).
 - **No Project.toml version bump.** Do not edit the `version` field in `Project.toml`, even
   for breaking-change work. A local version ahead of the registry breaks cross-repo
   `Pkg.develop`/test resolution for the rest of the stack. Keep IS unbumped (do not push it
@@ -149,7 +168,8 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
   key/formulation abstract types, generic component/time-series accessors, cost-curve types,
   serialization. Imported, not duplicated.
 - **Downstream:** PowerOperationsModels.jl (primary) and PowerSystemsInvestments.jl build
-  concrete formulations and supply methods for IOM's extension-point stubs using PSY types.
+  concrete formulations. They add methods to the IOM optimization-level hooks. These methods
+  call PSY in the method body.
   Consider downstream impact for any signature/abstract-type change; run the POM suite after
   IOM edits.
 - **The `IOM._*` surface is load-bearing.** POM calls many non-exported

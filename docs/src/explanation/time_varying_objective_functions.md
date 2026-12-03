@@ -92,7 +92,7 @@ it checks which devices have time series data, validates the data, and calls
 separate slope and breakpoint arrays for JuMP. [`validate_pwl_cost_data`](@ref) checks the
 curvature of the data for a sense.
 
-**Stage 3 — Objective Construction:** At each time step, [`add_pwl_cost_term_data!`](@ref)
+**Stage 3 — Objective Construction:** At each time step, [`add_pwl_cost_term!`](@ref)
 reads the slopes and breakpoints from the parameter containers and builds the delta PWL
 objective terms.
 Because the data changes per step, the cost expression is added to the **variant**
@@ -193,12 +193,12 @@ The slope and breakpoint containers are the types that the sense returns from
 
 ### Step 2: Objective Function Construction
 
-POM reads the name, the base power and the offset data of the device. For a linking row
-with no offset, it checks the start of the curve with
-[`validate_pwl_breakpoints_data`](@ref). Then it calls
-[`add_pwl_cost_term_data!`](@ref) with these values, the sense, the priced variable type,
-and the time series curve. For each time step that function calls
-[`add_pwl_cost_step!`](@ref):
+POM computes the units scaling multiplier of the curve. Then it calls
+[`add_pwl_cost_term!`](@ref) with the multiplier, the sense, the device, the priced
+variable type, the formulation type, and the time series curve. The driver reads the offset
+data of the device once, from [`get_pwl_anchor_points`](@ref) and
+[`get_pwl_offset_multipliers`](@ref). For each time step it checks the start of the curve
+when [`has_pwl_offset`](@ref) is false, and calls [`add_pwl_cost_step!`](@ref):
 
  1. **Read data:** Fetches slopes and breakpoints from parameter arrays for device `"gen1"`
     at time ``t`` into preallocated buffers, and converts them to the system base.
@@ -243,8 +243,12 @@ flowchart LR
     TV --> VarObj["Variant Objective"]
 ```
 
-For start-up and shut-down costs, the functions [`add_start_up_cost!`](@ref) and
-[`add_shut_down_cost!`](@ref) handle the static/time-varying branching automatically.
+For start-up and shut-down costs, the loops [`add_start_up_cost!`](@ref) and
+[`add_shut_down_cost!`](@ref) call a per-device hook for each device. POM implements the
+hook: it reads the operation cost of the device and selects the static function
+([`add_start_up_cost_to_objective!`](@ref), [`add_shut_down_cost_to_objective!`](@ref)) or
+the time-varying function ([`add_start_up_cost_time_series_to_objective!`](@ref),
+[`add_shut_down_cost_time_series_to_objective!`](@ref)) by dispatch on the cost type.
 
 For proportional costs (e.g., on-variable cost for thermal generators),
 [`add_proportional_cost_maybe_time_variant!`](@ref) queries POM's `proportional_cost`
@@ -256,15 +260,15 @@ expression.
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                                 | POM                                                 |
-|:-------------------------------------- |:--------------------------------------------------- |:--------------------------------------------------- |
-| Define parameter types                 | Abstract parameter types, the sense interface       | Concrete parameter types and cost senses            |
-| Orchestrate parameter creation         | —                                                   | `process_market_bid_parameters!`                    |
-| Validate device-specific constraints   | Generic validation                                  | Device-specific overloads (e.g., multi-start units) |
-| Populate parameter containers          | —                                                   | `add_parameters!` implementations                   |
-| Read parameters during objective build | `add_pwl_cost_term_data!`, `add_cost_term_variant!` | —                                                   |
-| Determine if cost is time-varying      | —                                                   | `is_time_variant_proportional` implementations      |
-| Extract proportional cost per step     | —                                                   | `proportional_cost` implementations                 |
+| Responsibility                         | IOM                                            | POM                                                 |
+|:-------------------------------------- |:---------------------------------------------- |:--------------------------------------------------- |
+| Define parameter types                 | Abstract parameter types, the sense interface  | Concrete parameter types and cost senses            |
+| Orchestrate parameter creation         | —                                              | `process_market_bid_parameters!`                    |
+| Validate device-specific constraints   | Generic validation                             | Device-specific overloads (e.g., multi-start units) |
+| Populate parameter containers          | —                                              | `add_parameters!` implementations                   |
+| Read parameters during objective build | `add_pwl_cost_term!`, `add_cost_term_variant!` | PWL offset hooks                                    |
+| Determine if cost is time-varying      | —                                              | `is_time_variant_proportional` implementations      |
+| Extract proportional cost per step     | —                                              | `proportional_cost` implementations                 |
 
 ```mermaid
 sequenceDiagram
@@ -280,7 +284,8 @@ sequenceDiagram
     POM->>IOM: Populate breakpoint parameter container
 
     Note over POM,JuMP: Objective Construction
-    POM->>IOM: add_pwl_cost_term_data!(sense, container, type, name, var, curve, base power, offset data)
+    POM->>IOM: add_pwl_cost_term!(sense, container, device, var, formulation, curve, multiplier)
+    IOM->>POM: get_pwl_anchor_points, get_pwl_offset_multipliers (once)
     IOM->>IOM: add_pwl_cost_step! for each time step
     IOM->>IOM: Read slopes/breakpoints from parameters
     IOM->>JuMP: Create delta variables

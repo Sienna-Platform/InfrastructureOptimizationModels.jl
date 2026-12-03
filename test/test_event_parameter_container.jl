@@ -17,7 +17,13 @@ function _make_event_parameter_container(time_steps)
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        mock_sys,
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end

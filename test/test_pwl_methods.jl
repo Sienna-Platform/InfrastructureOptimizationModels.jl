@@ -59,7 +59,13 @@ function setup_pwl_test_container(time_steps::UnitRange{Int})
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), IS.Deterministic)
+    container = IOM.OptimizationContainer(
+        sys,
+        settings,
+        JuMP.Model(),
+        IS.Deterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end
@@ -473,6 +479,11 @@ end
             device,
             fuel_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(fuel_curve),
+            ),
         )
 
         # Verify PWL variables were created

@@ -4,7 +4,7 @@ struct TestDefaultLimitsFormulation <: IOM.AbstractDeviceFormulation end
 const HOOK_MIN = [1.0, 2.0, 3.0]
 const HOOK_MAX = fill(10.0, 3)
 
-function IOM.get_min_max_limit_values(
+function IOM.get_min_max_bound_values(
     container::IOM.OptimizationContainer,
     ::Type{TestConstraintType},
     device::MockThermalGen,
@@ -13,7 +13,7 @@ function IOM.get_min_max_limit_values(
     return (min = HOOK_MIN, max = HOOK_MAX)
 end
 
-IOM.get_min_max_limits(
+IOM.get_min_max_bounds(
     ::MockThermalGen,
     ::Type{TestConstraintType},
     ::Type{TestDefaultLimitsFormulation},
@@ -83,7 +83,7 @@ end
         end
     end
 
-    @testset "default values repeat get_min_max_limits" begin
+    @testset "default values repeat get_min_max_bounds" begin
         container = _make_hook_container(devices, time_steps)
         IOM.add_range_constraints!(
             container, TestConstraintType, TestVariableType,

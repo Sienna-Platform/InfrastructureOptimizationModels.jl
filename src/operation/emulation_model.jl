@@ -14,7 +14,9 @@ end
         sys::IS.InfrastructureSystemsContainer,
         settings::Settings,
         jump_model::Union{Nothing, JuMP.Model}=nothing;
-        name = nothing) where {M<:AbstractOptimizationProblem}
+        name = nothing,
+        base_power::Float64,
+        system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
 Settings-taking constructor — finalizes the template, builds the
 `OptimizationContainer` with single-time-series data, and validates time
@@ -28,6 +30,8 @@ function EmulationModel{M}(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
     name = nothing,
+    base_power::Float64,
+    system_uuid::Base.UUID,
 ) where {M <: AbstractOptimizationProblem}
     if isnothing(name)
         name = nameof(M)
@@ -37,7 +41,14 @@ function EmulationModel{M}(
     template_ = _deepcopy_template(template)
     finalize_template!(template_, sys)
     internal = ModelInternal(
-        OptimizationContainer(sys, settings, jump_model, IS.SingleTimeSeries),
+        OptimizationContainer(
+            sys,
+            settings,
+            jump_model,
+            IS.SingleTimeSeries;
+            base_power = base_power,
+            system_uuid = system_uuid,
+        ),
     )
     model = EmulationModel{M}(
         name,
@@ -67,6 +78,8 @@ function EmulationModel{M}(
     template::AbstractProblemTemplate,
     sys::IS.InfrastructureSystemsContainer,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
+    base_power::Float64,
+    system_uuid::Base.UUID,
     resolution = UNSET_RESOLUTION,
     name = nothing,
     optimizer = nothing,
@@ -111,7 +124,15 @@ function EmulationModel{M}(
         horizon = resolution,
         resolution = resolution,
     )
-    return EmulationModel{M}(template, sys, settings, jump_model; name = name)
+    return EmulationModel{M}(
+        template,
+        sys,
+        settings,
+        jump_model;
+        name = name,
+        base_power = base_power,
+        system_uuid = system_uuid,
+    )
 end
 
 """
@@ -145,11 +166,11 @@ end
 
 function init_model_store_params!(model::EmulationModel)
     num_executions = get_executions(model)
-    system = get_system(model)
     settings = get_settings(model)
     horizon = interval = resolution = get_resolution(settings)
-    base_power = get_base_power(system)
-    sys_uuid = get_system_uuid(system)
+    container = get_optimization_container(model)
+    base_power = get_model_base_power(container)
+    sys_uuid = get_system_uuid(container)
     set_store_params!(
         get_internal(model),
         ModelStoreParams(

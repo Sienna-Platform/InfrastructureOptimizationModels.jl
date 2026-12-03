@@ -131,6 +131,7 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     initial_conditions_data::InitialConditionsData
     infeasibility_conflict::Dict{Symbol, Array}
     model_base_power::Float64
+    system_uuid::Base.UUID
     optimizer_stats::OptimizerStats
     built_for_recurrent_solves::Bool
     evaluator_aux_var_keys::Vector{AuxVarKey}
@@ -149,10 +150,12 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
 end
 
 function OptimizationContainer(
-    sys,  # Any system implementing get_base_power (duck-typing)
+    sys,
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
-    ::Type{T},
+    ::Type{T};
+    base_power::Float64,
+    system_uuid::Base.UUID,
 ) where {T}
     # `T` may be a `UnionAll` (`DeterministicSingleTimeSeries`, whose IS definition
     # is parametric); unwrap it so the abstractness test sees the underlying type
@@ -188,7 +191,8 @@ function OptimizationContainer(
         OrderedDict{InitialConditionKey, Vector{<:InitialCondition}}(),
         InitialConditionsData(),
         Dict{Symbol, Array}(),
-        get_base_power(sys),
+        base_power,
+        system_uuid,
         OptimizerStats(),
         false,
         AuxVarKey[],
@@ -206,6 +210,7 @@ built_for_recurrent_solves(container::OptimizationContainer) =
 
 get_aux_variables(container::OptimizationContainer) = container.aux_variables
 get_model_base_power(container::OptimizationContainer) = container.model_base_power
+get_system_uuid(container::OptimizationContainer) = container.system_uuid
 get_constraints(container::OptimizationContainer) = container.constraints
 
 function cost_function_unsynch(container::OptimizationContainer)
@@ -476,6 +481,7 @@ function finalize_jump_model!(container::OptimizationContainer, settings::Settin
     return
 end
 
+# TODO TS refactor:
 temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
     UNSET_FORECAST_INI_TIME
 
@@ -483,6 +489,7 @@ function init_optimization_container!(
     container::OptimizationContainer,
     network_model::NetworkModel{T},
     sys::IS.InfrastructureSystemsContainer,
+    device_count::Int,
 ) where {T <: AbstractNetworkModel}
     # The order of operations matter
     # stateful unit system is being phased out; POM should no longer need this.
@@ -494,6 +501,7 @@ function init_optimization_container!(
             # set_initial_time!(settings, IS.get_forecast_initial_timestamp(sys))
             set_initial_time!(settings, temp_get_forecast_initial_timestamp(sys))
         elseif get_default_time_series_type(container) <: IS.SingleTimeSeries
+            # TODO TS refactor:
             ini_time, _ = IS.check_time_series_consistency(sys.data, IS.SingleTimeSeries)
             set_initial_time!(settings, ini_time)
         end
@@ -507,17 +515,10 @@ function init_optimization_container!(
     @assert horizon_count > 0
     container.time_steps = 1:horizon_count
 
-    # NOTE: Simplified to avoid referencing concrete network model types (CopperPlatePowerModel, AreaBalancePowerModel)
-    # PowerSimulations can implement more specific logic based on concrete types
-    total_number_of_devices =
-        length(
-            get_available_components(network_model, IS.InfrastructureSystemsComponent, sys),
-        )
-
     # The 10e6 limit is based on the sizes of the lp benchmark problems http://plato.asu.edu/ftp/lpcom.html
     # The maximum numbers of constraints and variables in the benchmark problems is 1,918,399 and 1,259,121,
     # respectively. See also https://prod-ng.sandia.gov/techlib-noauth/access-control.cgi/2013/138847.pdf
-    variable_count_estimate = length(container.time_steps) * total_number_of_devices
+    variable_count_estimate = length(container.time_steps) * device_count
 
     if variable_count_estimate > 10e6
         @warn(

@@ -60,7 +60,8 @@ function get_resolution(model::AbstractOptimizationModel)
     return resolution
 end
 
-get_problem_base_power(model::AbstractOptimizationModel) = get_base_power(model.sys)
+get_problem_base_power(model::AbstractOptimizationModel) =
+    get_model_base_power(get_optimization_container(model))
 get_settings(model::AbstractOptimizationModel) = get_optimization_container(model).settings
 
 get_optimizer_stats(model::AbstractOptimizationModel) =

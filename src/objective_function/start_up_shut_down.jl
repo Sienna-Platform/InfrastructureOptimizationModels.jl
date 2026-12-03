@@ -9,10 +9,6 @@ struct ShutdownCostParameter <: ObjectiveFunctionParameter end
 _shutdown_cost_value(x::Float64) = x
 _shutdown_cost_value(x::IS.LinearCurve) = IS.get_proportional_term(x)
 
-# Trait: does this cost type store startup/shutdown in time-series parameters?
-# A downstream package overrides it for its time series cost types.
-_is_time_series_cost(::IS.DeviceParameter) = false
-
 #################################################################################
 # Shutdown cost
 #################################################################################
@@ -27,45 +23,86 @@ function add_shut_down_cost!(
     U <: VariableType,
     V <: AbstractDeviceFormulation,
 }
-    multiplier = objective_function_multiplier(U, V)
     for d in devices
-        get_must_run(d) && continue
-        # Function barrier: op_cost type becomes a compile-time parameter
-        _add_shut_down_cost_per_device!(
-            container, U, T, get_name(d), get_operation_cost(d), multiplier)
+        skip_variable(U, d, V) && continue
+        add_shut_down_cost_per_device!(container, U, d, V)
     end
     return
 end
 
-function _add_shut_down_cost_per_device!(
+"""
+Extension point: add the shut-down cost of one device to the objective. A downstream
+package reads the operation cost of the device and calls
+[`add_shut_down_cost_to_objective!`](@ref) or
+[`add_shut_down_cost_time_series_to_objective!`](@ref).
+"""
+function add_shut_down_cost_per_device!(
+    ::OptimizationContainer,
+    ::Type{U},
+    ::C,
+    ::Type{V},
+) where {
+    C <: IS.InfrastructureSystemsComponent,
+    U <: VariableType,
+    V <: AbstractDeviceFormulation,
+}
+    error("add_shut_down_cost_per_device! is not implemented for $C, $U and $V")
+end
+
+"""
+Add a static shut-down cost of `component` to the objective. `shut_down` is a `Float64`
+or a `LinearCurve` whose proportional term is the cost.
+"""
+function add_shut_down_cost_to_objective!(
     container::OptimizationContainer,
     ::Type{U},
-    ::Type{T},
-    name::String,
-    op_cost::IS.DeviceParameter,
-    multiplier,
-) where {U <: VariableType, T <: IS.InfrastructureSystemsComponent}
-    if _is_time_series_cost(op_cost)
-        param = get_parameter_array(container, ShutdownCostParameter, T)
-        mult = get_parameter_multiplier_array(container, ShutdownCostParameter, T)
-        for t in get_time_steps(container)
-            cost_term = param[name, t] * mult[name, t]
-            iszero(cost_term) && continue
-            rate = cost_term * multiplier
-            variable = get_variable(container, U, T)[name, t]
-            add_cost_term_variant!(
-                container, variable, rate, ShutDownCostExpression, T, name, t)
-        end
-    else
-        cost_term = _shutdown_cost_value(get_shut_down(op_cost))
-        iszero(cost_term) && return
-        rate = cost_term * multiplier
-        for t in get_time_steps(container)
-            variable = get_variable(container, U, T)[name, t]
-            add_cost_term_invariant!(
-                container, variable, rate, ShutDownCostExpression, T, name, t)
-        end
+    component::C,
+    shut_down::Union{Float64, IS.LinearCurve},
+    ::Type{V},
+) where {
+    U <: VariableType,
+    C <: IS.InfrastructureSystemsComponent,
+    V <: AbstractDeviceFormulation,
+}
+    cost_term = _shutdown_cost_value(shut_down)
+    iszero(cost_term) && return
+    rate = cost_term * objective_function_multiplier(U, V)
+    name = get_name(component)
+    variable = get_variable(container, U, C)
+    for t in get_time_steps(container)
+        add_cost_term_invariant!(
+            container, variable[name, t], rate, ShutDownCostExpression, C, name, t)
     end
+    return
+end
+
+"""
+Add the shut-down cost of `component` to the objective from the
+[`ShutdownCostParameter`](@ref) time series.
+"""
+function add_shut_down_cost_time_series_to_objective!(
+    container::OptimizationContainer,
+    ::Type{U},
+    component::C,
+    ::Type{V},
+) where {
+    U <: VariableType,
+    C <: IS.InfrastructureSystemsComponent,
+    V <: AbstractDeviceFormulation,
+}
+    multiplier = objective_function_multiplier(U, V)
+    name = get_name(component)
+    param = get_parameter_array(container, ShutdownCostParameter, C)
+    mult = get_parameter_multiplier_array(container, ShutdownCostParameter, C)
+    variable = get_variable(container, U, C)
+    for t in get_time_steps(container)
+        cost_term = param[name, t] * mult[name, t]
+        iszero(cost_term) && continue
+        rate = cost_term * multiplier
+        add_cost_term_variant!(
+            container, variable[name, t], rate, ShutDownCostExpression, C, name, t)
+    end
+    return
 end
 
 #################################################################################
@@ -83,18 +120,66 @@ function add_start_up_cost!(
     V <: AbstractDeviceFormulation,
 }
     for d in devices
-        # Function barrier: op_cost type becomes a compile-time parameter
-        _add_start_up_cost_to_objective!(
-            container, U, d, get_operation_cost(d), V)
+        skip_variable(U, d, V) && continue
+        add_start_up_cost_per_device!(container, U, d, V)
     end
     return
 end
 
-function _add_start_up_cost_to_objective!(
+"""
+Extension point: add the start-up cost of one device to the objective. A downstream
+package reads the operation cost of the device and calls
+[`add_start_up_cost_to_objective!`](@ref) or
+[`add_start_up_cost_time_series_to_objective!`](@ref).
+"""
+function add_start_up_cost_per_device!(
+    ::OptimizationContainer,
+    ::Type{U},
+    ::C,
+    ::Type{V},
+) where {
+    C <: IS.InfrastructureSystemsComponent,
+    U <: VariableType,
+    V <: AbstractDeviceFormulation,
+}
+    error("add_start_up_cost_per_device! is not implemented for $C, $U and $V")
+end
+
+"""
+Add a static start-up cost of `component` to the objective. `start_up` is a `Float64`, a
+`NamedTuple` or a `StartUpStages`; `start_up_cost` maps it to the cost term.
+"""
+function add_start_up_cost_to_objective!(
     container::OptimizationContainer,
     ::Type{T},
     component::C,
-    op_cost::IS.DeviceParameter,
+    start_up,
+    ::Type{U},
+) where {
+    T <: VariableType,
+    C <: IS.InfrastructureSystemsComponent,
+    U <: AbstractDeviceFormulation,
+}
+    cost_term = start_up_cost(start_up, C, T, U)
+    iszero(cost_term) && return
+    rate = cost_term * objective_function_multiplier(T, U)
+    name = get_name(component)
+    variable = get_variable(container, T, C)
+    for t in get_time_steps(container)
+        add_cost_term_invariant!(
+            container, variable[name, t], rate, StartUpCostExpression, C, name, t)
+    end
+    return
+end
+
+"""
+Add the start-up cost of `component` to the objective from the
+[`StartupCostParameter`](@ref) time series.
+"""
+function add_start_up_cost_time_series_to_objective!(
+    container::OptimizationContainer,
+    ::Type{T},
+    component::C,
     ::Type{U},
 ) where {
     T <: VariableType,
@@ -102,32 +187,19 @@ function _add_start_up_cost_to_objective!(
     U <: AbstractDeviceFormulation,
 }
     multiplier = objective_function_multiplier(T, U)
-    get_must_run(component) && return
     name = get_name(component)
-    if _is_time_series_cost(op_cost)
-        param = get_parameter_array(container, StartupCostParameter, C)
-        mult = get_parameter_multiplier_array(container, StartupCostParameter, C)
-        for t in get_time_steps(container)
-            # Broadcast so Tuple-valued parameters (for multi-start formulations) work
-            # alongside Float64-valued ones.
-            raw_startup_cost = param[name, t] .* mult[name, t]
-            cost_term = start_up_cost(raw_startup_cost, C, T, U)
-            iszero(cost_term) && continue
-            rate = cost_term * multiplier
-            variable = get_variable(container, T, C)[name, t]
-            add_cost_term_variant!(
-                container, variable, rate, StartUpCostExpression, C, name, t)
-        end
-    else
-        raw_startup_cost = get_start_up(op_cost)
-        for t in get_time_steps(container)
-            cost_term = start_up_cost(raw_startup_cost, C, T, U)
-            iszero(cost_term) && continue
-            rate = cost_term * multiplier
-            variable = get_variable(container, T, C)[name, t]
-            add_cost_term_invariant!(
-                container, variable, rate, StartUpCostExpression, C, name, t)
-        end
+    param = get_parameter_array(container, StartupCostParameter, C)
+    mult = get_parameter_multiplier_array(container, StartupCostParameter, C)
+    variable = get_variable(container, T, C)
+    for t in get_time_steps(container)
+        # Broadcast so Tuple-valued parameters (for multi-start formulations) work
+        # alongside Float64-valued ones.
+        raw_startup_cost = param[name, t] .* mult[name, t]
+        cost_term = start_up_cost(raw_startup_cost, C, T, U)
+        iszero(cost_term) && continue
+        rate = cost_term * multiplier
+        add_cost_term_variant!(
+            container, variable[name, t], rate, StartUpCostExpression, C, name, t)
     end
     return
 end

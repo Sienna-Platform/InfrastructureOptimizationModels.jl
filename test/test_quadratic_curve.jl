@@ -14,6 +14,28 @@ if !@isdefined(TestQuadraticFormulation)
            InfrastructureOptimizationModels.AbstractDeviceFormulation end
 end
 
+# Formulations whose cost bounds differ from the mock's stored limits.
+struct TestQuadraticBoundsFormulation <:
+       InfrastructureOptimizationModels.AbstractDeviceFormulation end
+struct TestQuadraticWideBoundsFormulation <:
+       InfrastructureOptimizationModels.AbstractDeviceFormulation end
+for F in (TestQuadraticBoundsFormulation, TestQuadraticWideBoundsFormulation)
+    InfrastructureOptimizationModels.objective_function_multiplier(
+        ::Type{TestActivePowerVariable},
+        ::Type{F},
+    ) = 1.0
+end
+InfrastructureOptimizationModels.get_variable_cost_bounds(
+    ::Type{TestActivePowerVariable},
+    ::MockThermalGen,
+    ::Type{TestQuadraticBoundsFormulation},
+) = (min = 0.0, max = 10.0)
+InfrastructureOptimizationModels.get_variable_cost_bounds(
+    ::Type{TestActivePowerVariable},
+    ::MockThermalGen,
+    ::Type{TestQuadraticWideBoundsFormulation},
+) = (min = 0.0, max = 100.0)
+
 # Stub: objective_function_multiplier returns 1.0 for test types
 InfrastructureOptimizationModels.objective_function_multiplier(
     ::Type{TestActivePowerVariable},
@@ -36,7 +58,7 @@ function setup_quadratic_test_container(
         sys,
         settings,
         JuMP.Model(),
-        MockDeterministic,
+        MockDeterministic; mock_model_kwargs(sys)...,
     )
     InfrastructureOptimizationModels.set_time_steps!(container, time_steps)
 
@@ -188,6 +210,39 @@ end
         end
     end
 
+    @testset "quadratic monotonicity check uses get_variable_cost_bounds" begin
+        # The mock stores limits (0, 100). The hook for TestQuadraticBoundsFormulation
+        # returns (0, 10). The derivative 2 * (-1) * ub + 30 is 10 at ub = 10 and -170 at
+        # ub = 100, so the warning shows which source the check reads.
+        device =
+            make_mock_thermal("gen1"; base_power = 100.0, limits = (min = 0.0, max = 100.0))
+        container = setup_quadratic_test_container(1:1, device)
+        @test_logs min_level = Logging.Warn begin
+            InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
+                container,
+                TestActivePowerVariable,
+                TestQuadraticBoundsFormulation,
+                device,
+                30.0,
+                -1.0,
+            )
+        end
+        # Reverse: stored limits (0, 10) are monotone, the hook range (0, 100) is not.
+        device2 =
+            make_mock_thermal("gen2"; base_power = 100.0, limits = (min = 0.0, max = 10.0))
+        container2 = setup_quadratic_test_container(1:1, device2)
+        @test_logs (:warn, r"not monotonically increasing") match_mode = :any begin
+            InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
+                container2,
+                TestActivePowerVariable,
+                TestQuadraticWideBoundsFormulation,
+                device2,
+                30.0,
+                -1.0,
+            )
+        end
+    end
+
     @testset "_add_quadraticcurve_variable_cost! vector - different costs per time step" begin
         time_steps = 1:3
         device =
@@ -246,6 +301,11 @@ end
                 device,
                 cost_curve,
                 TestQuadraticFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # NATURAL_UNITS conversion:
@@ -288,6 +348,11 @@ end
                 device,
                 cost_curve,
                 TestQuadraticFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # SYSTEM_BASE: no conversion
@@ -327,6 +392,11 @@ end
                 device,
                 cost_curve,
                 TestQuadraticFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # DEVICE_BASE conversion:
@@ -368,6 +438,11 @@ end
                 device,
                 cost_curve,
                 TestQuadraticFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # NATURAL_UNITS with 15-min resolution (dt = 0.25):
@@ -425,6 +500,11 @@ end
                 device,
                 cost_curve,
                 TestQuadraticFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
             lin_coefs[label] = get_objective_coefficient(
                 container,
@@ -509,6 +589,11 @@ end
             device,
             fuel_curve,
             TestQuadraticFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(fuel_curve),
+            ),
         )
 
         # NATURAL_UNITS conversion:

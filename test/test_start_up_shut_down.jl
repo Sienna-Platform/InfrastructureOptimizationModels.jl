@@ -30,8 +30,31 @@ IOM.start_up_cost(
     ::Type{TestDeviceFormulation},
 ) = cost
 
-# MockTimeSeriesOperationCost is the mock equivalent of MarketBidTimeSeriesCost
-IOM._is_time_series_cost(::MockTimeSeriesOperationCost) = true
+IOM.skip_variable(
+    ::Type{<:Union{TestStartVariable, TestShutDownVariable}},
+    d::MockThermalGen,
+    ::Type{TestDeviceFormulation},
+) = d.must_run
+
+# Skips only TestStartVariable, whatever the device.
+struct SkipStartOnlyFormulation <: IOM.AbstractDeviceFormulation end
+IOM._sos_status(::Type, ::Type{SkipStartOnlyFormulation}) =
+    IOM.SOSStatusVariable.NO_VARIABLE
+IOM.objective_function_multiplier(
+    ::Type{<:Union{TestStartVariable, TestShutDownVariable}},
+    ::Type{SkipStartOnlyFormulation},
+) = 1.0
+IOM.start_up_cost(
+    cost::Float64,
+    ::Type{<:IS.InfrastructureSystemsComponent},
+    ::Type{TestStartVariable},
+    ::Type{SkipStartOnlyFormulation},
+) = cost
+IOM.skip_variable(
+    ::Type{TestStartVariable},
+    ::MockThermalGen,
+    ::Type{SkipStartOnlyFormulation},
+) = true
 
 # Helper to create a MockThermalGen with specified startup/shutdown costs (static)
 function make_thermal_with_costs(
@@ -63,7 +86,13 @@ function setup_startup_shutdown_test_container(
         horizon = Dates.Hour(length(time_steps)),
         resolution = resolution,
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        sys,
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
 
     device_names = [get_name(d) for d in devices]
@@ -419,4 +448,55 @@ end
             variant = true,
         )
     end
+end
+
+@testset "the cost skip follows skip_variable for each variable type" begin
+    time_steps = 1:2
+    devices = [make_thermal_with_costs("gen1"; startup_cost = 100.0, shutdown_cost = 50.0)]
+    iter = make_mock_device_iterator(devices)
+
+    container = setup_startup_shutdown_test_container(
+        time_steps, devices, TestShutDownVariable)
+    IOM.add_shut_down_cost!(
+        container, TestShutDownVariable, iter, SkipStartOnlyFormulation)
+    @test count_objective_terms(container; variant = false) == 2
+
+    container = setup_startup_shutdown_test_container(
+        time_steps, devices, TestStartVariable)
+    IOM.add_start_up_cost!(container, TestStartVariable, iter, SkipStartOnlyFormulation)
+    @test count_objective_terms(container; variant = false) == 0
+end
+
+@testset "cost hooks error without a method" begin
+    container = setup_startup_shutdown_test_container(
+        1:1, [make_thermal_with_costs("gen1")], TestStartVariable)
+    load = MockLoad("load1", true, MockBus("bus1", 1, :PQ), 1.0)
+    for hook in (
+        IOM.add_variable_cost_per_device!,
+        IOM.add_start_up_cost_per_device!,
+        IOM.add_shut_down_cost_per_device!,
+        IOM.add_proportional_cost_per_device!,
+        IOM.add_proportional_cost_maybe_time_variant_per_device!,
+    )
+        @test_throws ErrorException hook(
+            container, TestStartVariable, load, TestDeviceFormulation)
+        @test_throws r"MockLoad" hook(
+            container, TestStartVariable, load, TestDeviceFormulation)
+    end
+end
+
+@testset "start-up and shut-down value functions take values" begin
+    device = make_thermal_with_costs("gen1")
+    container = setup_startup_shutdown_test_container(1:2, [device], TestStartVariable)
+    IOM.add_start_up_cost_to_objective!(
+        container, TestStartVariable, device, 100.0, TestDeviceFormulation)
+    @test verify_objective_coefficients(
+        container, TestStartVariable, MockThermalGen, "gen1", 100.0; variant = false)
+
+    container = setup_startup_shutdown_test_container(1:2, [device], TestShutDownVariable)
+    IOM.add_shut_down_cost_to_objective!(
+        container, TestShutDownVariable, device, IS.LinearCurve(30.0),
+        TestDeviceFormulation)
+    @test verify_objective_coefficients(
+        container, TestShutDownVariable, MockThermalGen, "gen1", 30.0; variant = false)
 end

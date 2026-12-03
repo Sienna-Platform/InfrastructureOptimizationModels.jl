@@ -40,7 +40,7 @@ IOM.validate_time_series!(::IOM.DecisionModel{ReleaseTestProblem}) = nothing
     model = IOM.DecisionModel{ReleaseTestProblem}(
         ReleaseTestTemplate(),
         MockSystem(100.0, false);
-        name = "Released",
+        name = "Released", mock_model_kwargs(MockSystem(100.0, false))...,
     )
     @test !IOM.is_released(model)
     @test IOM.get_jump_model(model) isa JuMP.Model

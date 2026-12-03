@@ -59,7 +59,9 @@ end
         sys::IS.InfrastructureSystemsContainer,
         settings::Settings,
         jump_model::Union{Nothing, JuMP.Model}=nothing;
-        name = nothing) where {M<:AbstractOptimizationProblem}
+        name = nothing,
+        base_power::Float64,
+        system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
 Settings-taking constructor — prepares time series, builds the `OptimizationContainer`,
 finalizes the template, and validates time series. `prepare_time_series!`,
@@ -72,6 +74,8 @@ function DecisionModel{M}(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
     name = nothing,
+    base_power::Float64,
+    system_uuid::Base.UUID,
 ) where {M <: AbstractOptimizationProblem}
     if isnothing(name)
         name = nameof(M)
@@ -80,7 +84,14 @@ function DecisionModel{M}(
     end
     ts_type = prepare_time_series!(M, sys, settings)
     internal = ModelInternal(
-        OptimizationContainer(sys, settings, jump_model, ts_type),
+        OptimizationContainer(
+            sys,
+            settings,
+            jump_model,
+            ts_type;
+            base_power = base_power,
+            system_uuid = system_uuid,
+        ),
     )
 
     template_ = _deepcopy_template(template)
@@ -113,6 +124,8 @@ function DecisionModel{M}(
     template::AbstractProblemTemplate,
     sys::IS.InfrastructureSystemsContainer,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
+    base_power::Float64,
+    system_uuid::Base.UUID,
     name = nothing,
     optimizer = nothing,
     horizon = UNSET_HORIZON,
@@ -164,7 +177,15 @@ function DecisionModel{M}(
         release_model = release_model,
         export_optimization_model = export_optimization_model,
     )
-    return DecisionModel{M}(template, sys, settings, jump_model; name = name)
+    return DecisionModel{M}(
+        template,
+        sys,
+        settings,
+        jump_model;
+        name = name,
+        base_power = base_power,
+        system_uuid = system_uuid,
+    )
 end
 
 """
@@ -209,8 +230,9 @@ function init_model_store_params!(model::DecisionModel)
         interval = get_forecast_interval(system)
     end
     resolution = get_resolution(model)
-    base_power = get_base_power(system)
-    sys_uuid = get_system_uuid(system)
+    container = get_optimization_container(model)
+    base_power = get_model_base_power(container)
+    sys_uuid = get_system_uuid(container)
     store_params = ModelStoreParams(
         num_executions,
         horizon,

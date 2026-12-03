@@ -12,7 +12,13 @@ function _make_dual_container(sys, time_steps)
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        sys,
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end

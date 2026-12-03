@@ -112,6 +112,68 @@ validate_pwl_breakpoints_data(breakpoints::Vector{Float64}, anchor_point::Float6
     iszero(first(breakpoints) - anchor_point)
 
 """
+    get_pwl_anchor_points(container, component, ::Type{V}) -> Vector{Float64}
+
+Extension point: the power that the first breakpoint of the curve of `component` is
+measured from, for each time step, on the system base. `V` is the priced variable type.
+For `PowerAboveMinimumVariable` it is the minimum power of each time step.
+"""
+function get_pwl_anchor_points(
+    ::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{V},
+) where {V <: VariableType}
+    error(
+        "`get_pwl_anchor_points` not implemented for component $(typeof(component)), \
+        variable $V. Implement it in the downstream package (e.g. POM).",
+    )
+end
+
+"""
+    get_pwl_offset_multipliers(container, component, ::Type{V}, ::Type{F}) -> Vector
+
+Extension point: the multiplier of the offset of the linking row of `component`, for each
+time step. A multiplier is a `Float64` or a `JuMP.VariableRef`. A zero multiplier gives a
+row with no offset at that time step.
+"""
+function get_pwl_offset_multipliers(
+    ::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{V},
+    ::Type{F},
+) where {
+    V <: VariableType,
+    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
+}
+    error(
+        "`get_pwl_offset_multipliers` not implemented for component $(typeof(component)), \
+        variable $V, formulation $F. Implement it in the downstream package (e.g. POM).",
+    )
+end
+
+"""
+    has_pwl_offset(::Type{C}, ::Type{V}, ::Type{F}) -> Bool
+
+Extension point: true when the linking row carries the start of the curve as an offset.
+When it is false, the curve must start at the anchor point of each time step; see
+[`get_pwl_anchor_points`](@ref).
+"""
+function has_pwl_offset(
+    ::Type{C},
+    ::Type{V},
+    ::Type{F},
+) where {
+    C <: IS.InfrastructureSystemsComponent,
+    V <: VariableType,
+    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
+}
+    error(
+        "`has_pwl_offset` not implemented for component $C, variable $V, formulation $F. \
+        Implement it in the downstream package (e.g. POM).",
+    )
+end
+
+"""
     add_pwl_term_to_objective!(sense, container, ::Type{C}, name, t, cost_expr, variant)
 
 Hook that adds `cost_expr` to the production cost expression and to the objective. A true

@@ -76,11 +76,10 @@
 
     @testset "offset data of each time step, static curve" begin
         # The curve starts at 0.2 on the system base.
-        container, _ = setup_pwl_driver_container("g1"; steps = 3)
-        IOM.add_pwl_cost_term_data!(
-            MockCostSense(), container, MockThermalGen, "g1", TestVariableType,
-            make_pwl_test_curve(; start = 20.0), 100.0,
-            [0.0, 0.0, 0.05], [1.0, 0.0, 1.0])
+        container, gen = setup_pwl_driver_container("g1"; steps = 3)
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            make_pwl_test_curve(; start = 20.0), [0.0, 0.0, 0.05], [1.0, 0.0, 1.0])
         link = IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)
         @test JuMP.normalized_rhs(link["g1", 1]) ≈ 0.2
         @test iszero(JuMP.normalized_rhs(link["g1", 2]))
@@ -88,18 +87,69 @@
     end
 
     @testset "offset follows the first breakpoint of each time step, time series curve" begin
-        container, _ = setup_pwl_driver_container("g1"; steps = 2)
+        container, gen = setup_pwl_driver_container("g1"; steps = 2)
         bp_mat = Matrix{Vector{Float64}}(undef, 1, 2)
         bp_mat[1, 1] = [20.0, 70.0, 120.0]
         bp_mat[1, 2] = [30.0, 80.0, 130.0]
         setup_delta_pwl_parameters!(
             container, MockThermalGen, ["g1"], fill([10.0, 20.0], 1, 2), bp_mat, 1:2)
-        IOM.add_pwl_cost_term_data!(
-            MockCostSense(), container, MockThermalGen, "g1", TestVariableType,
-            _make_ts_incremental_cost_curve(), 100.0, zeros(2), ones(2))
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            _make_ts_incremental_cost_curve(), zeros(2), ones(2))
         link = IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)
         @test JuMP.normalized_rhs(link["g1", 1]) ≈ 0.2
         @test JuMP.normalized_rhs(link["g1", 2]) ≈ 0.3
+    end
+
+    @testset "driver validates the start in the step loop" begin
+        # The curve starts at 20 MW, which is 0.2 on the system base.
+        container, gen = setup_pwl_driver_container("g1"; steps = 2)
+        @test_throws "It must start at 0.0" add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            make_pwl_test_curve(; start = 20.0), zeros(2), ones(2),
+            NoOffsetPwlFormulation)
+
+        container, gen = setup_pwl_driver_container("g1"; steps = 2)
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            make_pwl_test_curve(; start = 20.0), zeros(2), ones(2))
+        link = IOM.get_constraint(container, MockCostBlockConstraint, MockThermalGen)
+        @test JuMP.normalized_rhs(link["g1", 1]) ≈ 0.2
+        @test JuMP.normalized_rhs(link["g1", 2]) ≈ 0.2
+    end
+
+    @testset "driver validates the start of each time series step" begin
+        container, gen = setup_pwl_driver_container("g1"; steps = 2)
+        bp_mat = Matrix{Vector{Float64}}(undef, 1, 2)
+        bp_mat[1, 1] = [0.0, 50.0, 100.0]
+        bp_mat[1, 2] = [30.0, 80.0, 130.0]
+        setup_delta_pwl_parameters!(
+            container, MockThermalGen, ["g1"], fill([10.0, 20.0], 1, 2), bp_mat, 1:2)
+        @test_throws "It must start at 0.0" add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            _make_ts_incremental_cost_curve(), zeros(2), zeros(2),
+            NoOffsetPwlFormulation)
+    end
+
+    @testset "driver reads the hooks once per component" begin
+        container, gen = setup_pwl_driver_container("g1"; steps = 3)
+        MOCK_PWL_HOOK_CALLS[:anchor_points] = 0
+        MOCK_PWL_HOOK_CALLS[:offset_multipliers] = 0
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType, make_pwl_test_curve())
+        @test MOCK_PWL_HOOK_CALLS[:anchor_points] == 1
+        @test MOCK_PWL_HOOK_CALLS[:offset_multipliers] == 1
+    end
+
+    @testset "hook defaults throw" begin
+        container, _ = setup_pwl_driver_container("g1"; steps = 1)
+        component = MockComponentType()
+        @test_throws "not implemented" IOM.get_pwl_anchor_points(
+            container, component, TestVariableType)
+        @test_throws "not implemented" IOM.get_pwl_offset_multipliers(
+            container, component, TestVariableType, TestDeviceFormulation)
+        @test_throws "not implemented" IOM.has_pwl_offset(
+            MockComponentType, TestVariableType, TestDeviceFormulation)
     end
 
     @testset "key hooks are used" begin

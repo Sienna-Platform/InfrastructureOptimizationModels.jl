@@ -32,7 +32,7 @@ IOM.validate_time_series!(::IOM.DecisionModel{TSInterfaceProblem}) = nothing
         TSInterfaceTemplate(),
         MockSystem(100.0, false);
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
+        time_series_cache_size = 0, mock_model_kwargs(MockSystem(100.0, false))...,
     )
     @test !IOM.use_time_series_cache(IOM.get_settings(model))
     values = IOM.get_time_series_values!(IS.Deterministic, model, component, "ts", t0, 4)
@@ -61,7 +61,7 @@ function _reader_model(series::IS.SingleTimeSeries)
     return IOM.DecisionModel{TSInterfaceProblem}(
         TSInterfaceTemplate(),
         sys;
-        resolution = Dates.Hour(1),
+        resolution = Dates.Hour(1), mock_model_kwargs(sys)...,
     )
 end
 

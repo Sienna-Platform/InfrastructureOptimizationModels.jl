@@ -178,23 +178,28 @@ IOM.validate_time_series!(::IOM.EmulationModel{SettingsTestProblem}) = nothing
         sys = MockSystem(100.0, false)
         template = SettingsTestTemplate()
 
-        decision_model_default = IOM.DecisionModel{SettingsTestProblem}(template, sys)
+        decision_model_default =
+            IOM.DecisionModel{SettingsTestProblem}(template, sys; mock_model_kwargs(sys)...)
         @test IOM.get_system_to_file(IOM.get_settings(decision_model_default)) == true
 
         decision_model = IOM.DecisionModel{SettingsTestProblem}(
             template,
             sys;
-            system_to_file = false,
+            system_to_file = false, mock_model_kwargs(sys)...,
         )
         @test IOM.get_system_to_file(IOM.get_settings(decision_model)) == false
 
-        emulation_model_default = IOM.EmulationModel{SettingsTestProblem}(template, sys)
+        emulation_model_default = IOM.EmulationModel{SettingsTestProblem}(
+            template,
+            sys;
+            mock_model_kwargs(sys)...,
+        )
         @test IOM.get_system_to_file(IOM.get_settings(emulation_model_default)) == true
 
         emulation_model = IOM.EmulationModel{SettingsTestProblem}(
             template,
             sys;
-            system_to_file = false,
+            system_to_file = false, mock_model_kwargs(sys)...,
         )
         @test IOM.get_system_to_file(IOM.get_settings(emulation_model)) == false
     end
@@ -204,16 +209,34 @@ IOM.validate_time_series!(::IOM.EmulationModel{SettingsTestProblem}) = nothing
         template = SettingsTestTemplate()
 
         @test IOM.get_release_model(
-            IOM.DecisionModel{SettingsTestProblem}(template, sys),
+            IOM.DecisionModel{SettingsTestProblem}(
+                template,
+                sys;
+                mock_model_kwargs(sys)...,
+            ),
         ) == false
         @test IOM.get_release_model(
-            IOM.DecisionModel{SettingsTestProblem}(template, sys; release_model = true),
+            IOM.DecisionModel{SettingsTestProblem}(
+                template,
+                sys;
+                release_model = true,
+                mock_model_kwargs(sys)...,
+            ),
         ) == true
         @test IOM.get_release_model(
-            IOM.EmulationModel{SettingsTestProblem}(template, sys),
+            IOM.EmulationModel{SettingsTestProblem}(
+                template,
+                sys;
+                mock_model_kwargs(sys)...,
+            ),
         ) == false
         @test IOM.get_release_model(
-            IOM.EmulationModel{SettingsTestProblem}(template, sys; release_model = true),
+            IOM.EmulationModel{SettingsTestProblem}(
+                template,
+                sys;
+                release_model = true,
+                mock_model_kwargs(sys)...,
+            ),
         ) == true
     end
 end

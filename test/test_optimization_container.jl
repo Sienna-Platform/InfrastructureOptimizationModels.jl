@@ -70,7 +70,7 @@ function _build_milp_with_duals_container(dual_optimizer)
         mock_sys,
         settings,
         JuMP.Model(HiGHS_optimizer),
-        MockDeterministic,
+        MockDeterministic; mock_model_kwargs(mock_sys)...,
     )
     IOM.set_time_steps!(container, 1:1)
     model = IOM.get_jump_model(container)
@@ -123,13 +123,35 @@ end
             mock_sys,
             settings,
             nothing,
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
 
         @test IOM.get_model_base_power(container) == 100.0
         @test isempty(IOM.get_variables(container))
         @test isempty(IOM.get_constraints(container))
         @test isempty(IOM.get_expressions(container))
+    end
+
+    @testset "container stores the base power and UUID passed in" begin
+        mock_sys = MockSystem(100.0)
+        settings = IOM.Settings(
+            mock_sys;
+            horizon = Dates.Hour(1),
+            resolution = Dates.Hour(1),
+            time_series_cache_size = 0,
+        )
+        u = Base.UUID("6b0e7a46-3d0c-4a43-9a8e-2b4f6e3c1d11")
+        container = IOM.OptimizationContainer(
+            mock_sys,
+            settings,
+            nothing,
+            MockDeterministic;
+            base_power = 100.0,
+            system_uuid = u,
+        )
+        @test !hasmethod(IOM.get_base_power, Tuple{MockSystem})
+        @test IOM.get_model_base_power(container) == 100.0
+        @test IOM.get_system_uuid(container) == u
     end
 
     @testset "1D containers are rejected (issue #15)" begin
@@ -144,7 +166,7 @@ end
             mock_sys,
             settings,
             nothing,
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:24)
         device_names = ["gen1", "gen2"]
@@ -176,7 +198,7 @@ end
             mock_sys,
             settings,
             nothing,
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
 
         # Set time steps (normally done by init_optimization_container!)
@@ -220,7 +242,7 @@ end
             mock_sys,
             settings,
             nothing,
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:24)
 
@@ -253,7 +275,7 @@ end
             mock_sys,
             settings,
             nothing,
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:24)
 
@@ -286,7 +308,7 @@ end
             mock_sys,
             settings,
             JuMP.Model(),
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:1)
         model = IOM.get_jump_model(container)
@@ -323,7 +345,7 @@ end
             mock_sys,
             settings,
             JuMP.Model(),
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:1)
         model = IOM.get_jump_model(container)
@@ -359,7 +381,7 @@ end
             mock_sys,
             settings,
             JuMP.Model(),
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:1)
         model = IOM.get_jump_model(container)
@@ -414,7 +436,7 @@ end
             mock_sys,
             settings,
             jump_model,
-            MockDeterministic,
+            MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
         IOM.set_time_steps!(container, 1:1)
         model = IOM.get_jump_model(container)
@@ -474,7 +496,13 @@ end
         )
         jump_model = JuMP.Model(HiGHS_optimizer)
         container =
-            IOM.OptimizationContainer(mock_sys, settings, jump_model, MockDeterministic)
+            IOM.OptimizationContainer(
+                mock_sys,
+                settings,
+                jump_model,
+                MockDeterministic;
+                mock_model_kwargs(mock_sys)...,
+            )
         IOM.set_time_steps!(container, 1:1)
         model = IOM.get_jump_model(container)
         names = ["g1"]
@@ -599,4 +627,43 @@ end
         @test expr1 == expr2
         @test JuMP.coefficient(expr2, x) == 5.0
     end
+end
+
+function _make_init_container()
+    sys = MockSystem(100.0)
+    settings = IOM.Settings(
+        sys;
+        horizon = Dates.Hour(1),
+        resolution = Dates.Hour(1),
+        time_series_cache_size = 0,
+    )
+    container = IOM.OptimizationContainer(
+        sys,
+        settings,
+        JuMP.Model(),
+        IS.Deterministic;
+        mock_model_kwargs(sys)...,
+    )
+    return container, sys
+end
+
+@testset "init_optimization_container! warns on a large device count" begin
+    c, sys = _make_init_container()
+    @test_logs (:warn, r"lower estimate.*11000000") match_mode = :any IOM.init_optimization_container!(
+        c,
+        NetworkModel(TestPowerModel),
+        sys,
+        11_000_000,
+    )
+end
+
+@testset "init_optimization_container! does not warn under the limit" begin
+    c, sys = _make_init_container()
+    @test_logs min_level = Logging.Warn IOM.init_optimization_container!(
+        c,
+        NetworkModel(TestPowerModel),
+        sys,
+        10,
+    )
+    @test IOM.get_time_steps(c) == 1:1
 end

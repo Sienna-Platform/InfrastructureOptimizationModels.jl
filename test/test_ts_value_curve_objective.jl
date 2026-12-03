@@ -421,13 +421,13 @@ end
         end
     end
 
-    @testset "add_pwl_cost_term_data! with a number multiplier" begin
+    @testset "add_pwl_cost_term! with a number multiplier" begin
         # The curve starts at 10, so the offset of the row is 10 * multiplier.
         for multiplier in (0.0, 1.0)
             container = _offset_pwl_container()
-            IOM.add_pwl_cost_term_data!(
-                MockCostSense(), container, MockThermalGen, "gen1", TestVariableType,
-                _su_offset_pwl_curve(), 100.0, [0.0], [multiplier])
+            add_mock_pwl_cost_term!(
+                MockCostSense(), container, make_mock_thermal("gen1"), TestVariableType,
+                _su_offset_pwl_curve(), [0.0], [multiplier])
             row = _offset_link_row(container)
             @test JuMP.normalized_rhs(row) == 10.0 * multiplier
 
@@ -436,13 +436,13 @@ end
         end
     end
 
-    @testset "add_pwl_cost_term_data! with a JuMP variable multiplier" begin
+    @testset "add_pwl_cost_term! with a JuMP variable multiplier" begin
         container = _offset_pwl_container()
         on_var = JuMP.@variable(
             IOM.get_jump_model(container), base_name = "On_gen1_1", binary = true)
-        IOM.add_pwl_cost_term_data!(
-            MockCostSense(), container, MockThermalGen, "gen1", TestVariableType,
-            _su_offset_pwl_curve(), 100.0, [0.0], [on_var])
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, make_mock_thermal("gen1"), TestVariableType,
+            _su_offset_pwl_curve(), [0.0], [on_var])
         row = _offset_link_row(container)
         @test JuMP.normalized_coefficient(row, on_var) == -10.0
         @test iszero(JuMP.normalized_rhs(row))
@@ -452,15 +452,15 @@ end
         @test iszero(JuMP.normalized_rhs(row))
     end
 
-    @testset "add_pwl_cost_term_data! measures the first breakpoint from the anchor point" begin
+    @testset "add_pwl_cost_term! measures the first breakpoint from the anchor point" begin
         # The priced variable holds the power above 20: p̂ = p - 20·on. The row is
         # p̂ - Σδ - (P_0 - 20)·on == 0.
         container = _offset_pwl_container()
         on_var = JuMP.@variable(
             IOM.get_jump_model(container), base_name = "On_gen1_1", binary = true)
-        IOM.add_pwl_cost_term_data!(
-            MockCostSense(), container, MockThermalGen, "gen1", TestVariableType,
-            _su_offset_pwl_curve(), 100.0, [20.0], [on_var])
+        add_mock_pwl_cost_term!(
+            MockCostSense(), container, make_mock_thermal("gen1"), TestVariableType,
+            _su_offset_pwl_curve(), [20.0], [on_var])
         row = _offset_link_row(container)
         @test JuMP.normalized_coefficient(row, on_var) == 10.0
         @test iszero(JuMP.normalized_rhs(row))

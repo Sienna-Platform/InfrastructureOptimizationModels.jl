@@ -159,13 +159,7 @@ function _add_generic_incremental_interpolation_constraint!(
     JuMPmodel = get_jump_model(container)
 
     # Retrieve all required variables from the optimization container
-    # Retrieve original variable for DCVoltage from the Bus
-    if R <: DCVoltage
-        # workaround for the fact that we can't write PSY.DCBus.
-        x_var = get_variable(container, R, component_for_hvdc_interpolation(nothing))
-    else
-        x_var = get_variable(container, R, W)  # Original variable (domain of function)
-    end
+    x_var = get_variable(container, R, W)  # Original variable (domain of function)
     y_var = get_variable(container, S, W)  # Approximated variable (range of function)
     δ_var = get_variable(container, T, W)  # Interpolation variables (weights for segments)
     z_var = get_variable(container, U, W)  # Binary variables (ordering constraints)
@@ -220,8 +214,6 @@ function _add_generic_incremental_interpolation_constraint!(
     # Iterate over all devices to add constraints for each device and time step
     for d in devices
         name = get_name(d)
-        # Get proper name for x variable (if is DCVoltage or not)
-        x_name = (R <: DCVoltage) ? get_name(get_dc_bus(d)) : name
         var_bkpts = dic_var_bkpts[name]        # Breakpoints in domain (x-values)
         function_bkpts = dic_function_bkpts[name]  # Function values at breakpoints (y-values)
         num_segments = length(var_bkpts) - 1   # Number of linear segments
@@ -232,7 +224,7 @@ function _add_generic_incremental_interpolation_constraint!(
             # of breakpoint intervals weighted by interpolation variables
             const_container_var[name, t] = JuMP.@constraint(
                 JuMPmodel,
-                x_var[x_name, t] ==
+                x_var[name, t] ==
                 var_bkpts[1] + sum(
                     δ_var[name, i, t] * (var_bkpts[i + 1] - var_bkpts[i]) for
                     i in 1:num_segments

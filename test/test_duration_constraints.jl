@@ -13,7 +13,13 @@ function _make_duration_test_container(names, time_steps)
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        mock_sys,
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     jump_model = IOM.get_jump_model(container)
     for T in (IOM.OnVariable, IOM.StartVariable, IOM.StopVariable)

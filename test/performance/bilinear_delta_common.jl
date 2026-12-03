@@ -180,9 +180,15 @@ function make_container(optimizer)
         optimizer,
         optimizer_solve_log_print = true,
     )
-    container = IOM.OptimizationContainer(system, settings, JuMP.Model(), IS.Deterministic)
+    container = IOM.OptimizationContainer(
+        system,
+        settings,
+        JuMP.Model(),
+        IS.Deterministic;
+        mock_model_kwargs(system)...,
+    )
     IOM.set_time_steps!(container, 1:1)
-    IOM.init_optimization_container!(container, NetworkModel(TestPowerModel), system)
+    IOM.init_optimization_container!(container, NetworkModel(TestPowerModel), system, 1)
     return container, system
 end
 

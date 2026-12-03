@@ -14,6 +14,13 @@ struct TestEventParameter <: IOM.EventParameter end
 
 const PARAM_RANGE_TS_NAME = "max_active_power"
 const PARAM_RANGE_MULTIPLIER = 0.5
+const EVENT_BOUND_MAX = 60.0
+
+IOM.get_min_max_bounds(
+    ::MockThermalGen,
+    ::Type{TestConstraintType},
+    ::Type{TestFormulation},
+) = (min = 0.0, max = EVENT_BOUND_MAX)
 
 param_range_value(name, t) = name == "A" ? 1.0 * t : 10.0 + t
 
@@ -25,7 +32,13 @@ function _make_parameterized_range_container(devices, time_steps)
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        mock_sys,
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     jump_model = IOM.get_jump_model(container)
     names = [get_name(d) for d in devices]
@@ -177,7 +190,7 @@ end
         mock_clear_time_series!()
     end
 
-    @testset "Event parameter scales by the device's max active power" begin
+    @testset "Event bound reads get_min_max_bounds" begin
         container = _make_parameterized_range_container(devices, time_steps)
         param_container = IOM.add_event_parameter_container!(
             container,
@@ -202,9 +215,9 @@ end
         )
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         for (device, name) in zip(devices, names), t in time_steps
-            # The event path scales by the device's max active power, not the multiplier
-            # array (which is left as NaN here).
-            expected = IOM.get_max_active_power(device) * param_range_value(name, t)
+            # The event path scales by the hook's max (the mock Pmax is 100), not the
+            # multiplier array (which is left as NaN here).
+            expected = EVENT_BOUND_MAX * param_range_value(name, t)
             @test JuMP.normalized_rhs(con[name, t]) ≈ expected
         end
     end

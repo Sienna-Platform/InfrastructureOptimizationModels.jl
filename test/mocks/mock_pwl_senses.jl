@@ -53,3 +53,48 @@ IOM.sparse_variable_key_type(::Type{PrefixedBlockVariable}) =
 
 "A sense with no interface methods."
 struct UnimplementedSense <: IOM.AbstractPiecewiseLinearCostSense end
+
+"A formulation whose linking row has no offset, so the curve must start at the anchor point."
+struct NoOffsetPwlFormulation <: IOM.AbstractDeviceFormulation end
+
+"Anchor points and offset multipliers of the linking row, keyed by mock component name."
+const MOCK_PWL_OFFSET_DATA = Dict{String, Tuple{Vector{Float64}, Vector}}()
+"Number of calls of each offset hook, to show that the driver reads them once."
+const MOCK_PWL_HOOK_CALLS = Dict(:anchor_points => 0, :offset_multipliers => 0)
+
+IOM.has_pwl_offset(
+    ::Type{MockThermalGen},
+    ::Type{<:IOM.VariableType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = true
+IOM.has_pwl_offset(
+    ::Type{MockThermalGen},
+    ::Type{<:IOM.VariableType},
+    ::Type{NoOffsetPwlFormulation},
+) = false
+
+# A name with no entry in MOCK_PWL_OFFSET_DATA has zero anchor points and multipliers.
+function IOM.get_pwl_anchor_points(
+    container::IOM.OptimizationContainer,
+    g::MockThermalGen,
+    ::Type{<:IOM.VariableType},
+)
+    MOCK_PWL_HOOK_CALLS[:anchor_points] += 1
+    if haskey(MOCK_PWL_OFFSET_DATA, get_name(g))
+        return first(MOCK_PWL_OFFSET_DATA[get_name(g)])
+    end
+    return zeros(length(IOM.get_time_steps(container)))
+end
+
+function IOM.get_pwl_offset_multipliers(
+    container::IOM.OptimizationContainer,
+    g::MockThermalGen,
+    ::Type{<:IOM.VariableType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+)
+    MOCK_PWL_HOOK_CALLS[:offset_multipliers] += 1
+    if haskey(MOCK_PWL_OFFSET_DATA, get_name(g))
+        return last(MOCK_PWL_OFFSET_DATA[get_name(g)])
+    end
+    return zeros(length(IOM.get_time_steps(container)))
+end
