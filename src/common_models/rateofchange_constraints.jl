@@ -1,7 +1,7 @@
 function _get_minutes_per_period(container::OptimizationContainer)
     resolution = get_resolution(container)
     if resolution > Dates.Minute(1)
-        minutes_per_period = Dates.value(Dates.Minute(resolution))
+        minutes_per_period = Float64(Dates.value(Dates.Minute(resolution)))
     else
         @warn("Not all formulations support under 1-minute resolutions. Exercise caution.")
         minutes_per_period = Dates.value(Dates.Second(resolution)) / 60
@@ -30,8 +30,8 @@ function _get_ramp_constraint_devices(
         if !has_ramp_limits(d, T, W)
             continue
         end
-        ramp_limits = get_ramp_limits(d, T, W)
-        p_max = get_min_max_bounds(d, T, W).max
+        ramp_limits = get_ramp_limits(d, T, W)::UpDown
+        p_max = (get_min_max_bounds(d, T, W)::MinMax).max
         p_min = minimum(get_min_max_bound_values(container, T, d, model).min)
         max_rate = abs(p_min - p_max) / minutes_per_period
         if (ramp_limits.up >= max_rate) & (ramp_limits.down >= max_rate)
@@ -159,17 +159,49 @@ function add_linear_ramp_constraints!(
 
     expr_dn = get_expression(container, ActivePowerRangeExpressionLB, V)
     expr_up = get_expression(container, ActivePowerRangeExpressionUB, V)
+    _add_linear_ramp_rows!(
+        container, T, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
+        variable, expr_up, expr_dn, minutes_per_period, false)
+    return
+end
 
+# Function barrier: the arguments come from `_ramp_setup` with abstract types. The rows at
+# `t` use `current_up[name, t]` and `current_dn[name, t]`, and ramp from `variable[name, t - 1]`.
+function _add_linear_ramp_rows!(
+    container::OptimizationContainer,
+    ::Type{T},
+    model::DeviceModel{V, W},
+    ramp_devices::Vector{V},
+    time_steps::UnitRange{Int},
+    jump_model::JuMP.Model,
+    cons::UpDownPair{C},
+    ic_by_name::Dict{String, I},
+    variable::A,
+    current_up::B,
+    current_dn::D,
+    minutes_per_period::Float64,
+    parameters::Bool,
+) where {
+    T <: ConstraintType,
+    V <: IS.InfrastructureSystemsComponent,
+    W <: AbstractDeviceFormulation,
+    C,
+    I <: InitialCondition,
+    A <: AbstractArray,
+    B <: AbstractArray,
+    D <: AbstractArray,
+}
     for dev in ramp_devices
         name = IS.get_name(dev)
-        ramp_limits = get_ramp_limits(dev, T, W)
+        ramp_limits = get_ramp_limits(dev, T, W)::UpDown
         ic_power = _initial_condition_value(ic_by_name, name, V)
         @debug "add rate_of_change_constraint" name ic_power
+        @assert (parameters && isa(ic_power, JuMP.VariableRef)) || !parameters
 
         slack = _get_ramp_slack_vars(container, model, name, 1)
         add_ramp_constraint_pair!(
             jump_model, cons, name, 1,
-            (up = expr_up[name, 1], down = expr_dn[name, 1]),
+            (up = current_up[name, 1], down = current_dn[name, 1]),
             ic_power, ramp_limits, minutes_per_period, slack,
         )
 
@@ -177,7 +209,7 @@ function add_linear_ramp_constraints!(
             slack = _get_ramp_slack_vars(container, model, name, t)
             add_ramp_constraint_pair!(
                 jump_model, cons, name, t,
-                (up = expr_up[name, t], down = expr_dn[name, t]),
+                (up = current_up[name, t], down = current_dn[name, t]),
                 variable[name, t - 1], ramp_limits, minutes_per_period, slack)
         end
     end
@@ -203,29 +235,10 @@ function _add_linear_ramp_constraints_impl!(
     ) =
         _ramp_setup(container, T, U, devices, model)
 
-    parameters = built_for_recurrent_solves(container)
-
-    for dev in ramp_devices
-        name = IS.get_name(dev)
-        ramp_limits = get_ramp_limits(dev, T, W)
-        ic_power = _initial_condition_value(ic_by_name, name, V)
-        @debug "add rate_of_change_constraint" name ic_power
-        @assert (parameters && isa(ic_power, JuMP.VariableRef)) || !parameters
-
-        slack = _get_ramp_slack_vars(container, model, name, 1)
-        cur = (up = variable[name, 1], down = variable[name, 1])
-        add_ramp_constraint_pair!(
-            jump_model, cons, name, 1,
-            cur, ic_power, ramp_limits, minutes_per_period, slack)
-
-        for t in time_steps[2:end]
-            slack = _get_ramp_slack_vars(container, model, name, t)
-            cur = (up = variable[name, t], down = variable[name, t])
-            add_ramp_constraint_pair!(
-                jump_model, cons, name, t,
-                cur, variable[name, t - 1], ramp_limits, minutes_per_period, slack)
-        end
-    end
+    _add_linear_ramp_rows!(
+        container, T, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
+        variable, variable, variable, minutes_per_period,
+        built_for_recurrent_solves(container))
     return
 end
 
@@ -294,14 +307,42 @@ function add_commitment_gated_linear_ramp_constraints!(
     ) =
         _ramp_setup(container, T, U, devices, model)
 
+    _add_commitment_gated_ramp_rows!(
+        container, T, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
+        variable, on_status, minutes_per_period)
+    return
+end
+
+# Function barrier for `add_commitment_gated_linear_ramp_constraints!`.
+function _add_commitment_gated_ramp_rows!(
+    container::OptimizationContainer,
+    ::Type{T},
+    model::DeviceModel{V, W},
+    ramp_devices::Vector{V},
+    time_steps::UnitRange{Int},
+    jump_model::JuMP.Model,
+    cons::UpDownPair{C},
+    ic_by_name::Dict{String, I},
+    variable::A,
+    on_status::B,
+    minutes_per_period::Float64,
+) where {
+    T <: ConstraintType,
+    V <: IS.InfrastructureSystemsComponent,
+    W <: AbstractDeviceFormulation,
+    C,
+    I <: InitialCondition,
+    A <: AbstractArray,
+    B <: AbstractArray,
+}
     # The feedforward parameter path only stores non-must-run units; a name absent from
     # this axis is must-run and always committed (on_status ≡ 1.0).
     on_status_names = Set(axes(on_status, 1))
 
     for dev in ramp_devices
         name = IS.get_name(dev)
-        ramp_limits = get_ramp_limits(dev, T, W)
-        p_max = get_min_max_bounds(dev, T, W).max
+        ramp_limits = get_ramp_limits(dev, T, W)::UpDown
+        p_max = (get_min_max_bounds(dev, T, W)::MinMax).max
         ic_power = _initial_condition_value(ic_by_name, name, V)
         slack_1 = _get_ramp_slack_vars(container, model, name, 1)
 
@@ -408,9 +449,45 @@ function add_semicontinuous_ramp_constraints!(
     expr_dn = get_expression(container, ActivePowerRangeExpressionLB, V)
     expr_up = get_expression(container, ActivePowerRangeExpressionUB, V)
 
+    _add_semicontinuous_ramp_rows!(
+        container, T, U, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
+        variable, varstart, varstop, expr_up, expr_dn, minutes_per_period)
+    return
+end
+
+# Function barrier for `add_semicontinuous_ramp_constraints!`.
+function _add_semicontinuous_ramp_rows!(
+    container::OptimizationContainer,
+    ::Type{T},
+    ::Type{U},
+    model::DeviceModel{V, W},
+    ramp_devices::Vector{V},
+    time_steps::UnitRange{Int},
+    jump_model::JuMP.Model,
+    cons::UpDownPair{C},
+    ic_by_name::Dict{String, I},
+    variable::A,
+    varstart::S,
+    varstop::P,
+    expr_up::E,
+    expr_dn::F,
+    minutes_per_period::Float64,
+) where {
+    T <: ConstraintType,
+    U <: VariableType,
+    V <: IS.InfrastructureSystemsComponent,
+    W <: AbstractDeviceFormulation,
+    C,
+    I <: InitialCondition,
+    A <: AbstractArray,
+    S <: AbstractArray,
+    P <: AbstractArray,
+    E <: AbstractArray,
+    F <: AbstractArray,
+}
     for device in ramp_devices
         name = IS.get_name(device)
-        ramp_limits = get_ramp_limits(device, T, W)
+        ramp_limits = get_ramp_limits(device, T, W)::UpDown
         p_min = get_min_max_bound_values(container, T, device, model).min
         ic_power = _initial_condition_value(ic_by_name, name, V)
         @debug "add rate_of_change_constraint" name ic_power
@@ -419,9 +496,13 @@ function add_semicontinuous_ramp_constraints!(
 
         for t in time_steps
             slack = _get_ramp_slack_vars(container, model, name, t)
-            prev = t == 1 ? ic_power : variable[name, t - 1]
+            if t == 1
+                prev = ic_power
+            else
+                prev = variable[name, t - 1]
+            end
             cur = (up = expr_up[name, t], down = expr_dn[name, t])
-            if must_run || !_has_startstop_ramp_allowance(S)
+            if must_run || !_has_startstop_ramp_allowance(U)
                 add_ramp_constraint_pair!(
                     jump_model, cons, name, t,
                     cur, prev, ramp_limits, minutes_per_period, slack)

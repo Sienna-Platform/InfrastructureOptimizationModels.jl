@@ -202,8 +202,7 @@ function _lazy_pwl_constraint_containers!(
     container::OptimizationContainer,
     ::Type{W},
     ::Type{T},
-    variables::JuMPVariableArray;
-    meta::String = CONTAINER_KEY_EMPTY_META,
+    variables::JuMPVariableArray,
 ) where {
     T <: IS.InfrastructureSystemsComponent,
     W <: AbstractPiecewiseLinearBlockConstraint,
@@ -212,8 +211,7 @@ function _lazy_pwl_constraint_containers!(
         container,
         W,
         T,
-        axes(variables)...;
-        meta = meta,
+        axes(variables)...,
     )
     # Sparse and keyed (name, block, t): tranche counts vary by call site, so this
     # mirrors how the block variables are keyed rather than the dense (name, t) linking axes.
@@ -225,7 +223,6 @@ function _lazy_pwl_constraint_containers!(
         1:1,
         axes(variables, 2);
         sparse = true,
-        meta = meta,
     )
     return link_container::JuMPConstraintArray, width_container::SparseAxisArray
 end

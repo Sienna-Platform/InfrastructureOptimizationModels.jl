@@ -111,8 +111,6 @@ function is_nontrivial_curve(
         ts_name = IS.get_name(md)
         IS.has_time_series(component, ts_type, ts_name) || return false
         window = get_time_series_initial_values!(container, ts_type, component, ts_name)
-        # `!= 0`, not `> 0`: a NaN-first curve is legal ("undefined first breakpoint") and
-        # must stay genuine.
         return any(_curve_step_span(fd) != 0.0 for fd in window)
     end
     return false
@@ -148,10 +146,9 @@ function _scaled_parameter_arrays(
     container::OptimizationContainer,
     ::Type{P},
     ::Type{T},
-    meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {P <: ObjectiveFunctionParameter, T <: IS.InfrastructureSystemsComponent}
-    arr = get_parameter_array(container, P, T, meta)::JuMPFloatArray
-    mult = get_parameter_multiplier_array(container, P, T, meta)::JuMPFloatArray
+    arr = get_parameter_array(container, P, T)::JuMPFloatArray
+    mult = get_parameter_multiplier_array(container, P, T)::JuMPFloatArray
     @assert size(arr) == size(mult)
     return arr, mult
 end
@@ -165,16 +162,15 @@ function get_raw_pwl_data(
     ::Type{T},
     name::String,
     cost_data::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
-    time::Int;
-    meta::String = CONTAINER_KEY_EMPTY_META,
+    time::Int,
 ) where {T <: IS.InfrastructureSystemsComponent}
     slope_arr, slope_mult =
-        _scaled_parameter_arrays(container, get_slope_parameter(sense), T, meta)
+        _scaled_parameter_arrays(container, get_slope_parameter(sense), T)
     slope_cost_component = Vector{Float64}(undef, size(slope_arr, 2))
     _fill_scaled_parameter!(slope_cost_component, slope_arr, slope_mult, name, time)
 
     bp_arr, bp_mult =
-        _scaled_parameter_arrays(container, get_breakpoint_parameter(sense), T, meta)
+        _scaled_parameter_arrays(container, get_breakpoint_parameter(sense), T)
     breakpoint_cost_component = Vector{Float64}(undef, size(bp_arr, 2))
     _fill_scaled_parameter!(breakpoint_cost_component, bp_arr, bp_mult, name, time)
 
@@ -195,7 +191,7 @@ function get_raw_pwl_data(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
 end
 
 """
-    get_pwl_data(sense, container, ::Type{C}, name, curve, units_scaling_multiplier, t; meta)
+    get_pwl_data(sense, container, ::Type{C}, name, curve, units_scaling_multiplier, t)
 
 Return `(breakpoints, slopes)` of `curve` for component `name` of type `C` at time step `t`,
 on the system base. `units_scaling_multiplier` is the system base power in the power units
@@ -210,8 +206,7 @@ function get_pwl_data(
     ::String,
     curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
     units_scaling_multiplier::Float64,
-    ::Int;
-    meta::String = CONTAINER_KEY_EMPTY_META,
+    ::Int,
 ) where {C <: IS.InfrastructureSystemsComponent}
     breakpoints, slopes, _ = get_raw_pwl_data(curve)
     return get_piecewise_curve_per_system_unit(
@@ -228,11 +223,10 @@ function get_pwl_data(
     name::String,
     curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
     units_scaling_multiplier::Float64,
-    t::Int;
-    meta::String = CONTAINER_KEY_EMPTY_META,
+    t::Int,
 ) where {C <: IS.InfrastructureSystemsComponent}
     breakpoints, slopes, _ =
-        get_raw_pwl_data(sense, container, C, name, curve, t; meta = meta)
+        get_raw_pwl_data(sense, container, C, name, curve, t)
     return get_piecewise_curve_per_system_unit(
         breakpoints,
         slopes,
@@ -341,6 +335,12 @@ function _validate_pwl_start(
     anchor_point::Float64,
     t::Int,
 ) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F}
+    isfinite(first(breakpoints)) || throw(
+        ArgumentError(
+            "The cost curve of $(summary(component)) with $(nameof(F)) has a " *
+            "non-finite first breakpoint (time step $t).",
+        ),
+    )
     has_pwl_offset(C, V, F) ||
         validate_pwl_breakpoints_data(breakpoints, anchor_point) ||
         throw(

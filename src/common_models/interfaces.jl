@@ -270,6 +270,8 @@ end
 
 """
 Extension point: Get minimum and maximum bounds for a given component, constraint type, and device formulation.
+For the ramp constraints, the method must return a `MinMax` (`(min = ..., max = ...)` with
+`Float64` values). The ramp builders assert this type.
 """
 function get_min_max_bounds(
     component::IS.InfrastructureSystemsComponent,
@@ -300,7 +302,8 @@ end
 """
 Extension point: the ramp limits `(up, down)` of `component` for the constraint `T` under the
 formulation `W`, per minute on the system base. The ramp builders call it only when
-[`has_ramp_limits`](@ref) is `true`.
+[`has_ramp_limits`](@ref) is `true`. The method must return an `UpDown`
+(`(up = ..., down = ...)` with `Float64` values). The ramp builders assert this type.
 """
 function get_ramp_limits(
     component::IS.InfrastructureSystemsComponent,

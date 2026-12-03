@@ -131,6 +131,13 @@
             NoOffsetPwlFormulation)
     end
 
+    @testset "driver rejects a NaN first breakpoint, with an offset row" begin
+        container, gen = setup_pwl_driver_container("g1"; steps = 2)
+        @test_throws ArgumentError add_mock_pwl_cost_term!(
+            MockCostSense(), container, gen, TestVariableType,
+            make_pwl_test_curve(; start = NaN), zeros(2), ones(2))
+    end
+
     @testset "driver reads the hooks once per component" begin
         container, gen = setup_pwl_driver_container("g1"; steps = 3)
         MOCK_PWL_HOOK_CALLS[:anchor_points] = 0

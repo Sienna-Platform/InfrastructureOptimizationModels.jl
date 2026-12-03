@@ -65,7 +65,7 @@ Given a `PiecewisePointCurve` with breakpoints ``(P_i, C_i)``, this function:
 4. Builds the cost expression ``C = \\sum_i \\lambda_i \\, C(P_i)``.
 
 Returns a vector of cost expressions, one per time step, which the caller adds to the
-objective function.
+objective function. Returns an empty vector when all cost points are zero.
 
 See also: [`add_pwl_cost_term!`](@ref) for the delta (block) formulation.
 """
@@ -91,10 +91,11 @@ function add_pwl_term_lambda!(
     data =
         get_piecewise_pointcurve_per_system_unit(cost_component, units_scaling_multiplier)
 
-    if all(iszero.((point -> point.y).(IS.get_points(data))))
+    # An empty vector tells the callers that the curve adds no cost terms.
+    if all(iszero, IS.get_y_coords(data))
         @debug "All cost terms for component $(name) are 0.0" _group =
             LOG_GROUP_COST_FUNCTIONS
-        return
+        return JuMP.AffExpr[]
     end
 
     cost_is_convex = IS.is_convex(data)
@@ -156,7 +157,7 @@ function add_variable_cost_to_objective!(
     pwl_cost_expressions =
         add_pwl_term_lambda!(
             container, component, cost_function, T, U, units_scaling_multiplier)
-    isnothing(pwl_cost_expressions) && return
+    isempty(pwl_cost_expressions) && return
     for t in get_time_steps(container)
         add_cost_to_expression!(
             container,
@@ -196,7 +197,7 @@ function add_variable_cost_to_objective!(
     pwl_fuel_consumption_expressions =
         add_pwl_term_lambda!(
             container, component, cost_function, T, U, units_scaling_multiplier)
-    isnothing(pwl_fuel_consumption_expressions) && return
+    isempty(pwl_fuel_consumption_expressions) && return
 
     is_time_variant_ = IS.is_time_series_backed(cost_function)
     for t in get_time_steps(container)

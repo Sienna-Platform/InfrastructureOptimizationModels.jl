@@ -154,13 +154,18 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
   IOM holds only the abstract types, the sense interface, and the generic objective builders.
 - IOM drives the delta PWL term through `AbstractPiecewiseLinearCostSense`. POM defines one
   sense per curve role and implements `get_slope_parameter`, `get_breakpoint_parameter`,
-  `get_block_variable`, `get_block_constraint`, `get_block_width_constraint`,
-  `get_objective_sign`, and `get_pwl_cost_curve` for it. The hooks `get_pwl_block_key`,
-  `get_pwl_link_key`, `validate_pwl_breakpoints`, and `add_pwl_term_to_objective!` have
-  defaults. `add_pwl_cost_term!` builds, per time step, the delta PWL variables, the linking
-  constraint `p = Σ δ_k`, the width bounds, and the cost expression `Σ slope_k·δ_k·dt`,
-  routing to **variant** expressions (time-varying, rebuilt each step) or **invariant**
-  (static, computed once). `add_pwl_term_lambda!` builds the lambda form.
+  `get_block_variable`, `get_block_constraint`, `get_block_width_constraint`, and
+  `get_objective_sign` for it. POM implements `get_pwl_anchor_points`,
+  `get_pwl_offset_multipliers`, and `has_pwl_offset` per component. These error by default.
+  The hooks `get_pwl_block_key`, `get_pwl_link_key`, and `add_pwl_term_to_objective!` have
+  defaults. `validate_pwl_cost_data` and `validate_pwl_breakpoints_data` return a `Bool`.
+  The caller throws.
+- `add_pwl_cost_term!(sense, container, component, V, F, curve, units_scaling_multiplier)` is
+  the driver for static and time series curves. Per time step it builds the delta PWL
+  variables, the linking constraint `p = Σ δ_k`, the width bounds, and the cost expression
+  `Σ slope_k·δ_k·dt`. It routes to **variant** expressions (time-varying, rebuilt each step) or
+  **invariant** (static, computed once). A sense with other key shapes calls `add_pwl_cost_step!`.
+  `update_pwl_offset!` updates the linking row. `add_pwl_term_lambda!` builds the lambda form.
 
 ## Cross-Package Coupling
 

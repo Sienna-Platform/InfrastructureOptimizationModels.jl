@@ -9,6 +9,21 @@ struct ShutdownCostParameter <: ObjectiveFunctionParameter end
 _shutdown_cost_value(x::Float64) = x
 _shutdown_cost_value(x::IS.LinearCurve) = IS.get_proportional_term(x)
 
+# Function barrier: the loop specializes on the concrete type of `variable`.
+function _add_cost_term_steps!(
+    container::OptimizationContainer,
+    variable::AbstractArray,
+    rate::Float64,
+    ::Type{E},
+    ::Type{C},
+    name::String,
+) where {E <: ExpressionType, C <: IS.InfrastructureSystemsComponent}
+    for t in get_time_steps(container)
+        add_cost_term_invariant!(container, variable[name, t], rate, E, C, name, t)
+    end
+    return
+end
+
 #################################################################################
 # Shutdown cost
 #################################################################################
@@ -69,10 +84,7 @@ function add_shut_down_cost_to_objective!(
     rate = cost_term * objective_function_multiplier(U, V)
     name = get_name(component)
     variable = get_variable(container, U, C)
-    for t in get_time_steps(container)
-        add_cost_term_invariant!(
-            container, variable[name, t], rate, ShutDownCostExpression, C, name, t)
-    end
+    _add_cost_term_steps!(container, variable, rate, ShutDownCostExpression, C, name)
     return
 end
 
@@ -95,6 +107,20 @@ function add_shut_down_cost_time_series_to_objective!(
     param = get_parameter_array(container, ShutdownCostParameter, C)
     mult = get_parameter_multiplier_array(container, ShutdownCostParameter, C)
     variable = get_variable(container, U, C)
+    _add_shut_down_cost_time_series_steps!(
+        container, variable, param, mult, multiplier, C, name)
+    return
+end
+
+function _add_shut_down_cost_time_series_steps!(
+    container::OptimizationContainer,
+    variable::AbstractArray,
+    param::AbstractArray,
+    mult::AbstractArray,
+    multiplier::Real,
+    ::Type{C},
+    name::String,
+) where {C <: IS.InfrastructureSystemsComponent}
     for t in get_time_steps(container)
         cost_term = param[name, t] * mult[name, t]
         iszero(cost_term) && continue
@@ -165,10 +191,7 @@ function add_start_up_cost_to_objective!(
     rate = cost_term * objective_function_multiplier(T, U)
     name = get_name(component)
     variable = get_variable(container, T, C)
-    for t in get_time_steps(container)
-        add_cost_term_invariant!(
-            container, variable[name, t], rate, StartUpCostExpression, C, name, t)
-    end
+    _add_cost_term_steps!(container, variable, rate, StartUpCostExpression, C, name)
     return
 end
 
@@ -191,6 +214,26 @@ function add_start_up_cost_time_series_to_objective!(
     param = get_parameter_array(container, StartupCostParameter, C)
     mult = get_parameter_multiplier_array(container, StartupCostParameter, C)
     variable = get_variable(container, T, C)
+    _add_start_up_cost_time_series_steps!(
+        container, variable, param, mult, multiplier, C, T, U, name)
+    return
+end
+
+function _add_start_up_cost_time_series_steps!(
+    container::OptimizationContainer,
+    variable::AbstractArray,
+    param::AbstractArray,
+    mult::AbstractArray,
+    multiplier::Real,
+    ::Type{C},
+    ::Type{T},
+    ::Type{U},
+    name::String,
+) where {
+    C <: IS.InfrastructureSystemsComponent,
+    T <: VariableType,
+    U <: AbstractDeviceFormulation,
+}
     for t in get_time_steps(container)
         # Broadcast so Tuple-valued parameters (for multi-start formulations) work
         # alongside Float64-valued ones.

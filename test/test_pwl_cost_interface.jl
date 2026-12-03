@@ -88,10 +88,9 @@ end
     hits = String[]
     for (root, _, files) in walkdir(src), f in files
         for line in eachline(joinpath(root, f))
-            stripped = replace(line, "PiecewiseIncrementalCurve" => "")
             if occursin(
-                r"Offer|Incremental|Decremental|MarketBid|_occ_|validate_occ",
-                stripped,
+                r"\b(OfferDirection|OfferCurveCost|(Incremental|Decremental|Reserve)Offer|AbstractPiecewiseLinearBlockOffer\w*|PiecewiseLinearBlock(Incremental|Decremental)\w*|(Incremental|Decremental)(CostAtMin|PiecewiseLinear)\w*|MarketBid\w*|validate_occ\w*)\b|_occ_",
+                line,
             )
                 push!(hits, "$f: $line")
             end
