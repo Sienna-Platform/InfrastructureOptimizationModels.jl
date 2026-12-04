@@ -39,17 +39,15 @@ struct MockPminStepGen <: AbstractMockGenerator
     active_power_limits::NamedTuple{(:min, :max), Tuple{Float64, Float64}}
 end
 get_name(g::MockPminStepGen) = g.name
-IOM.get_active_power_limits(g::MockPminStepGen) = g.active_power_limits
-IOM.get_base_power(::MockPminStepGen) = 100.0
-IOM.get_operation_cost(::MockPminStepGen) = MockOperationCost(0.0)
-IOM.get_must_run(::MockPminStepGen) = false
+get_base_power(::MockPminStepGen) = 100.0
 InfrastructureOptimizationModels._sos_status(
     ::Type{MockPminStepGen},
     ::Type{TestPWLPminFormulation},
 ) = IOM.SOSStatusVariable.VARIABLE
-IOM.get_min_active_power_values(
+IOM.get_pwl_anchor_points(
     ::IOM.OptimizationContainer,
     ::MockPminStepGen,
+    ::Type{IOM.PowerAboveMinimumVariable},
 ) = TEST_PMIN
 
 # Helper to set up container with variables for a device
@@ -65,10 +63,9 @@ function setup_pwl_container_with_variables(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
-        MockDeterministic,
+        MockDeterministic; mock_model_kwargs(sys)...,
     )
     InfrastructureOptimizationModels.set_time_steps!(container, time_steps)
 
@@ -119,13 +116,12 @@ function setup_pwl_test(;
     points = CONVEX_PWL_POINTS,
     unit_system = IS.NaturalUnit(),
     fuel_cost = nothing,  # If set, creates FuelCurve instead of CostCurve
+    device_fuel_cost = fuel_cost,  # The fuel cost the mock device reports
 )
-    # When fuel_cost is provided, the device's operation_cost must also have it
-    # because get_fuel_cost(device) is called to look up the cost multiplier
-    if isnothing(fuel_cost)
+    if isnothing(device_fuel_cost)
         op_cost = MockOperationCost(0.0, false, 0.0)
     else
-        op_cost = MockOperationCost(0.0, false, fuel_cost)
+        op_cost = MockOperationCost(0.0, false, device_fuel_cost)
     end
     device = make_mock_thermal(
         device_name;
@@ -183,9 +179,10 @@ struct MockCommitGen <: AbstractMockGenerator end
 struct MockPlainGen <: AbstractMockGenerator end
 struct MockCommitFormulation <: IOM.AbstractDeviceFormulation end
 struct MockNoCommitFormulation <: IOM.AbstractDeviceFormulation end
-struct MockThermalCommitFormulation <: IOM.AbstractThermalUnitCommitment end
+struct MockThermalCommitFormulation <: IOM.AbstractDeviceFormulation end
 IOM.uses_commitment_variables(::Type{MockCommitGen}) = true
 IOM.uses_commitment_formulation(::Type{MockCommitFormulation}) = true
+IOM.uses_commitment_formulation(::Type{MockThermalCommitFormulation}) = true
 
 @testset "_sos_status commitment traits" begin
     @test IOM._sos_status(MockCommitGen, MockCommitFormulation) ==
@@ -356,6 +353,11 @@ end
                 device,
                 cost_curve,
                 TestPWLFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # Verify PWL variables were created
@@ -366,7 +368,7 @@ end
             )
             @test !isnothing(pwl_var_container)
 
-            # NATURAL_UNITS: x_coords / base_power, y_coords unchanged
+            # NATURAL_UNITS: x_coords / global_normalization_constant, y_coords unchanged
             # For 100 MW system base, points become (0, 0), (0.5, 1000), (1.0, 2500)
             # dt = 1.0
             obj = InfrastructureOptimizationModels.get_objective_expression(container)
@@ -398,6 +400,11 @@ end
                 device,
                 cost_curve,
                 TestPWLFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # SYSTEM_BASE: no conversion needed
@@ -427,6 +434,11 @@ end
                 device,
                 cost_curve,
                 TestPWLFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # dt = 15/60 = 0.25 hours, y=2000 * 0.25 = 500
@@ -461,6 +473,11 @@ end
                 device,
                 cost_curve,
                 TestPWLFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             jump_model = InfrastructureOptimizationModels.get_jump_model(container)
@@ -492,6 +509,11 @@ end
             device,
             cost_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ),
         )
 
         obj = InfrastructureOptimizationModels.get_objective_expression(container)
@@ -533,6 +555,11 @@ end
             device,
             cost_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ),
         )
 
         obj = InfrastructureOptimizationModels.get_objective_expression(container)
@@ -573,6 +600,11 @@ end
             device,
             cost_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ),
         )
 
         # Verify no SOS2 constraint was added
@@ -611,6 +643,11 @@ end
             device,
             cost_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ),
         )
 
         obj = InfrastructureOptimizationModels.get_objective_expression(container)
@@ -687,7 +724,8 @@ end
     @testset "_determine_bin_lhs VARIABLE branch uses OnVariable" begin
         # When _sos_status returns VARIABLE, the normalization constraint
         # should reference the OnVariable for the device
-        struct TestUCFormulation <: IOM.AbstractThermalUnitCommitment end
+        struct TestUCFormulation <: IOM.AbstractDeviceFormulation end
+        IOM.uses_commitment_formulation(::Type{TestUCFormulation}) = true
         IOM.objective_function_multiplier(
             ::Type{TestPWLVariable},
             ::Type{TestUCFormulation},
@@ -794,6 +832,11 @@ end
                 device,
                 cost_curve,
                 TestPWLFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             obj = IOM.get_objective_expression(container)
@@ -811,6 +854,39 @@ end
                 expected = y * fuel_cost * 1.0
                 @test JuMP.coefficient(invariant, var) ≈ expected atol = 1e-10
             end
+        end
+    end
+
+    @testset "FuelCurve PWL reads fuel cost from the curve" begin
+        fuel_points = [
+            (x = 0.0, y = 0.0),
+            (x = 50.0, y = 400.0),
+            (x = 100.0, y = 900.0),
+        ]
+        (; container, device, cost_curve) = setup_pwl_test(;
+            time_steps = 1:1,
+            points = fuel_points,
+            fuel_cost = 5.0,
+            device_fuel_cost = 99.0,
+        )
+        IOM.add_variable_cost_to_objective!(
+            container,
+            TestPWLVariable,
+            device,
+            cost_curve,
+            TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ),
+        )
+        invariant = IOM.get_invariant_terms(IOM.get_objective_expression(container))
+        pwl_var_container =
+            IOM.get_variable(container, IOM.PiecewiseLinearCostVariable, MockThermalGen)
+        for (i, y) in enumerate([0.0, 400.0, 900.0])
+            var = pwl_var_container["gen1", i, 1]
+            @test JuMP.coefficient(invariant, var) ≈ y * 5.0 atol = 1e-10
         end
     end
 
@@ -833,6 +909,11 @@ end
             device,
             cost_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ),
         )
 
         obj = IOM.get_objective_expression(container)
@@ -876,6 +957,11 @@ end
             device,
             fuel_curve,
             TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(fuel_curve),
+            ),
         )
 
         obj = IOM.get_objective_expression(container)
@@ -954,7 +1040,12 @@ end
         settings = IOM.Settings(
             sys; horizon = Dates.Hour(length(time_steps)), resolution = Dates.Hour(1))
         container =
-            IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+            IOM.OptimizationContainer(
+                settings,
+                JuMP.Model(),
+                MockDeterministic;
+                mock_model_kwargs(sys)...,
+            )
         IOM.set_time_steps!(container, time_steps)
         jump_model = IOM.get_jump_model(container)
         on = IOM.add_variable_container!(
@@ -971,7 +1062,12 @@ end
 
         IOM.add_variable_cost_to_objective!(
             container, IOM.PowerAboveMinimumVariable, device, cost_curve,
-            TestPWLPminFormulation)
+            TestPWLPminFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ))
 
         con = IOM.get_constraint(
             container, IOM.PiecewiseLinearCostConstraint, MockPminStepGen)
@@ -992,7 +1088,12 @@ end
         (; container, device, cost_curve) = setup_pwl_test(; time_steps)
         IOM.add_variable_cost_to_objective!(
             container, TestPWLVariable, device, cost_curve,
-            TestPWLFormulation)
+            TestPWLFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(cost_curve),
+            ))
         con = IOM.get_constraint(
             container, IOM.PiecewiseLinearCostConstraint, MockThermalGen)
         for t in time_steps
@@ -1011,7 +1112,12 @@ end
     device = make_mock_thermal("gen_compact"; limits = (min = 0.3, max = 1.0))
     sys = MockSystem(100.0)
     settings = IOM.Settings(sys; horizon = Dates.Hour(1), resolution = Dates.Hour(1))
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, 1:1)
     p_container = IOM.add_variable_container!(
         container, IOM.PowerAboveMinimumVariable, MockThermalGen, ["gen_compact"], 1:1,
@@ -1026,6 +1132,7 @@ end
 
     IOM.add_pwl_term_lambda!(
         container, device, cost, IOM.PowerAboveMinimumVariable, TestPWLFormulation,
+        mock_units_scaling_multiplier(container, device, IS.get_power_units(cost)),
     )
 
     link = IOM.get_constraint(

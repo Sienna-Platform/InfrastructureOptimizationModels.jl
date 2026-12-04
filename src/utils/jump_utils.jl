@@ -47,9 +47,9 @@ function round_to_zero_or_one!(
     return expr
 end
 
-function write_data(base_power::Float64, save_path::String)
+function write_data(global_normalization_constant::Float64, save_path::String)
     open(joinpath(save_path, "base_power.json"), "w") do io
-        JSON.json(io, base_power)
+        JSON.json(io, global_normalization_constant)
     end
     return
 end

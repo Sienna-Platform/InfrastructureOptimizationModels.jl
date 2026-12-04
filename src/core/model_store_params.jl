@@ -3,7 +3,7 @@ struct ModelStoreParams <: AbstractModelStoreParams
     horizon_count::Int
     interval::Dates.Millisecond
     resolution::Dates.Millisecond
-    base_power::Float64
+    global_normalization_constant::Float64
     system_uuid::Base.UUID
     container_metadata::OptimizationContainerMetadata
 
@@ -12,7 +12,7 @@ struct ModelStoreParams <: AbstractModelStoreParams
         horizon_count::Int,
         interval::Dates.Millisecond,
         resolution::Dates.Millisecond,
-        base_power::Float64,
+        global_normalization_constant::Float64,
         system_uuid::Base.UUID,
         container_metadata = OptimizationContainerMetadata(),
     )
@@ -21,7 +21,7 @@ struct ModelStoreParams <: AbstractModelStoreParams
             horizon_count,
             Dates.Millisecond(interval),
             Dates.Millisecond(resolution),
-            base_power,
+            global_normalization_constant,
             system_uuid,
             container_metadata,
         )
@@ -33,7 +33,7 @@ function ModelStoreParams(
     horizon::Dates.Millisecond,
     interval::Dates.Millisecond,
     resolution::Dates.Millisecond,
-    base_power::Float64,
+    global_normalization_constant::Float64,
     system_uuid::Base.UUID,
     container_metadata = OptimizationContainerMetadata(),
 )
@@ -42,7 +42,7 @@ function ModelStoreParams(
         horizon ÷ resolution,
         Dates.Millisecond(interval),
         Dates.Millisecond(resolution),
-        base_power,
+        global_normalization_constant,
         system_uuid,
         container_metadata,
     )
@@ -52,7 +52,8 @@ get_num_executions(params::ModelStoreParams) = params.num_executions
 get_horizon_count(params::ModelStoreParams) = params.horizon_count
 get_interval(params::ModelStoreParams) = params.interval
 get_resolution(params::ModelStoreParams) = params.resolution
-get_base_power(params::ModelStoreParams) = params.base_power
+get_global_normalization_constant(params::ModelStoreParams) =
+    params.global_normalization_constant
 get_system_uuid(params::ModelStoreParams) = params.system_uuid
 deserialize_key(params::ModelStoreParams, name) =
     deserialize_key(params.container_metadata, name)

@@ -9,7 +9,7 @@ to read, export, and serialize the outputs. Instead of accessing the output dict
 fields directly, use the `read_foo` functions.
 
 # Fields
-- `base_power::Float64`: Base power used for per-unit conversion
+- `global_normalization_constant::Float64`: Global normalization constant (for example, the system base power in a power model) used for per-unit conversion
 - `timestamps::Vector{Dates.DateTime}`: Time stamps for each step in the outputs
 - `source_data::Union{Nothing, InfrastructureSystemsType}`: Reference to the source data (e.g., system)
 - `source_data_uuid::Base.UUID`: UUID of the source data for validation. Internal usage.
@@ -27,7 +27,7 @@ fields directly, use the `read_foo` functions.
 See also: [`OptimizerStats`](@ref), [`OptimizationProblemOutputsExport`](@ref)
 """
 mutable struct OptimizationProblemOutputs <: Outputs
-    base_power::Float64
+    global_normalization_constant::Float64
     timestamps::Vector{Dates.DateTime}
     source_data::Union{Nothing, InfrastructureSystemsType}
     source_data_uuid::Base.UUID
@@ -44,7 +44,7 @@ mutable struct OptimizationProblemOutputs <: Outputs
 end
 
 function OptimizationProblemOutputs(
-    base_power,
+    global_normalization_constant,
     timestamps::StepRange{Dates.DateTime, Dates.Millisecond},
     source_data,
     source_data_uuid,
@@ -60,7 +60,7 @@ function OptimizationProblemOutputs(
     output_dir,
 )
     return OptimizationProblemOutputs(
-        base_power,
+        global_normalization_constant,
         collect(timestamps),
         source_data,
         source_data_uuid,
@@ -94,7 +94,8 @@ list_expression_keys(res::OptimizationProblemOutputs) = collect(keys(res.express
 list_expression_names(res::OptimizationProblemOutputs) =
     encode_keys_as_strings(keys(res.expression_values))
 get_timestamps(res::OptimizationProblemOutputs) = res.timestamps
-get_model_base_power(res::OptimizationProblemOutputs) = res.base_power
+get_global_normalization_constant(res::OptimizationProblemOutputs) =
+    res.global_normalization_constant
 get_dual_values(res::OptimizationProblemOutputs) = res.dual_values
 get_expression_values(res::OptimizationProblemOutputs) = res.expression_values
 get_variable_values(res::OptimizationProblemOutputs) = res.variable_values
@@ -112,9 +113,10 @@ Name of the serialized-system bundle written beside an outputs directory. A bund
 directory (document plus time-series sidecar), not a single file, so this carries no
 extension.
 """
-make_system_dirname(sys::IS.InfrastructureSystemsContainer) =
-    make_system_dirname(get_system_uuid(sys))
 make_system_dirname(sys_uuid::Union{Base.UUID, AbstractString}) = "system-$(sys_uuid)"
+
+"Forecast horizon, as a number of time steps, of the results."
+function get_forecast_horizon end
 
 get_forecast_horizon(res::OptimizationProblemOutputs) = length(get_timestamps(res))
 get_output_dir(res::OptimizationProblemOutputs) = res.output_dir
@@ -362,7 +364,7 @@ end
 
 function _copy_for_serialization(res::OptimizationProblemOutputs)
     return OptimizationProblemOutputs(
-        res.base_power,
+        res.global_normalization_constant,
         res.timestamps,
         nothing,
         res.source_data_uuid,
@@ -384,7 +386,7 @@ function _read_outputs(
     container_keys,
     timestamps::Vector{Dates.DateTime},
     time_ids,
-    base_power::Float64,
+    global_normalization_constant::Float64,
     base_timestamps::Vector{Dates.DateTime},
     table_format::TableFormat.Value,
 )
@@ -432,7 +434,8 @@ function _read_outputs(
             @warn "Length of variables is different than timestamps. Ignoring timestamps."
             outputs[key] = deepcopy(df)
         end
-        outputs[key] = _handle_natural_units(outputs[key], base_power, key)
+        outputs[key] =
+            _handle_natural_units(outputs[key], global_normalization_constant, key)
         if table_format == TableFormat.WIDE
             outputs[key] = DataFrames.unstack(outputs[key], first_dim_col, "value")
         end
@@ -446,11 +449,11 @@ Does not mutate the input dataframe.
 """
 function _handle_natural_units(
     df::DataFrame,
-    base_power::Float64,
+    global_normalization_constant::Float64,
     key::OptimizationContainerKey,
 )
     return if convert_output_to_natural_units(key)
-        @transform(df, :value = :value * base_power)
+        @transform(df, :value = :value * global_normalization_constant)
     else
         df
     end
@@ -973,7 +976,7 @@ function read_outputs_with_keys(
         output_keys,
         timestamps,
         timestamp_ids,
-        get_model_base_power(res),
+        get_global_normalization_constant(res),
         base_timestamps,
         table_format,
     )

@@ -21,13 +21,6 @@ const UpDownPair{T} = NamedTuple{(:up, :down), NTuple{2, T}}
 const UpDown = UpDownPair{Float64}  # backwards compatible alias
 const InOut = NamedTuple{(:in, :out), NTuple{2, Float64}}
 
-# Direction types for incremental vs decremental offer curves (market bid cost)
-abstract type OfferDirection end
-struct IncrementalOffer <: OfferDirection end
-struct DecrementalOffer <: OfferDirection end
-Base.string(::IncrementalOffer) = "incremental"
-Base.string(::DecrementalOffer) = "decremental"
-
 # Type alias for decision model indices - used for indexing into output stores
 const DecisionModelIndexType = Dates.DateTime
 const EmulationModelIndexType = Int
@@ -118,6 +111,9 @@ const PTDF_ZERO_TOL = 1e-9
 # Absolute tolerance for `round_to_zero_or_one!`: a summed affine-expression coefficient
 # within this distance of 0, 1, or -1 is floating-point residue.
 const EXPRESSION_ROUNDING_TOL = 1e-9
+# Absolute tolerance (system base per unit) for the start of a PWL curve: the breakpoints and
+# the anchor point are scaled in separate operations.
+const PWL_START_TOLERANCE = 1e-9
 const MISSING_INITIAL_CONDITIONS_TIME_COUNT = 999.0
 const SECONDS_IN_MINUTE = 60.0
 const MINUTES_IN_HOUR = 60.0

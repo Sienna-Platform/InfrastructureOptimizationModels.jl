@@ -24,22 +24,16 @@ function get_pwl_cost_expression_lambda(
     },
     ::Type{U},
     ::Type{V},
+    units_scaling_multiplier::Float64,
 ) where {
     T <: IS.InfrastructureSystemsComponent,
     U <: VariableType,
     V <: AbstractDeviceFormulation,
 }
     value_curve = IS.get_value_curve(cost_function)
-    power_units = IS.get_power_units(cost_function)
     cost_component = IS.get_function_data(value_curve)
-    base_power = get_model_base_power(container)
-    device_base_power = get_base_power(component)
-    cost_data_normalized = get_piecewise_pointcurve_per_system_unit(
-        cost_component,
-        power_units,
-        base_power,
-        device_base_power,
-    )
+    cost_data_normalized =
+        get_piecewise_pointcurve_per_system_unit(cost_component, units_scaling_multiplier)
     dt = get_resolution_in_hours(container)
     multiplier = _get_pwl_cost_multiplier(cost_function, U, V)
     name = get_name(component)
@@ -71,10 +65,9 @@ Given a `PiecewisePointCurve` with breakpoints ``(P_i, C_i)``, this function:
 4. Builds the cost expression ``C = \\sum_i \\lambda_i \\, C(P_i)``.
 
 Returns a vector of cost expressions, one per time step, which the caller adds to the
-objective function.
+objective function. Returns an empty vector when all cost points are zero.
 
-See also: [`add_pwl_term_delta!`](@ref) for the delta (block-offer) formulation used by
-`MarketBidCost`.
+See also: [`add_pwl_cost_term!`](@ref) for the delta (block) formulation.
 """
 function add_pwl_term_lambda!(
     container::OptimizationContainer,
@@ -85,6 +78,7 @@ function add_pwl_term_lambda!(
     },
     ::Type{U},
     ::Type{V},
+    units_scaling_multiplier::Float64,
 ) where {
     T <: IS.InfrastructureSystemsComponent,
     U <: VariableType,
@@ -94,22 +88,14 @@ function add_pwl_term_lambda!(
     name = get_name(component)
     value_curve = IS.get_value_curve(cost_function)
     cost_component = IS.get_function_data(value_curve)
-    base_power = get_model_base_power(container)
-    device_base_power = get_base_power(component)
-    power_units = IS.get_power_units(cost_function)
+    data =
+        get_piecewise_pointcurve_per_system_unit(cost_component, units_scaling_multiplier)
 
-    # Normalize data
-    data = get_piecewise_pointcurve_per_system_unit(
-        cost_component,
-        power_units,
-        base_power,
-        device_base_power,
-    )
-
-    if all(iszero.((point -> point.y).(IS.get_points(data))))
+    # An empty vector tells the callers that the curve adds no cost terms.
+    if all(iszero, IS.get_y_coords(data))
         @debug "All cost terms for component $(name) are 0.0" _group =
             LOG_GROUP_COST_FUNCTIONS
-        return
+        return JuMP.AffExpr[]
     end
 
     cost_is_convex = IS.is_convex(data)
@@ -135,8 +121,8 @@ function add_pwl_term_lambda!(
             pwl_vars = [pwl_var_container[name, i, t] for i in 1:n_points]
             add_pwl_sos2_constraint!(container, T, name, t, pwl_vars)
         end
-        pwl_cost =
-            get_pwl_cost_expression_lambda(container, component, t, cost_function, U, V)
+        pwl_cost = get_pwl_cost_expression_lambda(
+            container, component, t, cost_function, U, V, units_scaling_multiplier)
         pwl_cost_expressions[t] = pwl_cost
     end
     return pwl_cost_expressions
@@ -160,6 +146,7 @@ function add_variable_cost_to_objective!(
     component::C,
     cost_function::IS.CostCurve{IS.PiecewisePointCurve},
     ::Type{U},
+    units_scaling_multiplier::Float64,
 ) where {
     T <: VariableType,
     C <: IS.InfrastructureSystemsComponent,
@@ -168,8 +155,9 @@ function add_variable_cost_to_objective!(
     component_name = get_name(component)
     @debug "PWL Variable Cost" _group = LOG_GROUP_COST_FUNCTIONS component_name
     pwl_cost_expressions =
-        add_pwl_term_lambda!(container, component, cost_function, T, U)
-    isnothing(pwl_cost_expressions) && return
+        add_pwl_term_lambda!(
+            container, component, cost_function, T, U, units_scaling_multiplier)
+    isempty(pwl_cost_expressions) && return
     for t in get_time_steps(container)
         add_cost_to_expression!(
             container,
@@ -198,6 +186,7 @@ function add_variable_cost_to_objective!(
     component::V,
     cost_function::IS.FuelCurve{IS.PiecewisePointCurve},
     ::Type{U},
+    units_scaling_multiplier::Float64,
 ) where {
     T <: VariableType,
     V <: IS.InfrastructureSystemsComponent,
@@ -206,8 +195,9 @@ function add_variable_cost_to_objective!(
     component_name = get_name(component)
     @debug "PWL Variable Cost" _group = LOG_GROUP_COST_FUNCTIONS component_name
     pwl_fuel_consumption_expressions =
-        add_pwl_term_lambda!(container, component, cost_function, T, U)
-    isnothing(pwl_fuel_consumption_expressions) && return
+        add_pwl_term_lambda!(
+            container, component, cost_function, T, U, units_scaling_multiplier)
+    isempty(pwl_fuel_consumption_expressions) && return
 
     is_time_variant_ = IS.is_time_series_backed(cost_function)
     for t in get_time_steps(container)
@@ -216,7 +206,7 @@ function add_variable_cost_to_objective!(
             mult = get_parameter_multiplier_array(container, FuelCostParameter, V)
             param[component_name, t] * mult[component_name, t]
         else
-            get_fuel_cost(component)
+            IS.get_fuel_cost(cost_function)
         end
         pwl_cost_expression = pwl_fuel_consumption_expressions[t] * fuel_cost_value
         if is_time_variant_
@@ -279,10 +269,12 @@ function add_variable_cost_to_objective!(
         IS.FuelCurve{IS.PiecewiseAverageCurve},
     },
     ::Type{U},
+    units_scaling_multiplier::Float64,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}
     pointbased_value_curve = IS.InputOutputCurve(IS.get_value_curve(cost_function))
     pointbased_cost_function =
         _rebuild_with_value_curve(cost_function, pointbased_value_curve)
-    add_variable_cost_to_objective!(container, T, component, pointbased_cost_function, U)
+    add_variable_cost_to_objective!(
+        container, T, component, pointbased_cost_function, U, units_scaling_multiplier)
     return
 end

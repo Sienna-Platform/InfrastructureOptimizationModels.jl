@@ -25,7 +25,12 @@ function _build_store_test_model(::Type{M}) where {M}
         time_series_cache_size = 0,
     )
     IOM.set_initial_time!(settings, Dates.DateTime(2030, 1, 1))
-    model = IOM.DecisionModel{M}(build_mock_invest_template(), sys, settings)
+    model = IOM.DecisionModel{M}(
+        build_mock_invest_template(),
+        sys,
+        settings;
+        mock_model_kwargs(sys)...,
+    )
     container = IOM.get_optimization_container(model)
     IOM.add_variable_container!(
         container,

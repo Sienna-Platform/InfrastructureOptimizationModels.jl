@@ -54,7 +54,6 @@ Defaults to `false`; thermal unit commitment formulations return `true`.
 Downstream packages extend it as `IOM.uses_commitment_formulation`.
 """
 uses_commitment_formulation(::Type{<:AbstractDeviceFormulation}) = false
-uses_commitment_formulation(::Type{<:AbstractThermalUnitCommitment}) = true
 
 """
 Trait function: does device type `T` use commitment (on/off) variables?
@@ -415,7 +414,7 @@ end
 """
 Add the PWL linking and normalization rows at every time step. The variable type selects the
 form: `PowerAboveMinimumVariable` holds the output above `P_min`, so its rows add `P_min_t·on_t`
-with the per-step minimum from [`get_min_active_power_values`](@ref).
+with the per-step minimum from [`get_pwl_anchor_points`](@ref).
 """
 function _add_pwl_linking!(
     container::OptimizationContainer,
@@ -442,7 +441,7 @@ function _add_pwl_linking!(
     sos_status::SOSStatusVariable.Value,
     power_variables,
 )
-    p_min = get_min_active_power_values(container, component)
+    p_min = get_pwl_anchor_points(container, component, PowerAboveMinimumVariable)
     name = get_name(component)
     for t in get_time_steps(container)
         _add_pwl_constraint_compact!(

@@ -19,7 +19,12 @@ function mock_output_container(time_steps::UnitRange{Int})
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end

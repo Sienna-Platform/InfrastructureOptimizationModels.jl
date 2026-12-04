@@ -15,30 +15,6 @@ _to_is_resolution(resolution::Dates.Millisecond) =
     resolution == UNSET_RESOLUTION ? nothing : resolution
 
 function get_available_components(
-    model::DeviceModel{T, <:AbstractDeviceFormulation},
-    sys::IS.InfrastructureSystemsContainer,
-) where {T <: IS.InfrastructureSystemsComponent}
-    return IS.get_components(
-        IS.get_available,
-        T,
-        sys;
-        subsystem_name = get_subsystem(model),
-    )
-end
-
-function get_available_components(
-    model::ServiceModel{T, <:AbstractServiceFormulation},
-    sys::IS.InfrastructureSystemsContainer,
-) where {T <: IS.InfrastructureSystemsComponent}
-    return IS.get_components(
-        IS.get_available,
-        T,
-        sys;
-        subsystem_name = get_subsystem(model),
-    )
-end
-
-function get_available_components(
     model::NetworkModel,
     ::Type{T},
     sys::IS.InfrastructureSystemsContainer,
@@ -47,52 +23,48 @@ function get_available_components(
     return get_subsystem_components(T, sys; subsystem_name = subsystem)
 end
 
+# Error defaults. A downstream package implements these methods for its system type.
+function get_available_components(
+    ::DeviceModel{T, F},
+    sys::IS.InfrastructureSystemsContainer,
+) where {T <: IS.InfrastructureSystemsComponent, F <: AbstractDeviceFormulation}
+    error(
+        "`get_available_components` not implemented for device model $T, formulation $F " *
+        "and system $(typeof(sys)). Implement it in the downstream package (e.g. POM).",
+    )
+end
+
+function get_available_components(
+    ::ServiceModel{T, F},
+    sys::IS.InfrastructureSystemsContainer,
+) where {T <: IS.InfrastructureSystemsComponent, F}
+    error(
+        "`get_available_components` not implemented for service model $T, formulation $F " *
+        "and system $(typeof(sys)). Implement it in the downstream package (e.g. POM).",
+    )
+end
+
 ##################################################
 ########### Cost Function Utilities ##############
 ##################################################
 
 """
-    _system_base_ratio(unit_system, system_base_power, device_base_power) -> Float64
-
-The x-axis ratio `x_from = ratio * x_su` from `unit_system` to the system base, the
-base arithmetic `IS.convert_cost_coefficient` no longer resolves itself.
-"""
-_system_base_ratio(::IS.SystemBaseUnit, ::Float64, ::Float64) = 1.0
-_system_base_ratio(
-    ::IS.ComponentBaseUnit,
-    system_base_power::Float64,
-    device_base_power::Float64,
-) =
-    system_base_power / device_base_power
-_system_base_ratio(::IS.NaturalUnit, system_base_power::Float64, ::Float64) =
-    system_base_power
-
-"""
-Proportional (slope) cost coefficient normalized to system base.
+Proportional (slope) cost coefficient normalized to system base. `units_scaling_multiplier`
+is the system base power expressed in the power units of the cost curve.
 """
 get_proportional_cost_per_system_unit(
     cost_term::Float64,
-    unit_system::IS.AbstractUnitSystem,
-    system_base_power::Float64,
-    device_base_power::Float64,
-) = IS.convert_cost_coefficient(
-    cost_term,
-    _system_base_ratio(unit_system, system_base_power, device_base_power),
-)
+    units_scaling_multiplier::Float64,
+) = IS.convert_cost_coefficient(cost_term, units_scaling_multiplier)
 
 """
-Quadratic cost coefficient normalized to system base.
+Quadratic cost coefficient normalized to system base. `units_scaling_multiplier` is the
+system base power expressed in the power units of the cost curve.
 """
 get_quadratic_cost_per_system_unit(
     cost_term::Float64,
-    unit_system::IS.AbstractUnitSystem,
-    system_base_power::Float64,
-    device_base_power::Float64,
-) = IS.convert_cost_coefficient(
-    cost_term,
-    _system_base_ratio(unit_system, system_base_power, device_base_power),
-    2,
-)
+    units_scaling_multiplier::Float64,
+) = IS.convert_cost_coefficient(cost_term, units_scaling_multiplier, 2)
 
 """
 PiecewiseLinearData normalized to system base. x-coords (power) rescale as
@@ -100,15 +72,12 @@ power values; y-coords (\$/h) are invariant under power-base changes.
 """
 function get_piecewise_pointcurve_per_system_unit(
     cost_component::IS.PiecewiseLinearData,
-    unit_system::IS.AbstractUnitSystem,
-    system_base_power::Float64,
-    device_base_power::Float64,
+    units_scaling_multiplier::Float64,
 )
-    x_ratio = IS.convert_cost_coefficient(
-        1.0,
-        _system_base_ratio(unit_system, system_base_power, device_base_power),
-        -1,
-    )
+    if isone(units_scaling_multiplier)
+        return cost_component
+    end
+    x_ratio = IS.convert_cost_coefficient(1.0, units_scaling_multiplier, -1)
     points = cost_component.points
     points_normalized = similar(points)
     for (ix, point) in enumerate(points)
@@ -117,64 +86,39 @@ function get_piecewise_pointcurve_per_system_unit(
     return IS.PiecewiseLinearData(points_normalized)
 end
 
-# System-base inputs are already normalized — return as-is, no allocation.
-get_piecewise_pointcurve_per_system_unit(
-    cost_component::IS.PiecewiseLinearData,
-    ::IS.SystemBaseUnit,
-    ::Float64,
-    ::Float64,
-) = cost_component
-
 """
 PiecewiseStepData normalized to system base. x-coords rescale as power
 values; y-coords are \$ per unit of x and rescale by the inverse ratio.
 """
 function get_piecewise_curve_per_system_unit(
     cost_component::IS.PiecewiseStepData,
-    unit_system::IS.AbstractUnitSystem,
-    system_base_power::Float64,
-    device_base_power::Float64,
+    units_scaling_multiplier::Float64,
 )
+    if isone(units_scaling_multiplier)
+        return cost_component
+    end
     return IS.PiecewiseStepData(
         get_piecewise_curve_per_system_unit(
             IS.get_x_coords(cost_component),
             IS.get_y_coords(cost_component),
-            unit_system,
-            system_base_power,
-            device_base_power,
+            units_scaling_multiplier,
         )...,
     )
 end
 
-# System-base inputs are already normalized — return as-is, no allocation.
-get_piecewise_curve_per_system_unit(
-    cost_component::IS.PiecewiseStepData,
-    ::IS.SystemBaseUnit,
-    ::Float64,
-    ::Float64,
-) = cost_component
-
 function get_piecewise_curve_per_system_unit(
     x_coords::AbstractVector,
     y_coords::AbstractVector,
-    unit_system::IS.AbstractUnitSystem,
-    system_base_power::Float64,
-    device_base_power::Float64,
+    units_scaling_multiplier::Float64,
 )
-    ratio = _system_base_ratio(unit_system, system_base_power, device_base_power)
-    x_ratio = IS.convert_cost_coefficient(1.0, ratio, -1)
-    y_ratio = IS.convert_cost_coefficient(1.0, ratio, 1)
+    # A curve on the system base needs no copy. The result shares memory with the input.
+    if isone(units_scaling_multiplier)
+        return x_coords, y_coords
+    end
+    x_ratio = IS.convert_cost_coefficient(1.0, units_scaling_multiplier, -1)
+    y_ratio = IS.convert_cost_coefficient(1.0, units_scaling_multiplier, 1)
     return x_coords .* x_ratio, y_coords .* y_ratio
 end
-
-# System-base inputs are already normalized — return as-is, no allocation.
-get_piecewise_curve_per_system_unit(
-    x_coords::AbstractVector,
-    y_coords::AbstractVector,
-    ::IS.SystemBaseUnit,
-    ::Float64,
-    ::Float64,
-) = (x_coords, y_coords)
 
 is_time_variant(x) = IS.is_time_series_backed(x)
 

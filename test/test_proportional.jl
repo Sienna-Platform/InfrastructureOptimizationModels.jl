@@ -53,10 +53,9 @@ function setup_proportional_test_container(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
-        MockDeterministic,
+        MockDeterministic; mock_model_kwargs(sys)...,
     )
     InfrastructureOptimizationModels.set_time_steps!(container, time_steps)
 
@@ -96,7 +95,25 @@ end
 struct TestPricedVariable <: InfrastructureOptimizationModels.VariableType end
 
 get_name(g::MockSkipGen) = g.name
-IOM.get_operation_cost(g::MockSkipGen) = g.operation_cost
+function IOM.add_proportional_cost_per_device!(
+    container::IOM.OptimizationContainer,
+    ::Type{U},
+    g::MockSkipGen,
+    ::Type{V},
+) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
+    IOM.add_proportional_cost_to_objective!(container, U, g, g.operation_cost, V)
+    return
+end
+function IOM.add_proportional_cost_maybe_time_variant_per_device!(
+    container::IOM.OptimizationContainer,
+    ::Type{U},
+    g::MockSkipGen,
+    ::Type{V},
+) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
+    IOM.add_proportional_cost_maybe_time_variant_to_objective!(
+        container, U, g, g.operation_cost, V)
+    return
+end
 IOM.skip_proportional_cost(::MockSkipGen) = true
 IOM.skip_proportional_cost(::MockSkipGen, ::Type{TestPricedVariable}) = false
 
@@ -126,7 +143,12 @@ function setup_skip_gen_container(time_steps::UnitRange{Int})
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     jump_model = IOM.get_jump_model(container)
     for V in (TestProportionalVariable, TestPricedVariable)

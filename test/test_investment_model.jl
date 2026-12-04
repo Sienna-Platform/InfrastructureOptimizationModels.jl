@@ -13,7 +13,13 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    model = IOM.DecisionModel{MockInvestProblem}(t, portfolio, settings; name = :cem)
+    model = IOM.DecisionModel{MockInvestProblem}(
+        t,
+        portfolio,
+        settings;
+        name = :cem,
+        mock_model_kwargs(portfolio)...,
+    )
 
     @test IOM.get_name(model) == :cem
     # The problem type's prepare_time_series! picks the container's time series type.
@@ -33,16 +39,33 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
     @test IOM.get_store(model) isa IOM.DecisionModelStore
     @test IOM.get_portfolio_to_file(settings) == IOM.get_system_to_file(settings)
 
-    named = IOM.DecisionModel{MockInvestProblem}(t, portfolio, settings; name = "my_cem")
+    named = IOM.DecisionModel{MockInvestProblem}(
+        t,
+        portfolio,
+        settings;
+        name = "my_cem",
+        mock_model_kwargs(portfolio)...,
+    )
     @test IOM.get_name(named) == :my_cem
     # Without a name, the settings-taking constructor uses the problem type's name.
-    unnamed = IOM.DecisionModel{MockInvestProblem}(t, portfolio, settings)
+    unnamed = IOM.DecisionModel{MockInvestProblem}(
+        t,
+        portfolio,
+        settings;
+        mock_model_kwargs(portfolio)...,
+    )
     @test IOM.get_name(unnamed) == :MockInvestProblem
 
     # Keyword and type-first constructors; the name defaults to the problem type.
-    kw_model = IOM.DecisionModel{MockInvestProblem}(t, portfolio; name = :kw)
+    kw_model = IOM.DecisionModel{MockInvestProblem}(
+        t,
+        portfolio;
+        name = :kw,
+        mock_model_kwargs(portfolio)...,
+    )
     @test IOM.get_name(kw_model) == :kw
-    typed = IOM.DecisionModel(MockInvestProblem, t, portfolio)
+    typed =
+        IOM.DecisionModel(MockInvestProblem, t, portfolio; mock_model_kwargs(portfolio)...)
     @test typed isa IOM.DecisionModel{MockInvestProblem}
     @test IOM.get_name(typed) == :MockInvestProblem
 
@@ -52,6 +75,7 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
         portfolio;
         warm_start = false,
         export_optimization_model = IOM.OptimizationModelExportFormat.LP,
+        mock_model_kwargs(portfolio)...,
     )
     @test !IOM.get_warm_start(IOM.get_settings(exported))
     @test IOM.get_export_optimization_model(IOM.get_settings(exported)) ==
@@ -67,7 +91,13 @@ end
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    model = IOM.DecisionModel{MockInvestProblem}(t, portfolio, settings; name = :cem)
+    model = IOM.DecisionModel{MockInvestProblem}(
+        t,
+        portfolio,
+        settings;
+        name = :cem,
+        mock_model_kwargs(portfolio)...,
+    )
     container = IOM.get_optimization_container(model)
 
     IOM.init_optimization_container!(container, t, portfolio)

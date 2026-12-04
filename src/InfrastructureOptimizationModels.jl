@@ -21,7 +21,7 @@ import InfrastructureSystems.InfrastructureMatrices:
 import InfrastructureSystems: @assert_op, TableFormat, list_recorder_events, get_name
 import InfrastructureSystems:
     get_value_curve, get_power_units, get_function_data, get_proportional_term,
-    get_quadratic_term, get_fuel_cost
+    get_quadratic_term
 
 import InfrastructureSystems.Simulation:
     SimulationInfo,
@@ -54,7 +54,6 @@ import InfrastructureSystems.Optimization:
     AbstractDeviceFormulation,
     AbstractServiceFormulation,
     AbstractReservesFormulation,
-    AbstractThermalFormulation,
     AbstractRenewableFormulation,
     AbstractStorageFormulation,
     AbstractLoadFormulation,
@@ -95,23 +94,12 @@ import InfrastructureSystems:
     get_available_groups,
     stores_time_series_in_memory
 
-# Extension-point stubs for accessors that downstream packages (e.g. POM) provide
-# methods for when operating on PSY types.
-function get_base_power end
-function get_active_power_limits end
-function get_max_active_power end
-function get_ramp_limits end
-function get_start_up end
-function get_shut_down end
-function get_must_run end
-function get_operation_cost end
-function get_dc_bus end
-function get_bustype end
-function has_service end
 # Timestamp-oriented time series readers over a whole system. Not exported: PSY exports
 # its own functions of these names, and a package re-exporting both would leave them
 # ambiguous.
+# TODO TS refactor:
 function build_forecast_reader end
+# TODO TS refactor:
 function build_static_time_series_reader end
 
 # Operation-model lifecycle extension points — downstream (e.g. POM) supplies methods
@@ -275,7 +263,7 @@ export read_parameters
 export read_aux_variables
 export read_expressions
 export get_realized_timestamps
-export get_problem_base_power
+export get_global_normalization_constant
 export get_objective_value
 export read_optimizer_stats
 
@@ -372,7 +360,14 @@ export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraint
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
 export add_shut_down_cost!, add_start_up_cost!
-export add_pwl_term_delta!, add_pwl_constraint_delta!
+export add_shut_down_cost_per_device!, add_start_up_cost_per_device!
+export add_shut_down_cost_to_objective!, add_shut_down_cost_time_series_to_objective!
+export add_start_up_cost_to_objective!, add_start_up_cost_time_series_to_objective!
+export add_variable_cost_per_device!
+export add_proportional_cost_per_device!,
+    add_proportional_cost_maybe_time_variant_per_device!
+export add_proportional_cost_to_objective!
+export add_proportional_cost_maybe_time_variant_to_objective!
 export add_pwl_term_lambda!, _get_sos_value, _onvar_cost
 export uses_commitment_variables
 export add_cost_to_expression!, add_variant_cost_to_expression!
@@ -380,11 +375,9 @@ export add_cost_to_expression!, add_variant_cost_to_expression!
 export device_duration_compact_retrospective!
 export device_duration_parameters!, device_duration_retrospective!
 # Ramp helpers
-export add_linear_ramp_constraints!
-export get_min_max_limits
-export get_min_max_limit_values
-export get_min_active_power_values
-export AbstractThermalDispatchFormulation, AbstractThermalUnitCommitment
+export add_linear_ramp_constraints!, add_commitment_gated_linear_ramp_constraints!
+export get_min_max_bounds
+export get_min_max_bound_values
 # Service/misc helpers
 # NOTE: get_time_series NOT exported — conflicts with IS.get_time_series. Use IOM.get_time_series.
 # Extension point functions
@@ -405,22 +398,34 @@ export SOSStatusVariable
 export OptimizationModelExportFormat
 # Parameter types
 export FuelCostParameter, VariableValueParameter, FixValueParameter
-# Offer curve types (parameter, variable, constraint)
+# Piecewise linear cost types and interface
+export AbstractPiecewiseLinearCostSense
 export AbstractCostAtMinParameter,
-    IncrementalCostAtMinParameter, DecrementalCostAtMinParameter
-export AbstractPiecewiseLinearSlopeParameter,
-    IncrementalPiecewiseLinearSlopeParameter, DecrementalPiecewiseLinearSlopeParameter
-export AbstractPiecewiseLinearBreakpointParameter,
-    IncrementalPiecewiseLinearBreakpointParameter,
-    DecrementalPiecewiseLinearBreakpointParameter
-export AbstractPiecewiseLinearBlockOffer,
-    PiecewiseLinearBlockIncrementalOffer, PiecewiseLinearBlockDecrementalOffer
-export AbstractPiecewiseLinearBlockOfferConstraint,
-    PiecewiseLinearBlockIncrementalOfferConstraint,
-    PiecewiseLinearBlockDecrementalOfferConstraint
-export AbstractPiecewiseLinearBlockWidthConstraint,
-    PiecewiseLinearBlockIncrementalWidthConstraint,
-    PiecewiseLinearBlockDecrementalWidthConstraint
+    AbstractPiecewiseLinearSlopeParameter,
+    AbstractPiecewiseLinearBreakpointParameter,
+    AbstractPiecewiseLinearBlockVariable,
+    AbstractPiecewiseLinearBlockConstraint,
+    AbstractPiecewiseLinearBlockWidthConstraint
+export get_slope_parameter,
+    get_breakpoint_parameter,
+    get_block_variable,
+    get_block_constraint,
+    get_block_width_constraint,
+    get_objective_sign,
+    get_pwl_block_key,
+    get_pwl_link_key,
+    validate_pwl_cost_data,
+    get_pwl_data,
+    get_raw_pwl_data,
+    is_nontrivial_curve,
+    add_pwl_block_constraints!,
+    add_pwl_cost_term!,
+    add_pwl_cost_step!,
+    validate_pwl_breakpoints_data,
+    get_pwl_anchor_points,
+    get_pwl_offset_multipliers,
+    has_pwl_offset,
+    add_pwl_term_to_objective!
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,
     LOG_GROUP_COST_FUNCTIONS,
@@ -569,7 +574,6 @@ export optimizer_with_attributes
 export AbstractInfrastructureNetworkMatrix
 export AbstractInfrastructureNetworkReductionData
 export get_name
-export get_model_base_power
 export get_optimizer_stats
 export get_timestamps
 export get_resolution
@@ -654,8 +658,8 @@ include("objective_function/start_up_shut_down.jl") # add_{start_up, shut_down}_
 include("objective_function/linear_curve.jl")
 include("objective_function/quadratic_curve.jl")
 
-# Offer curve types (pure type definitions, no dependencies)
-include("objective_function/offer_curve_types.jl")
+# PWL cost types and interface (pure type definitions, no dependencies)
+include("objective_function/pwl_cost_types.jl")
 
 # Pure PWL formulation math (must come before cost-data-specific files)
 include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex combination PWL

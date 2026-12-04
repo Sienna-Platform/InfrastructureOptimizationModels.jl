@@ -27,10 +27,10 @@ function OptimizationProblemOutputs(model::DecisionModel)
     sys = get_system(model)
 
     return OptimizationProblemOutputs(
-        get_problem_base_power(model),
+        get_global_normalization_constant(model),
         timestamps,
         sys,
-        get_system_uuid(sys),
+        get_system_uuid(get_optimization_container(model)),
         aux_variable_values,
         variable_values,
         dual_values,
@@ -80,10 +80,10 @@ function OptimizationProblemOutputs(model::EmulationModel)
     )
 
     return OptimizationProblemOutputs(
-        get_problem_base_power(model),
+        get_global_normalization_constant(model),
         emulation_timestamps,
         sys,
-        get_system_uuid(sys),
+        get_system_uuid(get_optimization_container(model)),
         aux_variables,
         variables,
         duals,
