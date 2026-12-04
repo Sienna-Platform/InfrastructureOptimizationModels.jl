@@ -13,11 +13,15 @@ function get_minutes_per_period(container::OptimizationContainer)
 end
 
 """
-The devices in `devices` with a ramp limit for the constraint `T` that can bind in one time
-step. A ramp limit cannot bind when the ramp over one step is at least the spread between the
-smallest per-step minimum and the maximum of [`get_min_max_bounds`](@ref).
+    default_ramp_constraint_devices(container, ::Type{T}, devices, model::DeviceModel)
+
+The default filter of [`get_ramp_constraint_devices`](@ref): the devices in `devices` with a
+ramp limit for the constraint `T` that can bind in one time step. A ramp limit cannot bind
+when the ramp over one step is at least the spread between the smallest per-step minimum and
+the maximum of [`get_min_max_bounds`](@ref). Methods of `get_ramp_constraint_devices` for a
+specific device model can call it and refine the result.
 """
-function _get_ramp_constraint_devices(
+function default_ramp_constraint_devices(
     container::OptimizationContainer,
     ::Type{T},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
@@ -61,7 +65,7 @@ function get_ramp_constraint_devices(
     devices,
     model::DeviceModel,
 ) where {T <: ConstraintType}
-    return _get_ramp_constraint_devices(container, T, devices, model)
+    return default_ramp_constraint_devices(container, T, devices, model)
 end
 
 function _initial_conditions_by_name(ics::Vector{U}) where {U <: InitialCondition}

@@ -391,7 +391,8 @@ export device_duration_compact_retrospective!
 export device_duration_parameters!, device_duration_retrospective!
 # Ramp helpers
 export add_linear_ramp_constraints!, add_commitment_gated_linear_ramp_constraints!
-export get_ramp_constraint_devices, get_minutes_per_period
+export get_ramp_constraint_devices, default_ramp_constraint_devices
+export get_minutes_per_period
 export get_min_max_bounds
 export get_min_max_bound_values
 # Service/misc helpers
