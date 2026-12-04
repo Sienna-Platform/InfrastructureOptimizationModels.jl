@@ -30,8 +30,31 @@ IOM.start_up_cost(
     ::Type{TestDeviceFormulation},
 ) = cost
 
-# MockTimeSeriesOperationCost is the mock equivalent of MarketBidTimeSeriesCost
-IOM._is_time_series_cost(::MockTimeSeriesOperationCost) = true
+IOM.skip_variable(
+    ::Type{<:Union{TestStartVariable, TestShutDownVariable}},
+    d::MockThermalGen,
+    ::Type{TestDeviceFormulation},
+) = d.must_run
+
+# Skips only TestStartVariable, whatever the device.
+struct SkipStartOnlyFormulation <: IOM.AbstractDeviceFormulation end
+IOM._sos_status(::Type, ::Type{SkipStartOnlyFormulation}) =
+    IOM.SOSStatusVariable.NO_VARIABLE
+IOM.objective_function_multiplier(
+    ::Type{<:Union{TestStartVariable, TestShutDownVariable}},
+    ::Type{SkipStartOnlyFormulation},
+) = 1.0
+IOM.start_up_cost(
+    cost::Float64,
+    ::Type{<:IS.InfrastructureSystemsComponent},
+    ::Type{TestStartVariable},
+    ::Type{SkipStartOnlyFormulation},
+) = cost
+IOM.skip_variable(
+    ::Type{TestStartVariable},
+    ::MockThermalGen,
+    ::Type{SkipStartOnlyFormulation},
+) = true
 
 # Helper to create a MockThermalGen with specified startup/shutdown costs (static)
 function make_thermal_with_costs(
@@ -63,7 +86,12 @@ function setup_startup_shutdown_test_container(
         horizon = Dates.Hour(length(time_steps)),
         resolution = resolution,
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
 
     device_names = [get_name(d) for d in devices]
@@ -421,31 +449,53 @@ end
     end
 end
 
-# A component type with no domain-specific "must run" accessor: the start-up and shut-down
-# builders read only the neutral `get_must_run` trait, which defaults to false.
-struct MockPlainCostGen <: AbstractMockGenerator
-    name::String
-    operation_cost::MockOperationCost
-end
-get_name(g::MockPlainCostGen) = g.name
-IOM.get_operation_cost(g::MockPlainCostGen) = g.operation_cost
-
-@testset "Start-up and shut-down costs read get_must_run" begin
-    @test IOM.get_must_run(MockPlainCostGen("g", MockOperationCost(0.0))) == false
-    @test IOM.get_must_run(make_mock_thermal("g"; must_run = true))
+@testset "the cost skip follows skip_variable for each variable type" begin
     time_steps = 1:2
-    device = MockPlainCostGen("gen1", MockOperationCost(0.0, false, 0.0, 30.0, 20.0))
-    devices = IS.FlattenIteratorWrapper(MockPlainCostGen, Vector[[device]])
-    container = make_test_container(time_steps)
-    jump_model = IOM.get_jump_model(container)
-    for V in (TestStartVariable, TestShutDownVariable)
-        var = IOM.add_variable_container!(
-            container, V, MockPlainCostGen, ["gen1"], time_steps)
-        for t in time_steps
-            var["gen1", t] = JuMP.@variable(jump_model)
-        end
+    devices = [make_thermal_with_costs("gen1"; startup_cost = 100.0, shutdown_cost = 50.0)]
+    iter = make_mock_device_iterator(devices)
+
+    container = setup_startup_shutdown_test_container(
+        time_steps, devices, TestShutDownVariable)
+    IOM.add_shut_down_cost!(
+        container, TestShutDownVariable, iter, SkipStartOnlyFormulation)
+    @test count_objective_terms(container; variant = false) == 2
+
+    container = setup_startup_shutdown_test_container(
+        time_steps, devices, TestStartVariable)
+    IOM.add_start_up_cost!(container, TestStartVariable, iter, SkipStartOnlyFormulation)
+    @test count_objective_terms(container; variant = false) == 0
+end
+
+@testset "cost hooks error without a method" begin
+    container = setup_startup_shutdown_test_container(
+        1:1, [make_thermal_with_costs("gen1")], TestStartVariable)
+    load = MockLoad("load1", true, MockBus("bus1", 1, :PQ), 1.0)
+    for hook in (
+        IOM.add_variable_cost_per_device!,
+        IOM.add_start_up_cost_per_device!,
+        IOM.add_shut_down_cost_per_device!,
+        IOM.add_proportional_cost_per_device!,
+        IOM.add_proportional_cost_maybe_time_variant_per_device!,
+    )
+        @test_throws ErrorException hook(
+            container, TestStartVariable, load, TestDeviceFormulation)
+        @test_throws r"MockLoad" hook(
+            container, TestStartVariable, load, TestDeviceFormulation)
     end
-    IOM.add_start_up_cost!(container, TestStartVariable, devices, TestDeviceFormulation)
-    IOM.add_shut_down_cost!(container, TestShutDownVariable, devices, TestDeviceFormulation)
-    @test count_objective_terms(container; variant = false) == 2 * length(time_steps)
+end
+
+@testset "start-up and shut-down value functions take values" begin
+    device = make_thermal_with_costs("gen1")
+    container = setup_startup_shutdown_test_container(1:2, [device], TestStartVariable)
+    IOM.add_start_up_cost_to_objective!(
+        container, TestStartVariable, device, 100.0, TestDeviceFormulation)
+    @test verify_objective_coefficients(
+        container, TestStartVariable, MockThermalGen, "gen1", 100.0; variant = false)
+
+    container = setup_startup_shutdown_test_container(1:2, [device], TestShutDownVariable)
+    IOM.add_shut_down_cost_to_objective!(
+        container, TestShutDownVariable, device, IS.LinearCurve(30.0),
+        TestDeviceFormulation)
+    @test verify_objective_coefficients(
+        container, TestShutDownVariable, MockThermalGen, "gen1", 30.0; variant = false)
 end

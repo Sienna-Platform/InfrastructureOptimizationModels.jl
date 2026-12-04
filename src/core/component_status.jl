@@ -63,8 +63,7 @@ The default, [`AllComponentsActive`](@ref), keeps every component active.
 The generic builders read it to scale what they assume of an active component:
 range bounds on variables that are [`fixed_when_inactive`](@ref) and on range expressions,
 the on status of the piecewise linear cost rows (with the commitment of an
-always-committed component, see [`get_must_run`](@ref)), the minimum-power offset of
-block offers, the proportional cost booked for components without a commitment variable, and
+always-committed component, see [`skip_proportional_cost`](@ref)), the proportional cost booked for components without a commitment variable, and
 the parameterized bounds. Ramp and minimum up/down rows do not read it: those limits still
 apply while a component is inactive. [`fix_inactive_variables!`](@ref) fixes the variables a component holds while it is
 inactive.

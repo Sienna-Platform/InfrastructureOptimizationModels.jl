@@ -144,13 +144,11 @@ Returns true if the cost should be added to the variant objective expression.
 is_time_variant_proportional(::IS.DeviceParameter) = false
 
 """
-Whether to skip adding the proportional cost of a component to the objective: by default,
-whether [`get_must_run`](@ref) is true for it. Such a component has no commitment variable to
-price, so its proportional cost is booked in `FixedCostExpression` at each step it is active
-(see [`get_component_statuses`](@ref)). Extend [`get_must_run`](@ref), not this
-function; the two-argument form exempts one variable type.
+Extension point: whether to skip adding proportional cost for a given device.
+
+For thermals, POM skips must-run units.
 """
-skip_proportional_cost(d::IS.InfrastructureSystemsComponent) = get_must_run(d)
+skip_proportional_cost(d::IS.InfrastructureSystemsComponent) = false
 
 """
 Extension point: downstream packages override this method to skip the proportional cost of one variable type. The default calls the one-argument form.
@@ -180,48 +178,32 @@ cost_scales_with_resolution(
     ::Type{<:Union{RateofChangeConstraintSlackUp, RateofChangeConstraintSlackDown}},
 ) = false
 
-"""
-Extension point: whether `component` is committed whenever it is active, so it has no
-commitment variable. Default `false`.
-
-The start-up and shut-down cost builders skip such a component, the semicontinuous ramp
-rows give it no start/stop allowance, its proportional cost is skipped (see
-[`skip_proportional_cost`](@ref)), and its piecewise linear cost rows and semicontinuous
-bounds take its status as the on status. Its ramp rows assume it is committed at every step; an
-inactive period (see [`get_component_statuses`](@ref)) does not relax them.
-"""
-get_must_run(::IS.InfrastructureSystemsComponent) = false
-
 ###############################
 #### System query stubs #######
 ###############################
 # Extension points for querying a system object. POM provides methods for
-# PSY.System; tests provide methods for MockSystem. IOM itself never accesses
-# sys.data.
+# PSY.System; tests provide methods for MockSystem. IOM reads sys.data only in
+# code marked "TODO TS refactor".
 
-"Extension point: time-series resolutions available on the system."
-function get_time_series_resolutions end
-
+# TODO TS refactor:
 "Extension point: counts summary of time series on the system."
 function get_time_series_counts end
 
+# TODO TS refactor:
 "Extension point: counts by component type of time series on the system."
 function get_time_series_counts_by_type end
 
+# TODO TS refactor:
 "Extension point: forecast interval configured on the system."
 function get_forecast_interval end
 
-"Extension point: forecast horizon configured on the system."
-function get_forecast_horizon end
-
+# TODO TS refactor:
 "Extension point: summary table of forecasts on the system."
 function get_forecast_summary_table end
 
+# TODO TS refactor:
 "Extension point: transform single time series into deterministic forecasts on the system."
 function transform_single_time_series! end
-
-"Extension point: stable UUID for the system (used as a filename identifier)."
-function get_system_uuid end
 
 "Extension point: get components of type `T` in a subsystem of the system."
 function get_subsystem_components end
@@ -296,41 +278,75 @@ function add_evaluator_aux_variables!(
 end
 
 """
-Extension point: Get minimum and maximum limits for a given component, constraint type, and device formulation.
+Extension point: Get minimum and maximum bounds for a given component, constraint type, and device formulation.
+For the ramp constraints, the method must return a `MinMax` (`(min = ..., max = ...)` with
+`Float64` values). The ramp builders assert this type.
 """
-function get_min_max_limits(
+function get_min_max_bounds(
     component::IS.InfrastructureSystemsComponent,
     ::Type{T},
     ::Type{F},
 ) where {T <: ConstraintType, F <: AbstractDeviceFormulation}
     error(
-        "`get_min_max_limits` not implemented for component $(typeof(component)), \
+        "`get_min_max_bounds` not implemented for component $(typeof(component)), \
         constraint $T, formulation $F. Implement it in the downstream package (e.g. POM).",
     )
 end
 
 """
-Per-step minimum active power of `device`, as a vector over the time steps. The default
-repeats the static `get_active_power_limits(device).min`. The ramp rows and the compact
-lambda PWL linking rows read it, so they use the static minimum for every device type without
-its own method; a device type whose minimum changes by step implements this method. The
-block-offer offset reads the offer curve's first breakpoint instead.
+Extension point: `true` when `component` has ramp limits for the constraint `T` under the
+formulation `W`. The ramp builders skip a component that returns `false`.
 """
-function get_min_active_power_values(
-    container::OptimizationContainer,
-    device::V,
-) where {V <: IS.InfrastructureSystemsComponent}
-    n = length(get_time_steps(container))
-    return fill(Float64(get_active_power_limits(device).min), n)
+function has_ramp_limits(
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{T},
+    ::Type{W},
+) where {T <: ConstraintType, W <: AbstractDeviceFormulation}
+    error(
+        "`has_ramp_limits` not implemented for component $(typeof(component)), \
+        constraint $T, formulation $W. Implement it in the downstream package (e.g. POM).",
+    )
 end
 
 """
-Per-step minimum and maximum limits of `device` for the constraint `T`, as two vectors over
-the time steps. The default repeats [`get_min_max_limits`](@ref) at every step. A formulation
-whose limits change by step implements this method. `fill_slacked_range_constraints!` still
-reads the static [`get_min_max_limits`](@ref) (branch ratings only), so it has no per-step limits.
+Extension point: the ramp limits `(up, down)` of `component` for the constraint `T` under the
+formulation `W`, per minute on the system base. The ramp builders call it only when
+[`has_ramp_limits`](@ref) is `true`. The method must return an `UpDown`
+(`(up = ..., down = ...)` with `Float64` values). The ramp builders assert this type.
 """
-function get_min_max_limit_values(
+function get_ramp_limits(
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{T},
+    ::Type{W},
+) where {T <: ConstraintType, W <: AbstractDeviceFormulation}
+    error(
+        "`get_ramp_limits` not implemented for component $(typeof(component)), \
+        constraint $T, formulation $W. Implement it in the downstream package (e.g. POM).",
+    )
+end
+
+"""
+Extension point: the `(min, max)` bounds of the variable `V` of `component` under the
+formulation `F`. The quadratic cost code reads them to check that the cost is monotonic.
+"""
+function get_variable_cost_bounds(
+    ::Type{V},
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{F},
+) where {V <: VariableType, F <: AbstractDeviceFormulation}
+    error(
+        "`get_variable_cost_bounds` not implemented for component $(typeof(component)), \
+        variable $V, formulation $F. Implement it in the downstream package (e.g. POM).",
+    )
+end
+
+"""
+Per-step minimum and maximum bounds of `device` for the constraint `T`, as two vectors over
+the time steps. The default repeats [`get_min_max_bounds`](@ref) at every step. A formulation
+whose bounds change by step implements this method. `fill_slacked_range_constraints!` still
+reads the static [`get_min_max_bounds`](@ref) (branch ratings only), so it has no per-step bounds.
+"""
+function get_min_max_bound_values(
     container::OptimizationContainer,
     ::Type{T},
     device::V,
@@ -340,7 +356,7 @@ function get_min_max_limit_values(
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
 }
-    limits = get_min_max_limits(device, T, W)
+    limits = get_min_max_bounds(device, T, W)
     n = length(get_time_steps(container))
     return (min = fill(Float64(limits.min), n), max = fill(Float64(limits.max), n))
 end
@@ -348,23 +364,21 @@ end
 """
 Extension point: variable cost.
 
-The one exception where it isn't just `get_variable(cost)`: storage devices, where we
-need to map `ActivePower{In/Out}` to {charge/discharge} variable cost.
+A downstream package gives a method for its cost types. Storage devices map
+`ActivePower{In/Out}` to the charge or discharge variable cost.
 """
 function variable_cost(
     cost::IS.DeviceParameter,
-    ::Type{<:VariableType},
-    ::Type{<:IS.InfrastructureSystemsComponent},
-    ::Type{<:AbstractDeviceFormulation},
-)
-    return get_variable_cost(cost)
+    ::Type{U},
+    ::Type{C},
+    ::Type{V},
+) where {
+    U <: VariableType,
+    C <: IS.InfrastructureSystemsComponent,
+    V <: AbstractDeviceFormulation,
+}
+    error("variable_cost is not implemented for $(typeof(cost)), $C, $U and $V")
 end
-
-"""
-Extension point: read the primary variable cost from an operation-cost object.
-POM provides methods (typically delegating to `PSY.get_variable`).
-"""
-function get_variable_cost end
 
 variable_cost(
     ::Nothing,
@@ -400,9 +414,3 @@ Component type associated with network duals. Returns ACBus when passed in `noth
 Only called in a single spot in `add_constraint_dual!` for the network model.
 """
 function component_for_network_dual end
-
-"""
-Component type associated with hvdc interpolation constraints. Returns DCBus when passed in
-`nothing`. Only called in a single spot in `incremental.jl`.
-"""
-function component_for_hvdc_interpolation end

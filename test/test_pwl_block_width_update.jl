@@ -1,7 +1,7 @@
 """
 Regression test for the stale PWL block-offer width defect.
 
-`add_pwl_block_offer_constraints!` (`objective_function_pwl_delta.jl`) builds each
+`add_pwl_block_constraints!` (`objective_function_pwl_delta.jl`) builds each
 block-width upper bound `δ_k <= breakpoints[k+1] - breakpoints[k]` and discards the
 `ConstraintRef`. Block-offer delta variables are created with `upper_bound = Inf`, so
 that discarded row is their only upper bound. In a recurrent solve, updating the
@@ -53,7 +53,7 @@ end
 @testset "Stale PWL block-offer width after a recurrent-solve breakpoint update" begin
     time_steps = 1:1
     names = ["gen1"]
-    base_power = 100.0
+    global_normalization_constant = 100.0
 
     # Same slopes for both periods: isolates the width defect from the (already
     # correct) slope-update path.
@@ -70,13 +70,21 @@ end
     dispatch_mw = 90.0
 
     # The width constraint's RHS lives in system per-unit, the same conversion
-    # `_fill_pwl_data_from_arrays!` applies at build time (`NaturalUnit`, device and
-    # system base powers equal here, so this is dividing by `base_power`).
-    to_pu_breakpoints(bp) = first(
-        IOM.get_piecewise_curve_per_system_unit(
-            bp, slopes, IS.NaturalUnit(), base_power, base_power))
+    # `add_pwl_cost_term!` applies at build time (`NaturalUnit`: the units scaling
+    # multiplier is `global_normalization_constant`).
+    to_pu_breakpoints(bp) =
+        first(
+            IOM.get_piecewise_curve_per_system_unit(
+                bp,
+                slopes,
+                global_normalization_constant,
+            ),
+        )
 
-    container = make_test_container(time_steps; base_power = base_power)
+    container = make_test_container(
+        time_steps;
+        global_normalization_constant = global_normalization_constant,
+    )
     add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", 1)
     add_test_expression!(
         container, IOM.ProductionCostExpression, MockThermalGen, names, time_steps)
@@ -86,11 +94,10 @@ end
     setup_delta_pwl_parameters!(
         container, MockThermalGen, names, slopes_mat, bp_mat, time_steps)
 
-    device = make_mock_thermal("gen1"; base_power = base_power)
+    device = make_mock_thermal("gen1"; base_power = global_normalization_constant)
     cost_fn = _make_ts_incremental_cost_curve()
 
-    IOM.add_variable_cost_to_objective!(
-        container, TestVariableType, device, cost_fn, TestDeviceFormulation)
+    add_mock_pwl_cost_term!(MockCostSense(), container, device, TestVariableType, cost_fn)
 
     jm = IOM.get_jump_model(container)
     p = IOM.get_variable(container, TestVariableType, MockThermalGen)
@@ -100,7 +107,7 @@ end
     obj = IOM.get_objective_expression(container)
     variant = IOM.get_variant_terms(obj)
     JuMP.@objective(jm, JuMP.MOI.MIN_SENSE, variant)
-    JuMP.fix(p["gen1", 1], dispatch_mw / base_power; force = true)
+    JuMP.fix(p["gen1", 1], dispatch_mw / global_normalization_constant; force = true)
 
     JuMP.optimize!(jm)
     @test JuMP.termination_status(jm) == JuMP.MOI.OPTIMAL
@@ -110,7 +117,7 @@ end
 
     # Direct mechanism check: the per-block width `ConstraintRef` is reachable and
     # mutable through the sparse width container, keyed (name, block, t).
-    WidthType = IOM._block_width_constraint(IOM.IncrementalOffer())
+    WidthType = IOM.get_block_width_constraint(IOM.get_block_constraint(MockCostSense()))
     width_container = IOM.get_constraint(container, WidthType, MockThermalGen)
     block_one_ref = width_container[("gen1", 1, 1)]
     pu_breakpoints_a = to_pu_breakpoints(breakpoints_a)
@@ -128,7 +135,7 @@ end
     # lives in IOM and cannot exercise PSI's parameter-update code, so it performs the
     # width-RHS update the same way that updater does: `JuMP.set_normalized_rhs` on
     # each block's stored ref, driven by the new breakpoint values.
-    BPParam = IOM._breakpoint_param(IOM.IncrementalOffer())
+    BPParam = IOM.get_breakpoint_parameter(MockCostSense())
     bp_param_container = IOM.get_parameter(container, BPParam, MockThermalGen)
     for (k, bp) in enumerate(breakpoints_b)
         IOM.set_parameter!(bp_param_container, jm, bp, "gen1", k, 1)

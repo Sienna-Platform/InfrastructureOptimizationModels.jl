@@ -55,7 +55,6 @@ Defaults to `false`; thermal unit commitment formulations return `true`.
 Downstream packages extend it as `IOM.uses_commitment_formulation`.
 """
 uses_commitment_formulation(::Type{<:AbstractDeviceFormulation}) = false
-uses_commitment_formulation(::Type{<:AbstractThermalUnitCommitment}) = true
 
 """
 Trait function: does device type `T` use commitment (on/off) variables?
@@ -78,7 +77,7 @@ function _get_sos_value(
     ::Type{V},
     component::T,
 ) where {T <: IS.InfrastructureSystemsComponent, V <: AbstractDeviceFormulation}
-    if get_must_run(component)
+    if skip_proportional_cost(component)
         return SOSStatusVariable.NO_VARIABLE
     elseif has_container_key(container, OnStatusParameter, T)
         return SOSStatusVariable.PARAMETER
@@ -160,8 +159,8 @@ end
 The on status of `component` at step `t` under device formulation `F`:
 
   - the component status (see [`get_component_statuses`](@ref)) for a component that is
-    always committed (see [`get_must_run`](@ref)), which is committed whenever it is
-    active;
+    always committed (see [`skip_proportional_cost`](@ref)), which is committed whenever it
+    is active;
   - otherwise the `OnStatusParameter` value scaled by the component status when the
     container holds that parameter;
   - otherwise the commitment variable `on_var_type` when the formulation commits the
@@ -259,8 +258,8 @@ Implement the constraints for PWL variables for Compact form. That is:
 ```
 
 where ``on_t`` is the on status of [`get_on_status`](@ref): the commitment, or the component
-status for an always-committed component (`must_run = true`). ``P_{\\min}`` is the static
-minimum unless the device implements [`get_min_active_power_values`](@ref).
+status for an always-committed component (`must_run = true`). ``P_{\\min}`` is the
+per-step minimum from [`get_pwl_anchor_points`](@ref).
 
 For standard form, use `_add_pwl_constraint_standard!` instead.
 """
@@ -467,7 +466,7 @@ end
 """
 Add the PWL linking and normalization rows at every time step. The variable type selects the
 form: `PowerAboveMinimumVariable` holds the output above `P_min`, so its rows add `P_min_t·on_t`
-with the per-step minimum from [`get_min_active_power_values`](@ref).
+with the per-step minimum from [`get_pwl_anchor_points`](@ref).
 """
 function _add_pwl_linking!(
     container::OptimizationContainer,
@@ -494,7 +493,7 @@ function _add_pwl_linking!(
     sos_status::SOSStatusVariable.Value,
     power_variables,
 )
-    p_min = get_min_active_power_values(container, component)
+    p_min = get_pwl_anchor_points(container, component, PowerAboveMinimumVariable)
     name = get_name(component)
     for t in get_time_steps(container)
         _add_pwl_constraint_compact!(

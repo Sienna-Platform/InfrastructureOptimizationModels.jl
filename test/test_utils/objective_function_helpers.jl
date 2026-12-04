@@ -17,16 +17,21 @@ Returns container with time_steps already set.
 """
 function make_test_container(
     time_steps::UnitRange{Int};
-    base_power = 100.0,
+    global_normalization_constant = 100.0,
     resolution = Dates.Hour(1),
 )
-    sys = MockSystem(base_power)
+    sys = MockSystem(global_normalization_constant)
     settings = IOM.Settings(
         sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = resolution,
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        JuMP.Model(),
+        MockDeterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     return container
 end
@@ -135,6 +140,90 @@ function add_test_parameter!(
 end
 
 """
+Build a container with a `TestVariableType` variable and a `ProductionCostExpression`
+container for one `MockThermalGen`. Returns `(container, component)`. Base power is 100.
+"""
+function setup_pwl_driver_container(name::String; steps::Int = 3)
+    time_steps = 1:steps
+    container = make_test_container(time_steps; global_normalization_constant = 100.0)
+    for t in time_steps
+        add_test_variable!(container, TestVariableType, MockThermalGen, name, t)
+    end
+    add_test_expression!(
+        container, IOM.ProductionCostExpression, MockThermalGen, [name], time_steps)
+    return container, make_mock_thermal(name)
+end
+
+"""
+A static incremental cost curve with two blocks of 50 MW. Slopes are `[10, 20]` when
+`convex` and `[20, 10]` otherwise. The first breakpoint is `start` MW.
+"""
+function make_pwl_test_curve(; convex::Bool = true, start::Float64 = 0.0)
+    slopes = [10.0, 20.0]
+    if !convex
+        reverse!(slopes)
+    end
+    return IS.CostCurve(
+        IS.PiecewiseIncrementalCurve(0.0, [start, start + 50.0, start + 100.0], slopes),
+    )
+end
+
+"""
+Add the delta PWL cost term of a mock component under the formulation `F`. The mock hooks
+give the anchor points and the offset multipliers. The default formulation has an offset in
+the linking row, and a component with no offset data has zero multipliers.
+"""
+function add_mock_pwl_cost_term!(
+    sense::IOM.AbstractPiecewiseLinearCostSense,
+    container::IOM.OptimizationContainer,
+    component::C,
+    ::Type{V},
+    curve::IS.CostCurve,
+    ::Type{F} = TestDeviceFormulation,
+) where {C <: AbstractMockDevice, V <: IOM.VariableType, F <: IOM.AbstractDeviceFormulation}
+    m = mock_units_scaling_multiplier(container, component, IS.get_power_units(curve))
+    IOM.add_pwl_cost_term!(sense, container, component, V, F, curve, m)
+    return
+end
+
+"""
+Add the delta PWL cost term of a mock component with the given offset data of the linking
+row. The function removes the offset data after the build.
+"""
+function add_mock_pwl_cost_term!(
+    sense::IOM.AbstractPiecewiseLinearCostSense,
+    container::IOM.OptimizationContainer,
+    component::C,
+    ::Type{V},
+    curve::IS.CostCurve,
+    anchor_points::Vector{Float64},
+    offset_multipliers::Vector,
+    ::Type{F} = TestDeviceFormulation,
+) where {C <: AbstractMockDevice, V <: IOM.VariableType, F <: IOM.AbstractDeviceFormulation}
+    MOCK_PWL_OFFSET_DATA[get_name(component)] = (anchor_points, offset_multipliers)
+    try
+        add_mock_pwl_cost_term!(sense, container, component, V, curve, F)
+    finally
+        delete!(MOCK_PWL_OFFSET_DATA, get_name(component))
+    end
+    return
+end
+
+# The system base power in the units of a cost curve, as a downstream package computes it.
+mock_units_scaling_multiplier(::IOM.OptimizationContainer, ::Any, ::IS.SystemBaseUnit) =
+    1.0
+mock_units_scaling_multiplier(
+    container::IOM.OptimizationContainer,
+    component::Any,
+    ::IS.ComponentBaseUnit,
+) = IOM.get_global_normalization_constant(container) / get_base_power(component)
+mock_units_scaling_multiplier(
+    container::IOM.OptimizationContainer,
+    ::Any,
+    ::IS.NaturalUnit,
+) = IOM.get_global_normalization_constant(container)
+
+"""
 Populate slope + breakpoint parameter containers for delta PWL testing.
 
 # Arguments
@@ -144,7 +233,7 @@ Populate slope + breakpoint parameter containers for delta PWL testing.
 - `slopes`: Matrix of slope Vectors, size (n_devices × n_times)
 - `breakpoints`: Matrix of breakpoint Vectors, size (n_devices × n_times)
 - `time_steps`: time step range
-- `dir`: OfferDirection (default IncrementalOffer)
+- `sense`: piecewise linear cost sense (default `MockCostSense()`)
 """
 # NOTE: assumes time_steps starts at 1 (slopes/breakpoints matrices are indexed directly by t)
 function setup_delta_pwl_parameters!(
@@ -154,7 +243,7 @@ function setup_delta_pwl_parameters!(
     slopes::Matrix{Vector{Float64}},
     breakpoints::Matrix{Vector{Float64}},
     time_steps::UnitRange{Int};
-    dir::IOM.OfferDirection = IOM.IncrementalOffer(),
+    sense::IOM.AbstractPiecewiseLinearCostSense = MockCostSense(),
 ) where {C <: IS.InfrastructureSystemsComponent}
     # Handle varying tranche counts: pad to the maximum across all devices and times.
     # Slopes are padded with 0.0, breakpoints with the last value (so dx = 0),
@@ -164,8 +253,8 @@ function setup_delta_pwl_parameters!(
     @assert maximum(length, breakpoints) == n_points ||
             maximum(length, breakpoints) == n_segments + 1
 
-    SlopeParam = IOM._slope_param(dir)
-    BPParam = IOM._breakpoint_param(dir)
+    SlopeParam = IOM.get_slope_parameter(sense)
+    BPParam = IOM.get_breakpoint_parameter(sense)
 
     # Build 3D slope array: (names × segments × time)
     slope_vals = zeros(Float64, length(names), n_segments, length(time_steps))

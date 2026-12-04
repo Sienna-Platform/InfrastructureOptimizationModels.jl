@@ -13,9 +13,9 @@ mutable struct ModelInternal{T <: AbstractOptimizationContainer}
     # Concrete value type (not `<:TimeSeriesCache`, a UnionAll field) — matches what
     # the constructor builds; reads happen per parameter per solve step.
     time_series_cache::Dict{TimeSeriesCacheKey, TimeSeriesCache}
-    # One reader per (time series type, name, resolution), built on first use.
+    # One reader per (time series type, name, resolution, interval), built on first use.
     time_series_readers::Dict{
-        Tuple{Type, String, Dates.Millisecond},
+        Tuple{Type, String, Dates.Millisecond, Dates.Millisecond},
         Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
     }
     recorders::Vector{Symbol}
@@ -43,7 +43,7 @@ function ModelInternal(
         nothing,
         Dict{TimeSeriesCacheKey, TimeSeriesCache}(),
         Dict{
-            Tuple{Type, String, Dates.Millisecond},
+            Tuple{Type, String, Dates.Millisecond, Dates.Millisecond},
             Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
         }(),
         recorders,

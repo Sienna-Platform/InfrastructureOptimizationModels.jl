@@ -45,53 +45,27 @@ function add_variable_cost!(
     V <: AbstractDeviceFormulation,
 }
     for d in devices
-        op_cost_data = get_operation_cost(d)
-        add_variable_cost_to_objective!(container, U, d, op_cost_data, V)
-        add_vom_cost_to_objective!(container, U, d, op_cost_data, V)
+        add_variable_cost_per_device!(container, U, d, V)
     end
     return
 end
 
-##################################
-########## VOM Cost ##############
-##################################
-
-# called in value_curve_cost.jl and above in ActivePowerVariable cost.
-function add_vom_cost_to_objective!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component::C,
-    op_cost::IS.DeviceParameter,
+"""
+Extension point: add the variable cost and the VOM cost of one device to the objective.
+A downstream package reads the operation cost of the device and adds the variable cost
+and the VOM cost terms.
+"""
+function add_variable_cost_per_device!(
+    ::OptimizationContainer,
     ::Type{U},
+    ::C,
+    ::Type{V},
 ) where {
-    T <: VariableType,
-    U <: AbstractDeviceFormulation,
     C <: IS.InfrastructureSystemsComponent,
+    U <: VariableType,
+    V <: AbstractDeviceFormulation,
 }
-    variable_cost_data = variable_cost(op_cost, T, C, U)
-    power_units = IS.get_power_units(variable_cost_data)
-    cost_term = IS.get_proportional_term(IS.get_vom_cost(variable_cost_data))
-    add_proportional_cost_invariant!(
-        container, T, component, cost_term, power_units, 1.0, VOMCostExpression)
-    return
-end
-
-# FIXME move, thin wrapper around add_variable_cost_to_objective!.
-
-function add_variable_cost_to_objective!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component::C,
-    op_cost::IS.DeviceParameter,
-    ::Type{U},
-) where {
-    T <: VariableType,
-    U <: AbstractDeviceFormulation,
-    C <: IS.InfrastructureSystemsComponent,
-}
-    variable_cost_data = variable_cost(op_cost, T, C, U)
-    add_variable_cost_to_objective!(container, T, component, variable_cost_data, U)
-    return
+    error("add_variable_cost_per_device! is not implemented for $C, $U and $V")
 end
 
 ##################################################
@@ -125,9 +99,6 @@ function _add_time_varying_fuel_variable_cost!(
     end
     return
 end
-
-# Used for dispatch (on/off decision) for devices where operation_cost::Union{MarketBidCost, FooCost}
-# currently: ThermalGen, ControllableLoad subtypes.
 
 # FIXME only called in POM, device specific code.
 function _onvar_cost(::IS.CostCurve{IS.PiecewisePointCurve})

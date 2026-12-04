@@ -332,7 +332,7 @@ end
 # order produced by the `add_*_parameter_container!` builders.
 #
 # 2D scalar path: covers Float64 and Tuple{Vararg{Float64}} eltypes (the latter is
-# used by piecewise-cost MarketBid parameters whose storage is a Matrix of tuples).
+# used by piecewise cost parameters whose storage is a Matrix of tuples).
 @inline function _set_parameter_at!(
     parent_param::Array{T, 2},
     ::JuMP.Model,

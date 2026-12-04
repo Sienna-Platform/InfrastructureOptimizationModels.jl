@@ -47,9 +47,9 @@ function round_to_zero_or_one!(
     return expr
 end
 
-function write_data(base_power::Float64, save_path::String)
+function write_data(global_normalization_constant::Float64, save_path::String)
     open(joinpath(save_path, "base_power.json"), "w") do io
-        JSON.json(io, base_power)
+        JSON.json(io, global_normalization_constant)
     end
     return
 end
@@ -116,16 +116,26 @@ function to_matrix(array::DenseAxisArray)
     error("Converting type = $(typeof(array)) to a matrix is not supported.")
 end
 
+# The steps from 1 to the latest step with an entry. A step after the latest entry has no
+# trace in the array; callers that know the model's time steps pass them instead.
+_sparse_time_steps(array::SparseAxisArray{T, N}) where {T, N} =
+    1:maximum(k -> k[N], keys(array.data); init = 0)
+
+# One row per step of `time_steps` and one column per entry of `columns`; a missing
+# (column, step) entry is NaN, so each value stays on the row of its own step.
 function _to_matrix(
     array::SparseAxisArray{T, N, K},
     columns,
+    time_steps::UnitRange{Int},
 ) where {T, N, K <: NTuple{N, Any}}
-    # Map non-contiguous time values to dense rows; fill missing (col, time) with NaN.
-    sorted_times = sort!(collect(Set{Int}(k[N] for k in keys(array.data))))
-    row_index = Dict(t => i for (i, t) in enumerate(sorted_times))
-    data = Matrix{Float64}(undef, length(sorted_times), length(columns))
-    for (ix, col) in enumerate(columns), t in sorted_times
-        data[row_index[t], ix] = get(array.data, (col..., t), NaN)
+    for k in keys(array.data)
+        k[N] in time_steps || throw(
+            ArgumentError("Entry $k has a time step outside the time steps $time_steps."),
+        )
+    end
+    data = Matrix{Float64}(undef, length(time_steps), length(columns))
+    for (ix, col) in enumerate(columns), (row, t) in enumerate(time_steps)
+        data[row, ix] = get(array.data, (col..., t), NaN)
     end
     return data
 end
@@ -135,7 +145,35 @@ function to_matrix(array::SparseAxisArray{T, N, K}) where {T, N, K <: NTuple{N, 
     # TODO: I don't understand why we have two mechanisms of creating columns.
     # Why does get_column_names_from_axis_array rely on encode_tuple_to_column?
     columns = sort!(unique!([k[1:(N - 1)] for k in keys(array.data)]))
-    return _to_matrix(array, columns)
+    return _to_matrix(array, columns, _sparse_time_steps(array))
+end
+
+_to_dense_output(array, ::UnitRange{Int}) = array
+
+# The stores and the output readers hold a sparse result as a 2D dense array: one column
+# per label `get_column_names_from_axis_array` gives it, which are the labels and order
+# `initialize_storage!` allocates, and one row per step of `time_steps`.
+function _to_dense_output(
+    array::SparseAxisArray{T, N, K},
+    time_steps::UnitRange{Int},
+) where {T, N, K <: NTuple{N, Any}}
+    labels = Vector{String}(only(get_column_names_from_axis_array(array)))
+    column_of_label = Dict{String, Tuple}()
+    for k in keys(array.data)
+        column = k[1:(N - 1)]
+        label = encode_tuple_to_column(column)
+        existing = get!(column_of_label, label, column)
+        if existing != column
+            throw(
+                ArgumentError(
+                    "Entries $existing and $column share the column label \"$label\".",
+                ),
+            )
+        end
+    end
+    columns = [column_of_label[label] for label in labels]
+    matrix = _to_matrix(array, columns, time_steps)
+    return DenseAxisArray(permutedims(matrix), labels, time_steps)
 end
 
 """
@@ -278,7 +316,7 @@ function to_dataframe(
     # separately diverges for mixed-type keys (`("a",2)<("a",10)` but `"a__10"<"a__2"`).
     tuple_columns = sort!(unique!([k[1:(N - 1)] for k in keys(array.data)]))
     return DataFrame(
-        _to_matrix(array, tuple_columns),
+        _to_matrix(array, tuple_columns, _sparse_time_steps(array)),
         encode_tuple_to_column.(tuple_columns),
     )
 end

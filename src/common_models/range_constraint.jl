@@ -8,7 +8,7 @@ Constructs min/max range constraints from a device variable or range expression:
 
 ``` limits.min[t] * status[name, t] <= variable[name, t] <= limits.max[t] * status[name, t] ```
 
-where `limits` are the per-step values of [`get_min_max_limit_values`](@ref) and `status` is
+where `limits` are the per-step values of [`get_min_max_bound_values`](@ref) and `status` is
 the component status of [`get_component_statuses`](@ref) (`1.0` unless a downstream package
 declares statuses). An inactive component is therefore bounded to zero. A variable that stays
 free while its component is inactive (its type is not [`fixed_when_inactive`](@ref)), such as
@@ -101,7 +101,7 @@ function _add_bound_range_constraints_impl!(
 
     for device in devices
         ci_name = IS.get_name(device)
-        limit_values = get_min_max_limit_values(container, T, device, model)
+        limit_values = get_min_max_bound_values(container, T, device, model)
         for t in time_steps
             add_range_bound_constraint!(
                 dir, jump_model, con, ci_name, t,
@@ -187,7 +187,7 @@ function fill_slacked_range_constraints!(
     jump_model = get_jump_model(container)
     for device in devices
         name = IS.get_name(device)
-        limits = get_min_max_limits(device, T, W)
+        limits = get_min_max_bounds(device, T, W)
         for t in time_steps
             ub_lhs =
                 isnothing(slack_ub) ? array[name, t] : array[name, t] - slack_ub[name, t]
@@ -289,7 +289,7 @@ function add_semicontinuous_range_constraints!(
 end
 
 # The bound scales by the `OnVariable` of each component in its axis. A component absent from
-# that axis must be always committed (see `get_must_run`), and its bound scales by its
+# that axis must be always committed (see `skip_variable`), and its bound scales by its
 # status instead.
 # `meta_suffix` is appended to the default constraint meta so callers can stack a second
 # OnVariable-keyed bound alongside another bound constraint (e.g. a reservation-keyed
@@ -318,9 +318,9 @@ function _add_semicontinuous_bound_range_constraints_impl!(
 
     for device in devices
         ci_name = IS.get_name(device)
-        limit_values = get_min_max_limit_values(container, T, device, model)
+        limit_values = get_min_max_bound_values(container, T, device, model)
         has_commitment = ci_name in committed
-        if !has_commitment && !get_must_run(device)
+        if !has_commitment && !skip_variable(OnVariable, device, W)
             throw(
                 IS.ConflictingInputsError(
                     "$(ci_name) has no $(nameof(OnVariable)) for its semicontinuous \
@@ -385,7 +385,7 @@ function add_reserve_bound_range_constraints!(
 
     for device in devices
         ci_name = IS.get_name(device)
-        limit_values = get_min_max_limit_values(container, T, device, model)
+        limit_values = get_min_max_bound_values(container, T, device, model)
         for t in time_steps
             bin = invert_binary ? (1 - varbin[ci_name, t]) : varbin[ci_name, t]
             bound =
@@ -451,7 +451,7 @@ expression `U` and the right-hand side is built from the parameter `P`. The righ
 depends on the parameter family:
 
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
-  - `P <: EventParameter`: `get_max_active_power(device) * parameter[name, t]`
+  - `P <: EventParameter`: `get_min_max_bounds(device, T, W).max * parameter[name, t]`
   - `P <: TimeSeriesParameter`: `multiplier[name, t] * parameter_column[t]`, and only devices
     that own the time series named in `get_time_series_names(model)[P]` are constrained.
 
@@ -495,7 +495,7 @@ expression `U` and the right-hand side is built from the parameter `P`. The righ
 depends on the parameter family:
 
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
-  - `P <: EventParameter`: `get_max_active_power(device) * parameter[name, t]`
+  - `P <: EventParameter`: `get_min_max_bounds(device, T, W).max * parameter[name, t]`
   - `P <: TimeSeriesParameter`: `multiplier[name, t] * parameter_column[t]`, and only devices
     that own the time series named in `get_time_series_names(model)[P]` are constrained.
 
@@ -567,7 +567,7 @@ function _add_parameterized_bound_range_constraints_impl!(
         container, T, V, names, time_steps; meta = constraint_meta(dir))
 
     _bound_range_with_parameter!(
-        container, dir, constraint, array, P, devices, model; statuses = statuses)
+        container, T, dir, constraint, array, P, devices, model; statuses = statuses)
     return
 end
 
@@ -592,13 +592,14 @@ function _add_parameterized_bound_range_constraints_impl!(
         container, T, V, names, time_steps; meta = constraint_meta(dir))
 
     _bound_range_with_parameter!(
-        container, dir, constraint, array, P, devices, model; statuses = statuses)
+        container, T, dir, constraint, array, P, devices, model; statuses = statuses)
     return
 end
 
 # Unified internal function - generic ParameterType
 function _bound_range_with_parameter!(
     container::OptimizationContainer,
+    ::Type{T},
     dir::BoundDirection,
     constraint_container::JuMPConstraintArray,
     lhs_array,
@@ -607,6 +608,7 @@ function _bound_range_with_parameter!(
     ::DeviceModel{V, W};
     statuses::AbstractComponentStatuses = get_component_statuses(container, V),
 ) where {
+    T <: ConstraintType,
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
@@ -632,6 +634,7 @@ abstract type EventParameter <: ParameterType end
 # concrete types out of IOM.
 function _bound_range_with_parameter!(
     container::OptimizationContainer,
+    ::Type{T},
     dir::BoundDirection,
     constraint_container::JuMPConstraintArray,
     lhs_array,
@@ -640,6 +643,7 @@ function _bound_range_with_parameter!(
     ::DeviceModel{V, W};
     statuses::AbstractComponentStatuses = get_component_statuses(container, V),
 ) where {
+    T <: ConstraintType,
     P <: EventParameter,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
@@ -647,12 +651,14 @@ function _bound_range_with_parameter!(
     param_array = get_parameter_array(container, P, V)
     jump_model = get_jump_model(container)
     time_steps = axes(constraint_container)[2]
-    for device in devices, t in time_steps
-        ub = get_max_active_power(device)
+    for device in devices
         name = IS.get_name(device)
-        rhs = (ub * get_component_status(statuses, name, t)) * param_array[name, t]
-        constraint_container[name, t] =
-            _make_bound_constraint(dir, jump_model, lhs_array[name, t], rhs)
+        ub = get_min_max_bounds(device, T, W).max
+        for t in time_steps
+            rhs = (ub * get_component_status(statuses, name, t)) * param_array[name, t]
+            constraint_container[name, t] =
+                _make_bound_constraint(dir, jump_model, lhs_array[name, t], rhs)
+        end
     end
     return
 end
@@ -660,6 +666,7 @@ end
 # TimeSeriesParameter variant - handles time series lookup
 function _bound_range_with_parameter!(
     container::OptimizationContainer,
+    ::Type{T},
     dir::BoundDirection,
     constraint_container::JuMPConstraintArray,
     lhs_array,
@@ -668,6 +675,7 @@ function _bound_range_with_parameter!(
     model::DeviceModel{V, W};
     statuses::AbstractComponentStatuses = get_component_statuses(container, V),
 ) where {
+    T <: ConstraintType,
     P <: TimeSeriesParameter,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
@@ -707,34 +715,38 @@ statuses with `_bound_statuses`.
 """
 function lower_bound_range_with_parameter!(
     container::OptimizationContainer,
+    ::Type{T},
     constraint_container::JuMPConstraintArray,
     lhs_array,
     ::Type{P},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
 ) where {
+    T <: ConstraintType,
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
 }
     _bound_range_with_parameter!(
-        container, LowerBound(), constraint_container, lhs_array, P, devices, model)
+        container, T, LowerBound(), constraint_container, lhs_array, P, devices, model)
     return
 end
 
 function upper_bound_range_with_parameter!(
     container::OptimizationContainer,
+    ::Type{T},
     constraint_container::JuMPConstraintArray,
     lhs_array,
     ::Type{P},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
 ) where {
+    T <: ConstraintType,
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
 }
     _bound_range_with_parameter!(
-        container, UpperBound(), constraint_container, lhs_array, P, devices, model)
+        container, T, UpperBound(), constraint_container, lhs_array, P, devices, model)
     return
 end

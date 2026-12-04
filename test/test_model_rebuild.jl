@@ -28,7 +28,8 @@ function _rebuild_container(; recurrent = true, rebuild_model = false, time_step
         rebuild_model = rebuild_model,
         initial_time = DateTime("2024-01-01T00:00:00"),
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
     IOM.set_time_steps!(container, time_steps)
     set_built_for_recurrent_solves!(container, recurrent)
     return container
