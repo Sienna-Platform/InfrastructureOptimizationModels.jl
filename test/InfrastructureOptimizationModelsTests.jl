@@ -21,7 +21,6 @@ using HiGHS
 # Import InfrastructureSystems for logging utilities
 using InfrastructureSystems
 const IS = InfrastructureSystems
-const ISOPT = InfrastructureSystems.Optimization
 const IOM = InfrastructureOptimizationModels
 
 # Test directory path for includes

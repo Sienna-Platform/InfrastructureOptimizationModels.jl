@@ -32,33 +32,6 @@ import InfrastructureSystems.Simulation:
     get_run_status,
     set_run_status!
 
-# IS.Optimization imports: base types that remain in InfrastructureSystems
-# TODO: some of these are device specific enough to belong in POM.
-import InfrastructureSystems.Optimization:
-    AbstractOptimizationContainer,
-    OptimizationKeyType,
-    AbstractModelStoreParams,
-    # Key types - imported from IS.Optimization to avoid duplication
-    VariableType,
-    ConstraintType,
-    AuxVariableType,
-    ParameterType,
-    InitialConditionType,
-    ExpressionType,
-    ObjectiveFunctionParameter,
-    TimeSeriesParameter,
-    ConstructStage,
-    ArgumentConstructStage,
-    ModelConstructStage,
-    # Formulation abstract types
-    AbstractDeviceFormulation,
-    AbstractServiceFormulation,
-    AbstractReservesFormulation,
-    AbstractRenewableFormulation,
-    AbstractStorageFormulation,
-    AbstractLoadFormulation,
-    AbstractHVDCNetworkModel
-
 import InfrastructureSystems:
     @scoped_enum,
     TableFormat,
@@ -132,7 +105,6 @@ import PrettyTables
 # Type Aliases
 
 const IS = InfrastructureSystems
-const ISOPT = InfrastructureSystems.Optimization
 const MOI = MathOptInterface
 const MOIU = MathOptInterface.Utilities
 const MOPFM = MOI.FileFormats.Model
@@ -315,7 +287,7 @@ export ExpressionKey
 export AuxVarKey
 export ComponentPairKey
 
-# Abstract Key Types (from InfrastructureSystems.Optimization)
+# Abstract Key Types
 export VariableType
 export ConstraintType
 export AuxVariableType

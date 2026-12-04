@@ -1,11 +1,9 @@
 # Abstract type for feedforward
-# Note: ParameterType and TimeSeriesParameter are imported from InfrastructureSystems.Optimization
 abstract type AbstractAffectFeedforward end
 
 # Abstract type for sparse variables
 # Variables that subtype this use sparse arrays instead of dense arrays
 # This is used for piecewise linear variables and other sparse formulations
-# Note: VariableType is imported from InfrastructureSystems.Optimization
 abstract type SparseVariableType <: VariableType end
 abstract type InterpolationVariableType <: SparseVariableType end
 abstract type BinaryInterpolationVariableType <: SparseVariableType end
@@ -164,7 +162,7 @@ const IGNORABLE_FILES = [
 const OUTPUTS_DIR = "outputs"
 
 # Enums
-const ModelBuildStatus = ISOPT.ModelBuildStatus
+@scoped_enum(ModelBuildStatus, IN_PROGRESS = -1, BUILT = 0, FAILED = 1, EMPTY = 2,)
 const SimulationBuildStatus = IS.Simulation.SimulationBuildStatus
 
 const RunStatus = IS.Simulation.RunStatus
@@ -219,7 +217,7 @@ end
 
 # Base.convert(::Type{SimulationBuildStatus.Value}, val::String) =
 #     get_enum_value(SimulationBuildStatus, val)
-# Base.convert(::Type{ModelBuildStatus.Value}, val::String) = get_enum_value(ModelBuildStatus, val)
+Base.convert(::Type{ModelBuildStatus.Value}, val::String) = ModelBuildStatus.Value(val)
 # Base.convert(::Type{RunStatus.Value}, val::String) = get_enum_value(RunStatus, val)
 Base.convert(::Type{SOSStatusVariable.Value}, x::String) =
     get_enum_value(SOSStatusVariable.Value, x)
