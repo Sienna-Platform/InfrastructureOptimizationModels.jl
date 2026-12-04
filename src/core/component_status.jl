@@ -341,9 +341,12 @@ function _status_scaled_multiplier(
 ) where {P <: ParameterType, C}
     scaled_by_component_status(P) || return multiplier
     statuses = get_component_statuses(container, component_axis_type(C))
-    statuses isa AllComponentsActive && return multiplier
-    return _scale_by_statuses(statuses, key, multiplier)
+    return _apply_statuses(statuses, key, multiplier)
 end
+
+_apply_statuses(::AllComponentsActive, ::ParameterKey, multiplier) = multiplier
+_apply_statuses(statuses::AbstractComponentStatuses, key::ParameterKey, multiplier) =
+    _scale_by_statuses(statuses, key, multiplier)
 
 function _scale_by_statuses(
     statuses::AbstractComponentStatuses,

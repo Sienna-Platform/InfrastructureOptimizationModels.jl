@@ -331,11 +331,11 @@ end
             RampStepGen("B", (min = 1.0, max = 2.0), (up = 1.5 / 60, down = 1.5 / 60))
         # Default minimum 1.0: spread 1.0/60 is below the ramp rate, so the ramp does not bind.
         @test isempty(
-            IOM._get_ramp_constraint_devices(
+            IOM.default_ramp_constraint_devices(
                 container, TestConstraintType, [tight], default_model),
         )
         # Smallest per-step minimum 0.0: spread 2.0/60 exceeds the ramp rate, so keep it.
-        kept = IOM._get_ramp_constraint_devices(
+        kept = IOM.default_ramp_constraint_devices(
             container, TestConstraintType, [tight_step], step_model)
         @test length(kept) == 1
     end
@@ -358,6 +358,19 @@ end
     @testset "the ramp device filter is public" begin
         @test Base.Docs.hasdoc(IOM, :get_ramp_constraint_devices)
         @test Base.isexported(IOM, :get_ramp_constraint_devices)
+    end
+
+    @testset "default_ramp_constraint_devices is the default filter" begin
+        tight = RampMockGen("B", (min = 1.0, max = 2.0), (up = 1.5 / 60, down = 1.5 / 60))
+        loose = RampMockGen("C", (min = 0.0, max = 2.0), (up = 1.0 / 60, down = 1.0 / 60))
+        devices = [tight, loose]
+        container = _make_ramp_container(devices, time_steps)
+        @test IOM.default_ramp_constraint_devices(
+            container, TestConstraintType, devices, default_model) ==
+              IOM.get_ramp_constraint_devices(
+            container, TestConstraintType, devices, default_model)
+        @test :default_ramp_constraint_devices in names(IOM)
+        @test Base.Docs.hasdoc(IOM, :default_ramp_constraint_devices)
     end
 end
 
@@ -507,7 +520,7 @@ end
 
     @testset "ramp hooks select devices without thermal types" begin
         container = _make_ramp_container(devices, time_steps)
-        @test IOM._get_ramp_constraint_devices(
+        @test IOM.default_ramp_constraint_devices(
             container, TestConstraintType, devices, model) == [ramp]
     end
 
