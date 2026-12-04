@@ -199,3 +199,21 @@ using InfrastructureOptimizationModels
         @test IOM.get_formulation(model) == IOM.FixedOutput
     end
 end
+
+if !isdefined(InfrastructureOptimizationModelsTests, :NoComponentsSystem)
+    struct NoComponentsSystem <: IS.InfrastructureSystemsContainer end
+end
+
+# A MethodError message also names the types, so the first test of each pair checks the type.
+@testset "get_available_components default names the types" begin
+    device_model = IOM.DeviceModel(MockThermalGen, TestDeviceFormulation)
+    @test_throws ErrorException IOM.get_available_components(
+        device_model, NoComponentsSystem())
+    @test_throws r"MockThermalGen.*TestDeviceFormulation.*NoComponentsSystem" IOM.get_available_components(
+        device_model, NoComponentsSystem())
+    service_model = IOM.ServiceModel(MockReserve{MockUp}, MockReserveFormulation)
+    @test_throws ErrorException IOM.get_available_components(
+        service_model, NoComponentsSystem())
+    @test_throws r"MockReserve.*MockReserveFormulation.*NoComponentsSystem" IOM.get_available_components(
+        service_model, NoComponentsSystem())
+end

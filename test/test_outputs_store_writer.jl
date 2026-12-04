@@ -278,7 +278,7 @@ end
         no_entries =
             JuMP.Containers.SparseAxisArray(Dict{Tuple{String, String, Int}, Float64}())
         for t in (DateTime(2024, 1, 1), DateTime(2024, 1, 2))
-            IOM.write_output!(store, :x, key, t, t, no_entries)
+            IOM.write_output!(store, :x, key, t, t, IOM._to_dense_output(no_entries, 1:3))
         end
         dir = mktempdir()
         @test_logs (:info, r"no elements: TestVariableType__MockLabelOnlyType") _test_write(

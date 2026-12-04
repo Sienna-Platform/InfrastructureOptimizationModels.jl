@@ -79,31 +79,58 @@ function write_output!(
     array::Union{DenseAxisArray{Float64, 1}, DenseAxisArray{Float64, 2}},
 )
     container = get_data_field(store, get_store_container_type(key))
+    _check_output_labels(key, container[key], array)
     set_value!(container[key], array, index)
     set_last_recorded_row!(container[key], index)
     set_update_timestamp!(container[key], update_timestamp)
     return
 end
 
-# Sparse containers (e.g. reserve variables keyed `(service, device, t)`) are stored as
-# 2D dense with the non-time tuple flattened into encoded `"a__b"` columns, matching the
-# storage `initialize_storage!` allocated via `get_column_names_from_axis_array`. Columns
-# are ordered by their encoded string so the flattened matrix aligns with the
-# pre-allocated dataset's rows (`set_value!` copies positionally).
-function write_output!(
-    store::EmulationModelStore,
-    name::Symbol,
+# `set_value!` copies by position, so a write must carry the component labels the dataset
+# was allocated with, in the same order. A 1D array is indexed by time and has none.
+_check_output_labels(
+    ::OptimizationContainerKey,
+    ::InMemoryDataset,
+    ::DenseAxisArray{Float64, 1},
+) =
+    nothing
+
+function _check_output_labels(
     key::OptimizationContainerKey,
-    index::EmulationModelIndexType,
-    update_timestamp::Dates.DateTime,
-    array::SparseAxisArray{T, N, K},
-) where {T, N, K <: NTuple{N, Any}}
-    tuple_columns = unique!([k[1:(N - 1)] for k in keys(array.data)])
-    sort!(tuple_columns; by = encode_tuple_to_column)
-    matrix = _to_matrix(array, tuple_columns)
-    columns = encode_tuple_to_column.(tuple_columns)
-    dense = DenseAxisArray(permutedims(matrix), columns, 1:size(matrix, 1))
-    write_output!(store, name, key, index, update_timestamp, dense)
+    dataset::InMemoryDataset{2},
+    array::DenseAxisArray{Float64, 2},
+)
+    _check_axis_labels(key, axes(dataset.values, 1), axes(array, 1))
+    return
+end
+
+function _check_output_labels(
+    key::OptimizationContainerKey,
+    dataset::InMemoryDataset{3},
+    array::DenseAxisArray{Float64, 2},
+)
+    _check_axis_labels(key, axes(dataset.values, 1), axes(array, 1))
+    _check_axis_labels(key, axes(dataset.values, 2), axes(array, 2))
+    return
+end
+
+# Integer axes (e.g. bus numbers) are allocated as their string labels.
+_axis_labels(axis::AbstractVector{<:AbstractString}) = axis
+_axis_labels(axis::AbstractVector) = string.(axis)
+
+function _check_axis_labels(
+    key::OptimizationContainerKey,
+    allocated::AbstractVector,
+    written::AbstractVector,
+)
+    if _axis_labels(written) != _axis_labels(allocated)
+        throw(
+            ArgumentError(
+                "The labels written for $(encode_key_as_string(key)) differ from the " *
+                "labels its storage was allocated with.",
+            ),
+        )
+    end
     return
 end
 

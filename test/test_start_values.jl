@@ -32,7 +32,12 @@ function _warm_start_container(warm_start::Bool)
         resolution = Dates.Hour(1),
         warm_start = warm_start,
     )
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), IS.Deterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        JuMP.Model(),
+        IS.Deterministic;
+        mock_model_kwargs(sys)...,
+    )
     IOM.set_time_steps!(container, 1:2)
     return container
 end

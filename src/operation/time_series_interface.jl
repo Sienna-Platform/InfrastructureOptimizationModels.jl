@@ -89,8 +89,9 @@ end
 
 """
 The model's reader over every `T` series named `name` at the model resolution, built on
-first use. A forecast reader serves a `DecisionModel` window at each step; a static reader
-serves an `EmulationModel` value. `empty_time_series_cache!` drops the readers.
+first use. A forecast reader serves a `DecisionModel` window at each step and is narrowed
+to the model's interval when one is set; a static reader serves an `EmulationModel` value.
+`empty_time_series_cache!` drops the readers.
 """
 function get_time_series_reader!(
     model::AbstractOptimizationModel,
@@ -98,15 +99,19 @@ function get_time_series_reader!(
     name::String,
 ) where {T <: IS.TimeSeriesData}
     resolution = get_resolution(model)
+    # The settings interval, not the store's: the store substitutes the resolution for a
+    # single-window forecast's zero interval, which matches no stored forecast.
+    interval = get_interval(get_settings(model))
     readers = get_time_series_readers(get_internal(model))
     # The dict's values are abstractly typed, but `T` fixes which reader comes back.
     # Asserting it lets callers infer the concrete reader type and specialize on it.
-    return get!(readers, (T, name, resolution)) do
+    return get!(readers, (T, name, resolution, interval)) do
         _build_time_series_reader(
             get_system(model),
             T,
             name,
             resolution,
+            interval,
         )
     end::_time_series_reader_type(T)
 end
@@ -115,8 +120,22 @@ _time_series_reader_type(::Type{T}) where {T <: IS.Forecast} = IS.ForecastReader
 _time_series_reader_type(::Type{<:IS.StaticTimeSeries}) = IS.StaticTimeSeriesReader
 
 # Lazy readers return multi-dimensional windows as views, not copies.
-_build_time_series_reader(sys, ::Type{T}, name, resolution) where {T <: IS.Forecast} =
-    build_forecast_reader(sys, T; resolution = resolution, name = name, lazy = true)
+_build_time_series_reader(
+    sys,
+    ::Type{T},
+    name,
+    resolution,
+    interval,
+) where {T <: IS.Forecast} =
+    build_forecast_reader(
+        sys,
+        T;
+        resolution = resolution,
+        interval = _to_is_interval(interval),
+        name = name,
+        lazy = true,
+    )
 
-_build_time_series_reader(sys, ::Type{<:IS.StaticTimeSeries}, name, resolution) =
+# A static series has no interval.
+_build_time_series_reader(sys, ::Type{<:IS.StaticTimeSeries}, name, resolution, _) =
     build_static_time_series_reader(sys; resolution = resolution, name = name, lazy = true)

@@ -200,7 +200,7 @@ function outputs_metadata(
             store,
             params,
         ),
-        settings = settings_dict(settings, get_base_power(params)),
+        settings = settings_dict(settings, get_global_normalization_constant(params)),
         axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
         datasets = IS.OutputDataset[d for (_, d) in datasets],
         tables = [table],

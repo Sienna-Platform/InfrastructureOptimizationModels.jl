@@ -8,28 +8,23 @@ IOM._get_initial_condition_type(
     ::Type{RampTestFormulation},
 ) = MockInitialCondition
 
-IOM.get_ramp_limits(::MockThermalGen) = (up = 0.1, down = 0.2)
+IOM.has_ramp_limits(
+    ::MockThermalGen,
+    ::Type{TestConstraintType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = true
+IOM.get_ramp_limits(
+    ::MockThermalGen,
+    ::Type{TestConstraintType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = (up = 0.1, down = 0.2)
+IOM.get_min_max_bounds(
+    g::MockThermalGen,
+    ::Type{TestConstraintType},
+    ::Type{RampTestFormulation},
+) = g.active_power_limits
 
 @testset "Ramp constraints" begin
-    @testset "Initial on/off status for t=1 big-M" begin
-        # `_initial_on_status` derives the prior on/off status that gates the t=1 ramp
-        # big-M, mirroring the `2 - yprev - ycur` relaxation used for t ≥ 2. Without it
-        # the old `1 - ycur` bound made a unit started at t=1 from an off initial state
-        # infeasible whenever Pmin > ramp_up·dt.
-        # Non-recurrent build: power IC is a Float64, status is exact.
-        @test IOM._initial_on_status(0.0) == 0.0          # off
-        @test IOM._initial_on_status(0.5) == 1.0          # on
-        @test IOM._initial_on_status(IOM.ABSOLUTE_TOLERANCE / 2) == 0.0  # below tolerance -> off
-        @test IOM._initial_on_status(2.0 * IOM.ABSOLUTE_TOLERANCE) == 1.0
-
-        # Recurrent build: power IC is a parameter VariableRef whose value is unknown at
-        # build time. Conservatively reported as off (0.0) so the t=1 big-M fully relaxes
-        # — never reintroducing the start-up infeasibility.
-        m = JuMP.Model()
-        JuMP.@variable(m, p)
-        @test IOM._initial_on_status(p) == 0.0
-    end
-
     @testset "Expression-path ramp down limits the decrease in a solved model" begin
         time_steps = 1:2
         dev = make_mock_thermal("A")
@@ -41,7 +36,12 @@ IOM.get_ramp_limits(::MockThermalGen) = (up = 0.1, down = 0.2)
             time_series_cache_size = 0,
         )
         container =
-            IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+            IOM.OptimizationContainer(
+                settings,
+                nothing,
+                MockDeterministic;
+                mock_model_kwargs(mock_sys)...,
+            )
         IOM.set_time_steps!(container, time_steps)
         jump_model = IOM.get_jump_model(container)
         names = ["A"]
@@ -88,7 +88,10 @@ IOM.get_ramp_limits(::MockThermalGen) = (up = 0.1, down = 0.2)
 end
 
 # One unit (P_min 30, P_max 100), two hourly steps, the ramp limits defined above.
-function _semicontinuous_ramp_rows(::Type{U}) where {U <: IOM.VariableType}
+function _semicontinuous_ramp_rows(
+    ::Type{U},
+    ::Type{F} = RampTestFormulation,
+) where {U <: IOM.VariableType, F <: IOM.AbstractDeviceFormulation}
     device = make_mock_thermal("gen1"; limits = (min = 30.0, max = 100.0))
     time_steps = 1:2
     names = ["gen1"]
@@ -99,7 +102,12 @@ function _semicontinuous_ramp_rows(::Type{U}) where {U <: IOM.VariableType}
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     jump_model = IOM.get_jump_model(container)
     power = IOM.add_variable_container!(container, U, MockThermalGen, names, time_steps)
@@ -121,7 +129,7 @@ function _semicontinuous_ramp_rows(::Type{U}) where {U <: IOM.VariableType}
     ics = IOM.add_initial_condition_container!(
         container, MockInitialCondition(), MockThermalGen, names)
     ics[1] = IOM.InitialCondition(MockInitialCondition, device, 0.0)
-    model = IOM.DeviceModel(MockThermalGen, RampTestFormulation)
+    model = IOM.DeviceModel(MockThermalGen, F)
     IOM.add_semicontinuous_ramp_constraints!(
         container, TestConstraintType, U, [device], model, TestPowerModel)
     up = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "up")
@@ -141,6 +149,31 @@ end
     @test JuMP.normalized_coefficient(dn["gen1", 1], stop["gen1", 1]) ≈ -30.0
 end
 
+struct RampSkipStartFormulation <: IOM.AbstractDeviceFormulation end
+IOM._get_initial_condition_type(
+    ::Type{TestConstraintType},
+    ::Type{MockThermalGen},
+    ::Type{RampSkipStartFormulation},
+) = MockInitialCondition
+IOM.skip_variable(
+    ::Type{IOM.StartVariable},
+    ::MockThermalGen,
+    ::Type{RampSkipStartFormulation},
+) = true
+IOM.get_min_max_bounds(
+    g::MockThermalGen,
+    ::Type{TestConstraintType},
+    ::Type{RampSkipStartFormulation},
+) = g.active_power_limits
+
+@testset "a device that skips StartVariable gets no start/stop term" begin
+    up, dn, start, stop =
+        _semicontinuous_ramp_rows(IOM.ActivePowerVariable, RampSkipStartFormulation)
+    @test JuMP.normalized_coefficient(up["gen1", 1], start["gen1", 1]) == 0.0
+    up, dn, start, stop = _semicontinuous_ramp_rows(IOM.ActivePowerVariable)
+    @test JuMP.normalized_coefficient(up["gen1", 1], start["gen1", 1]) == -30.0
+end
+
 abstract type AbstractRampGen <: AbstractMockGenerator end
 struct RampMockGen <: AbstractRampGen
     name::String
@@ -152,12 +185,43 @@ struct RampStepGen <: AbstractRampGen
     limits::NamedTuple{(:min, :max), Tuple{Float64, Float64}}
     ramp::NamedTuple{(:up, :down), Tuple{Float64, Float64}}
 end
+struct RampHookGen <: AbstractRampGen
+    name::String
+    limits::NamedTuple{(:min, :max), Tuple{Float64, Float64}}
+    ramp::NamedTuple{(:up, :down), Tuple{Float64, Float64}}
+    has_ramp::Bool
+end
 struct RampPerStepFormulation <: IOM.AbstractDeviceFormulation end
 struct RampDefaultFormulation <: IOM.AbstractDeviceFormulation end
+struct RampKeepAllFormulation <: IOM.AbstractDeviceFormulation end
+IOM.get_ramp_constraint_devices(
+    ::IOM.OptimizationContainer,
+    ::Type{<:IOM.ConstraintType},
+    devices,
+    ::IOM.DeviceModel{RampMockGen, RampKeepAllFormulation},
+) = collect(devices)
 
 IS.get_name(g::AbstractRampGen) = g.name
-IOM.get_active_power_limits(g::AbstractRampGen) = g.limits
-IOM.get_ramp_limits(g::AbstractRampGen) = g.ramp
+IOM.has_ramp_limits(
+    ::AbstractRampGen,
+    ::Type{TestConstraintType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = true
+IOM.has_ramp_limits(
+    g::RampHookGen,
+    ::Type{TestConstraintType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = g.has_ramp
+IOM.get_ramp_limits(
+    g::AbstractRampGen,
+    ::Type{TestConstraintType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = g.ramp
+IOM.get_min_max_bounds(
+    g::AbstractRampGen,
+    ::Type{TestConstraintType},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = g.limits
 IOM._get_initial_condition_type(
     ::Type{TestConstraintType}, ::Type{<:AbstractRampGen},
     ::Type{
@@ -167,14 +231,28 @@ IOM._get_initial_condition_type(
 
 const RAMP_PMIN = [0.0, 1.0, 1.5]
 
-function IOM.get_min_active_power_values(
+function IOM.get_min_max_bound_values(
     container::IOM.OptimizationContainer,
-    ::RampStepGen,
-)
-    return RAMP_PMIN
+    ::Type{TestConstraintType},
+    device::RampStepGen,
+    ::IOM.DeviceModel{RampStepGen, W},
+) where {W <: IOM.AbstractDeviceFormulation}
+    return (min = RAMP_PMIN, max = fill(device.limits.max, length(RAMP_PMIN)))
 end
 
-function _make_ramp_container(device, time_steps)
+_make_ramp_container(device, time_steps) = _make_ramp_container([device], time_steps)
+
+function _set_initial_status!(container, devices::Vector{D}, values::Vector) where {D}
+    key = IOM.InitialConditionKey(
+        MockStatusInitialCondition, D, IOM.CONTAINER_KEY_EMPTY_META)
+    IOM.get_initial_conditions(container)[key] = [
+        IOM.InitialCondition(MockStatusInitialCondition, d, v) for
+        (d, v) in zip(devices, values)
+    ]
+    return
+end
+
+function _make_ramp_container(devices::Vector, time_steps)
     mock_sys = MockSystem(100.0)
     settings = IOM.Settings(
         mock_sys;
@@ -182,26 +260,33 @@ function _make_ramp_container(device, time_steps)
         resolution = Dates.Hour(1),
         time_series_cache_size = 0,
     )
-    container = IOM.OptimizationContainer(mock_sys, settings, nothing, MockDeterministic)
+    container = IOM.OptimizationContainer(
+        settings,
+        nothing,
+        MockDeterministic;
+        mock_model_kwargs(mock_sys)...,
+    )
     IOM.set_time_steps!(container, time_steps)
     jump_model = IOM.get_jump_model(container)
-    names = [IS.get_name(device)]
-    D = typeof(device)
+    names = [IS.get_name(d) for d in devices]
+    D = eltype(devices)
     for V in (IOM.ActivePowerVariable, IOM.StartVariable, IOM.StopVariable)
         var = IOM.add_variable_container!(container, V, D, names, time_steps)
-        for t in time_steps
-            var[names[1], t] = JuMP.@variable(jump_model)
+        for name in names, t in time_steps
+            var[name, t] = JuMP.@variable(jump_model)
         end
     end
     for E in (IOM.ActivePowerRangeExpressionLB, IOM.ActivePowerRangeExpressionUB)
         expr = IOM.add_expression_container!(container, E, D, names, time_steps)
         power = IOM.get_variable(container, IOM.ActivePowerVariable, D)
-        for t in time_steps
-            expr[names[1], t] = 1.0 * power[names[1], t]
+        for name in names, t in time_steps
+            expr[name, t] = 1.0 * power[name, t]
         end
     end
     ics = IOM.add_initial_condition_container!(container, MockInitialCondition(), D, names)
-    ics[1] = IOM.InitialCondition(MockInitialCondition, device, 1.0)
+    for (i, d) in enumerate(devices)
+        ics[i] = IOM.InitialCondition(MockInitialCondition, d, 1.0)
+    end
     return container
 end
 
@@ -245,9 +330,347 @@ end
         tight_step =
             RampStepGen("B", (min = 1.0, max = 2.0), (up = 1.5 / 60, down = 1.5 / 60))
         # Default minimum 1.0: spread 1.0/60 is below the ramp rate, so the ramp does not bind.
-        @test isempty(IOM._get_ramp_constraint_devices(container, [tight]))
+        @test isempty(
+            IOM._get_ramp_constraint_devices(
+                container, TestConstraintType, [tight], default_model),
+        )
         # Smallest per-step minimum 0.0: spread 2.0/60 exceeds the ramp rate, so keep it.
-        kept = IOM._get_ramp_constraint_devices(container, [tight_step])
+        kept = IOM._get_ramp_constraint_devices(
+            container, TestConstraintType, [tight_step], step_model)
         @test length(kept) == 1
     end
+
+    @testset "device model selects the ramp devices" begin
+        tight = RampMockGen("B", (min = 1.0, max = 2.0), (up = 1.5 / 60, down = 1.5 / 60))
+        container = _make_ramp_container(tight, time_steps)
+        @test isempty(
+            IOM.get_ramp_constraint_devices(
+                container, TestConstraintType, [tight], default_model),
+        )
+        keep_all_model = IOM.DeviceModel(RampMockGen, RampKeepAllFormulation)
+        IOM.add_semicontinuous_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable,
+            [tight], keep_all_model, TestPowerModel)
+        con_up = IOM.get_constraint(container, TestConstraintType, RampMockGen, "up")
+        @test "B" in axes(con_up, 1)
+    end
+
+    @testset "the ramp device filter is public" begin
+        @test Base.Docs.hasdoc(IOM, :get_ramp_constraint_devices)
+        @test Base.isexported(IOM, :get_ramp_constraint_devices)
+    end
+end
+
+struct StatusRampDispatchFormulation <: IOM.AbstractDeviceFormulation end
+IOM._get_initial_condition_type(
+    ::Type{TestConstraintType},
+    ::Type{MockThermalGen},
+    ::Type{StatusRampDispatchFormulation},
+) = MockInitialCondition
+IOM.get_min_max_bounds(
+    g::MockThermalGen,
+    ::Type{TestConstraintType},
+    ::Type{StatusRampDispatchFormulation},
+) = g.active_power_limits
+
+@testset "An outage does not relax the dispatch ramp rows" begin
+    time_steps = 1:3
+    devices = [make_mock_thermal("committed"), make_mock_thermal("must_run")]
+    names = get_name.(devices)
+    mock_sys = MockSystem(100.0)
+    settings = IOM.Settings(
+        mock_sys;
+        horizon = Dates.Hour(length(time_steps)),
+        resolution = Dates.Hour(1),
+        time_series_cache_size = 0,
+    )
+    container = IOM.OptimizationContainer(
+        settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
+    IOM.set_time_steps!(container, time_steps)
+    jump_model = IOM.get_jump_model(container)
+    power = IOM.add_variable_container!(
+        container, IOM.ActivePowerVariable, MockThermalGen, names, time_steps)
+    for name in names, t in time_steps
+        power[name, t] = JuMP.@variable(jump_model)
+    end
+    add_test_parameter!(
+        container, IOM.OnStatusParameter, MockThermalGen, ["committed"], time_steps,
+        ones(1, 3))
+    ics = IOM.add_initial_condition_container!(
+        container, MockInitialCondition(), MockThermalGen, names)
+    for (i, device) in enumerate(devices)
+        ics[i] = IOM.InitialCondition(MockInitialCondition, device, 50.0)
+    end
+    set_test_statuses!(container, MockThermalGen, names, [1.0 1.0 0.0; 1.0 1.0 0.0])
+    model = IOM.DeviceModel(MockThermalGen, StatusRampDispatchFormulation)
+    on_status = IOM.get_parameter_array(container, IOM.OnStatusParameter, MockThermalGen)
+    IOM.add_commitment_gated_linear_ramp_constraints!(
+        container, TestConstraintType, IOM.ActivePowerVariable, on_status,
+        Dict("committed" => 1.0, "must_run" => 1.0), devices, model)
+    up = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "up")
+    dn = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "dn")
+    ramp_up = 0.1 * 60
+    ramp_dn = 0.2 * 60
+    # At t = 1 the initial power, 50, moves to the right-hand side.
+    initial = [50.0, 0.0, 0.0]
+    # Both units leave service at t = 3. The committed unit follows its upstream commitment;
+    # the always-committed unit is treated as committed throughout, so it must still ramp
+    # down to zero within its limit.
+    for name in ("committed", "must_run"), t in time_steps
+        @test JuMP.normalized_rhs(up[name, t]) ≈ ramp_up + initial[t]
+        @test JuMP.normalized_rhs(dn[name, t]) ≈ ramp_dn - initial[t]
+    end
+end
+
+function _recurrent_ramp_container(; rebuild_model)
+    time_steps = 1:2
+    mock_sys = MockSystem(100.0)
+    settings = IOM.Settings(
+        mock_sys;
+        horizon = Dates.Hour(length(time_steps)),
+        resolution = Dates.Hour(1),
+        time_series_cache_size = 0,
+        rebuild_model = rebuild_model,
+    )
+    container = IOM.OptimizationContainer(
+        settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
+    IOM.set_time_steps!(container, time_steps)
+    set_built_for_recurrent_solves!(container, true)
+    return container
+end
+
+@testset "Recurrent ramp rows and the initial condition" begin
+    dev = make_mock_thermal("A")
+    @testset "a rebuilt model takes a numeric initial condition" begin
+        container = _recurrent_ramp_container(; rebuild_model = true)
+        jump_model = IOM.get_jump_model(container)
+        power = IOM.add_variable_container!(
+            container, IOM.ActivePowerVariable, MockThermalGen, ["A"], 1:2)
+        for t in 1:2
+            power["A", t] = JuMP.@variable(jump_model)
+        end
+        ics = IOM.add_initial_condition_container!(
+            container, MockInitialCondition(), MockThermalGen, ["A"])
+        ics[1] = IOM.InitialCondition(MockInitialCondition, dev, 50.0)
+        model = IOM.DeviceModel(MockThermalGen, StatusRampDispatchFormulation)
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, [dev], model,
+            TestPowerModel, MockStatusInitialCondition())
+        up = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "up")
+        @test JuMP.normalized_rhs(up["A", 1]) ≈ 0.1 * 60 + 50.0
+    end
+    @testset "a model updated in place holds only parameter initial conditions" begin
+        container = _recurrent_ramp_container(; rebuild_model = false)
+        ics = IOM.add_initial_condition_container!(
+            container, MockInitialCondition(), MockThermalGen, ["A"])
+        @test_throws MethodError ics[1] =
+            IOM.InitialCondition(MockInitialCondition, dev, 50.0)
+    end
+end
+
+@testset "get_minutes_per_period reads the container resolution in minutes" begin
+    mock_sys = MockSystem(100.0)
+    function minutes_container(resolution)
+        settings = IOM.Settings(
+            mock_sys;
+            horizon = Dates.Hour(2),
+            resolution = resolution,
+            time_series_cache_size = 0,
+        )
+        return IOM.OptimizationContainer(
+            settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
+    end
+    for (resolution, minutes) in
+        ((Dates.Hour(1), 60.0), (Dates.Minute(5), 5.0), (Dates.Minute(1), 1.0))
+        container = minutes_container(resolution)
+        @test_logs IOM.get_minutes_per_period(container)
+        result = IOM.get_minutes_per_period(container)
+        @test result isa Float64
+        @test result ≈ minutes
+    end
+    container = minutes_container(Dates.Second(30))
+    result = @test_logs (:warn, r"under 1-minute resolutions") IOM.get_minutes_per_period(
+        container,
+    )
+    @test result isa Float64
+    @test result ≈ 0.5
+    @test Base.isexported(IOM, :get_minutes_per_period)
+    @test Base.Docs.hasdoc(IOM, :get_minutes_per_period)
+end
+
+@testset "Ramp hooks" begin
+    time_steps = 1:2
+    no_ramp = RampHookGen("A", (min = 0.0, max = 100.0), (up = 0.1, down = 0.2), false)
+    ramp = RampHookGen("B", (min = 0.0, max = 100.0), (up = 0.1, down = 0.2), true)
+    devices = [no_ramp, ramp]
+    model = IOM.DeviceModel(RampHookGen, RampDefaultFormulation)
+
+    @testset "ramp hooks select devices without thermal types" begin
+        container = _make_ramp_container(devices, time_steps)
+        @test IOM._get_ramp_constraint_devices(
+            container, TestConstraintType, devices, model) == [ramp]
+    end
+
+    @testset "devices without ramp limits get no rows" begin
+        container = _make_ramp_container(devices, time_steps)
+        IOM.add_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, devices, model,
+            TestPowerModel)
+        up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+        @test axes(up, 1) == ["B"]
+    end
+
+    @testset "commitment-gated ramp with an OnStatusParameter" begin
+        container = _make_ramp_container(devices, time_steps)
+        _set_initial_status!(container, [ramp], [1.0])
+        add_test_parameter!(
+            container, IOM.OnStatusParameter, RampHookGen, ["B"], time_steps,
+            [1.0 0.0])
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, devices, model,
+            TestPowerModel, MockStatusInitialCondition())
+        up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+        @test axes(up, 1) == ["B"]
+        @test JuMP.normalized_rhs(up["B", 2]) ≈ 0.1 * 60 + 100 * (2 - 1 - 0)
+    end
+
+    # At t = 1 the big-M is p_max * (2 - y_0 - y_1). Ramp up 0.1 * 60 = 6, ramp down
+    # 0.2 * 60 = 12, p_max = 100.
+    @testset "commitment-gated ramp at t = 1, y_0 = $y0, y_1 = $y1" for y0 in (0.0, 1.0),
+        y1 in (0.0, 1.0)
+
+        container = _make_ramp_container([ramp], time_steps)
+        IOM.get_initial_condition(container, MockInitialCondition(), RampHookGen)[1] =
+            IOM.InitialCondition(MockInitialCondition, ramp, 0.0)
+        _set_initial_status!(container, [ramp], [y0])
+        add_test_parameter!(
+            container, IOM.OnStatusParameter, RampHookGen, ["B"], time_steps,
+            [y1 1.0])
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
+            TestPowerModel, MockStatusInitialCondition())
+        up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+        dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
+        @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0 + 100 * (2 - y0 - y1)
+        @test JuMP.normalized_rhs(dn["B", 1]) ≈ 12.0 + 100 * (2 - y0 - y1)
+    end
+
+    @testset "commitment-gated ramp at t = 1 with parameter initial conditions" begin
+        for y1 in (1.0, 0.0)
+            container = _make_ramp_container([ramp], time_steps)
+            jump_model = IOM.get_jump_model(container)
+            ic_param = JuMP.@variable(jump_model)
+            status_param = JuMP.@variable(jump_model)
+            ic_key = IOM.InitialConditionKey(
+                MockInitialCondition, RampHookGen, IOM.CONTAINER_KEY_EMPTY_META)
+            IOM.get_initial_conditions(container)[ic_key] =
+                [IOM.InitialCondition(MockInitialCondition, ramp, ic_param)]
+            _set_initial_status!(container, [ramp], [status_param])
+            add_test_parameter!(
+                container, IOM.OnStatusParameter, RampHookGen, ["B"], time_steps,
+                [y1 1.0])
+            IOM.add_commitment_gated_linear_ramp_constraints!(
+                container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
+                TestPowerModel, MockStatusInitialCondition())
+            up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+            dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
+            power = IOM.get_variable(container, IOM.ActivePowerVariable, RampHookGen)
+            # p_1 - p_0 <= 6 + 100 * (2 - y_0 - y_1), with y_0 moved to the left side.
+            @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0 + 100 * (2 - y1)
+            @test JuMP.normalized_rhs(dn["B", 1]) ≈ 12.0 + 100 * (2 - y1)
+            @test JuMP.normalized_coefficient(up["B", 1], status_param) ≈ 100.0
+            @test JuMP.normalized_coefficient(dn["B", 1], status_param) ≈ 100.0
+            @test JuMP.normalized_coefficient(up["B", 1], ic_param) ≈ -1.0
+            @test JuMP.normalized_coefficient(up["B", 1], power["B", 1]) ≈ 1.0
+            @test JuMP.normalized_coefficient(dn["B", 1], ic_param) ≈ 1.0
+            @test JuMP.normalized_coefficient(dn["B", 1], power["B", 1]) ≈ -1.0
+        end
+    end
+
+    @testset "must-run commitment-gated ramp, y_0 = $y0" for y0 in (0.0, 1.0)
+        container = _make_ramp_container([ramp], time_steps)
+        IOM.get_initial_condition(container, MockInitialCondition(), RampHookGen)[1] =
+            IOM.InitialCondition(MockInitialCondition, ramp, 0.0)
+        on_status = JuMP.Containers.DenseAxisArray(ones(1, 2), ["other"], time_steps)
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, on_status,
+            Dict("B" => y0), [ramp], model)
+        up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
+        dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
+        @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0 + 100 * (1 - y0)
+        @test JuMP.normalized_rhs(dn["B", 1]) ≈ 12.0 + 100 * (1 - y0)
+        @test JuMP.normalized_rhs(up["B", 2]) ≈ 6.0
+        @test JuMP.normalized_rhs(dn["B", 2]) ≈ 12.0
+    end
+
+    @testset "commitment-gated ramp with no initial status" begin
+        container = _make_ramp_container([ramp], time_steps)
+        add_test_parameter!(
+            container, IOM.OnStatusParameter, RampHookGen, ["B"], time_steps,
+            [1.0 1.0])
+        _set_initial_status!(container, RampHookGen[], Float64[])
+        @test_throws r"B.*RampHookGen.*initial status" IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
+            TestPowerModel, MockStatusInitialCondition())
+    end
+
+    # P_min 0.5, P_max 1, ramp 0.1 per hourly step. The status before t = 1 and the initial
+    # power are parameters, as in a recurrent build.
+    @testset "commitment-gated ramp solves at a start-up and binds when on" begin
+        unit =
+            RampHookGen("S", (min = 0.5, max = 1.0), (up = 0.1 / 60, down = 0.1 / 60), true)
+        container = _make_ramp_container([unit], time_steps)
+        jump_model = IOM.get_jump_model(container)
+        ic_param = JuMP.@variable(jump_model)
+        status_param = JuMP.@variable(jump_model)
+        ic_key = IOM.InitialConditionKey(
+            MockInitialCondition, RampHookGen, IOM.CONTAINER_KEY_EMPTY_META)
+        IOM.get_initial_conditions(container)[ic_key] =
+            [IOM.InitialCondition(MockInitialCondition, unit, ic_param)]
+        _set_initial_status!(container, [unit], [status_param])
+        add_test_parameter!(
+            container, IOM.OnStatusParameter, RampHookGen, ["S"], time_steps,
+            [1.0 1.0])
+        IOM.add_commitment_gated_linear_ramp_constraints!(
+            container, TestConstraintType, IOM.ActivePowerVariable, [unit], model,
+            TestPowerModel, MockStatusInitialCondition())
+        p = IOM.get_variable(container, IOM.ActivePowerVariable, RampHookGen)
+        JuMP.@constraint(jump_model, [t in time_steps], 0.5 <= p["S", t] <= 1.0)
+        JuMP.@objective(jump_model, Min, sum(p["S", t] for t in time_steps))
+        JuMP.set_optimizer(jump_model, HiGHS.Optimizer)
+        JuMP.set_silent(jump_model)
+
+        # Off before t = 1, on at t = 1: the start-up is not ramp limited.
+        JuMP.fix(ic_param, 0.0)
+        JuMP.fix(status_param, 0.0)
+        JuMP.optimize!(jump_model)
+        @test JuMP.termination_status(jump_model) == MOI.OPTIMAL
+        @test JuMP.value(p["S", 1]) ≈ 0.5
+
+        # On before t = 1 at 0.8: the ramp down limits t = 1.
+        JuMP.fix(ic_param, 0.8)
+        JuMP.fix(status_param, 1.0)
+        JuMP.optimize!(jump_model)
+        @test JuMP.termination_status(jump_model) == MOI.OPTIMAL
+        @test JuMP.value(p["S", 1]) ≈ 0.7
+        @test JuMP.value(p["S", 2]) ≈ 0.6
+    end
+
+    @testset "hook errors name the types" begin
+        gen = MockRenewableGen("R", true, MockBus("bus1", 1, :PV), 1.0)
+        @test_throws r"MockRenewableGen" IOM.get_ramp_limits(
+            gen, TestConstraintType, RampDefaultFormulation)
+        @test_throws r"MockRenewableGen" IOM.has_ramp_limits(
+            gen, TestConstraintType, RampDefaultFormulation)
+    end
+end
+
+@testset "Ramp device with no initial condition" begin
+    ramp = RampHookGen("B", (min = 0.0, max = 100.0), (up = 0.1, down = 0.2), true)
+    model = IOM.DeviceModel(RampHookGen, RampDefaultFormulation)
+    container = _make_ramp_container([ramp], 1:2)
+    empty!(IOM.get_initial_condition(container, MockInitialCondition(), RampHookGen))
+    @test_throws r"B.*RampHookGen.*MockInitialCondition" IOM.add_linear_ramp_constraints!(
+        container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
+        TestPowerModel)
 end

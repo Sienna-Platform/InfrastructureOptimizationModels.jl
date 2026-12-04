@@ -79,14 +79,9 @@ IS.Optimization.quantity_kind(::Type{ActivePowerOutTimeSeriesParameter}) = "Acti
 IS.Optimization.output_unit_system(::Type{ActivePowerTimeSeriesParameter}) = IS.SU
 IS.Optimization.quantity_kind(::Type{ActivePowerTimeSeriesParameter}) = "ActivePower"
 IS.Optimization.output_unit_system(
-    ::Type{DecrementalPiecewiseLinearBreakpointParameter},
+    ::Type{<:AbstractPiecewiseLinearBreakpointParameter},
 ) = IS.SU
-IS.Optimization.quantity_kind(::Type{DecrementalPiecewiseLinearBreakpointParameter}) =
-    "ActivePower"
-IS.Optimization.output_unit_system(
-    ::Type{IncrementalPiecewiseLinearBreakpointParameter},
-) = IS.SU
-IS.Optimization.quantity_kind(::Type{IncrementalPiecewiseLinearBreakpointParameter}) =
+IS.Optimization.quantity_kind(::Type{<:AbstractPiecewiseLinearBreakpointParameter}) =
     "ActivePower"
 IS.Optimization.output_unit_system(::Type{RequirementTimeSeriesParameter}) = IS.SU
 IS.Optimization.quantity_kind(::Type{RequirementTimeSeriesParameter}) = "ActivePower"
@@ -99,29 +94,20 @@ IS.Optimization.natural_units(::Type{FixValueParameter}) = "1"
 IS.Optimization.output_unit_system(::Type{OnStatusParameter}) = IS.NU
 IS.Optimization.quantity_kind(::Type{OnStatusParameter}) = "Dimensionless"
 IS.Optimization.natural_units(::Type{OnStatusParameter}) = "1"
-IS.Optimization.output_unit_system(::Type{DecrementalCostAtMinParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{DecrementalCostAtMinParameter}) = "Money"
-IS.Optimization.natural_units(::Type{DecrementalCostAtMinParameter}) = "USD"
+IS.Optimization.output_unit_system(::Type{<:AbstractCostAtMinParameter}) = IS.NU
+IS.Optimization.quantity_kind(::Type{<:AbstractCostAtMinParameter}) = "Money"
+IS.Optimization.natural_units(::Type{<:AbstractCostAtMinParameter}) = "USD"
 IS.Optimization.output_unit_system(::Type{FuelCostParameter}) = IS.NU
 IS.Optimization.quantity_kind(::Type{FuelCostParameter}) = "Money"
 IS.Optimization.natural_units(::Type{FuelCostParameter}) = "USD"
-IS.Optimization.output_unit_system(::Type{IncrementalCostAtMinParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{IncrementalCostAtMinParameter}) = "Money"
-IS.Optimization.natural_units(::Type{IncrementalCostAtMinParameter}) = "USD"
 IS.Optimization.output_unit_system(::Type{ShutdownCostParameter}) = IS.NU
 IS.Optimization.quantity_kind(::Type{ShutdownCostParameter}) = "Money"
 IS.Optimization.natural_units(::Type{ShutdownCostParameter}) = "USD"
-IS.Optimization.output_unit_system(::Type{DecrementalPiecewiseLinearSlopeParameter}) =
+IS.Optimization.output_unit_system(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     IS.NU
-IS.Optimization.quantity_kind(::Type{DecrementalPiecewiseLinearSlopeParameter}) =
+IS.Optimization.quantity_kind(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     "CostPerEnergy"
-IS.Optimization.natural_units(::Type{DecrementalPiecewiseLinearSlopeParameter}) =
-    "USD/MWh"
-IS.Optimization.output_unit_system(::Type{IncrementalPiecewiseLinearSlopeParameter}) =
-    IS.NU
-IS.Optimization.quantity_kind(::Type{IncrementalPiecewiseLinearSlopeParameter}) =
-    "CostPerEnergy"
-IS.Optimization.natural_units(::Type{IncrementalPiecewiseLinearSlopeParameter}) =
+IS.Optimization.natural_units(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     "USD/MWh"
 
 # Expressions

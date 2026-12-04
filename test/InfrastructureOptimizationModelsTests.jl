@@ -31,6 +31,7 @@ const TEST_DIR = @__DIR__
 include(joinpath(TEST_DIR, "mocks/mock_optimizer.jl"))
 include(joinpath(TEST_DIR, "mocks/mock_system.jl"))
 include(joinpath(TEST_DIR, "mocks/mock_components.jl"))
+include(joinpath(TEST_DIR, "mocks/mock_pwl_senses.jl"))
 include(joinpath(TEST_DIR, "mocks/mock_time_series.jl"))
 include(joinpath(TEST_DIR, "mocks/mock_services.jl"))
 include(joinpath(TEST_DIR, "mocks/mock_container.jl"))
@@ -40,6 +41,7 @@ include(joinpath(TEST_DIR, "test_utils/test_types.jl"))
 include(joinpath(TEST_DIR, "test_utils/objective_function_helpers.jl"))
 include(joinpath(TEST_DIR, "test_utils/qa_bilinear_helpers.jl"))
 include(joinpath(TEST_DIR, "test_utils/model_test_helpers.jl"))
+include(joinpath(TEST_DIR, "test_utils/component_status_helpers.jl"))
 
 # Environment flags for test selection
 const RUN_UNIT_TESTS = get(ENV, "IOM_RUN_UNIT_TESTS", "true") == "true"
@@ -143,6 +145,8 @@ function run_tests()
                     include(joinpath(TEST_DIR, "test_quadratic_curve.jl"))
                     include(joinpath(TEST_DIR, "test_start_up_shut_down.jl"))
                     include(joinpath(TEST_DIR, "test_ts_value_curve_objective.jl"))
+                    include(joinpath(TEST_DIR, "test_pwl_cost_interface.jl"))
+                    include(joinpath(TEST_DIR, "test_pwl_cost_driver.jl"))
                     include(joinpath(TEST_DIR, "test_pwl_block_width_update.jl"))
                     include(joinpath(TEST_DIR, "test_tranche_axis_helpers.jl"))
 
@@ -156,6 +160,8 @@ function run_tests()
                     include(joinpath(TEST_DIR, "test_directional_limits.jl"))
                     include(joinpath(TEST_DIR, "test_range_constraints_hooks.jl"))
                     include(joinpath(TEST_DIR, "test_duration_constraints.jl"))
+                    include(joinpath(TEST_DIR, "test_component_status.jl"))
+                    include(joinpath(TEST_DIR, "test_model_rebuild.jl"))
                     include(joinpath(TEST_DIR, "test_emulation_model_store.jl"))
                     include(joinpath(TEST_DIR, "test_model_store.jl"))
 
