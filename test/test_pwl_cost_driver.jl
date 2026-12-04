@@ -173,7 +173,7 @@
             @test isnothing(
                 IOM.add_pwl_cost_step!(
                     sense, container, MockThermalGen, "g1", t, power["g1", t],
-                    [0.0, 0.5, 1.0], [10.0, 20.0], 0.0, 1.0, link, width, false),
+                    [0.0, 0.5, 1.0], [10.0, 20.0], 0.0, link, width, false),
             )
         end
         blocks = IOM.get_variable(container, PrefixedBlockVariable, MockThermalGen)
@@ -185,5 +185,12 @@
         end
         @test JuMP.normalized_rhs(width[("svc", "g1", 2, 2)]) ≈ 0.5
         @test occursin("svc, g1, 1, 1", JuMP.name(blocks[("svc", "g1", 1, 1)]))
+    end
+
+    @testset "driver rejects custom keys" begin
+        container, gen = setup_pwl_driver_container("g1"; steps = 2)
+        @test_throws ArgumentError add_mock_pwl_cost_term!(
+            PrefixedSense(), container, gen, TestVariableType, make_pwl_test_curve())
+        @test !IOM.has_container_key(container, PrefixedLinkConstraint, MockThermalGen)
     end
 end

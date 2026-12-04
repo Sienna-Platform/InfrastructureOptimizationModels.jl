@@ -7,11 +7,10 @@
 #   * IS-only PWL predicates (`is_nontrivial_curve`)
 #   * The delta PWL driver `add_pwl_cost_term!` for static and time series curves. It
 #     reads the offset hooks once for each component.
-#   * Abstract extension points (stubs) for the PSY orchestration that lives in
-#     downstream packages.
+#   * Abstract extension points (stubs) that downstream packages implement.
 #
-# PSY-specific orchestration (accessor wrappers, validation, parameter processing)
-# lives in downstream packages.
+# Data access, validation and parameter processing for a component type live in the
+# downstream packages.
 #################################################################################
 
 #################################################################################
@@ -296,6 +295,7 @@ function add_pwl_cost_term!(
     V <: VariableType,
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
+    _check_pwl_default_keys(sense, container, component)
     variables = get_variable(container, V, C)
     link_container, width_container =
         _lazy_pwl_constraint_containers!(
@@ -323,6 +323,27 @@ function add_pwl_cost_term!(
         get_pwl_anchor_points(container, component, V),
         get_pwl_offset_multipliers(container, component, V, F),
     )
+    return
+end
+
+# The driver allocates the row containers for the default keys only.
+function _check_pwl_default_keys(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+)
+    name = get_name(component)
+    t = first(get_time_steps(container))
+    if get_pwl_link_key(sense, name, t) != (name, t) ||
+       get_pwl_block_key(sense, name, 1, t) != (name, 1, t)
+        throw(
+            ArgumentError(
+                "$(nameof(typeof(sense))) uses custom PWL keys for $(summary(component)). " *
+                "add_pwl_cost_term! supports only the default keys (name, t) and " *
+                "(name, k, t). Call add_pwl_cost_step! with your own containers.",
+            ),
+        )
+    end
     return
 end
 
@@ -372,7 +393,6 @@ function _add_pwl_cost_steps!(
     @assert_op length(anchor_points) == length(time_steps)
     @assert_op length(offset_multipliers) == length(time_steps)
     name = get_name(component)
-    dt = get_resolution_in_hours(container)
     for t in time_steps
         _validate_pwl_start(component, V, F, breakpoints, anchor_points[t], t)
         add_pwl_cost_step!(
@@ -385,7 +405,6 @@ function _add_pwl_cost_steps!(
             breakpoints,
             slopes,
             _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
-            dt,
             link_container,
             width_container,
             false,
@@ -407,6 +426,7 @@ function add_pwl_cost_term!(
     V <: VariableType,
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
+    _check_pwl_default_keys(sense, container, component)
     variables = get_variable(container, V, C)
     link_container, width_container =
         _lazy_pwl_constraint_containers!(
@@ -456,7 +476,6 @@ function _add_pwl_cost_steps!(
     @assert_op length(anchor_points) == length(time_steps)
     @assert_op length(offset_multipliers) == length(time_steps)
     name = get_name(component)
-    dt = get_resolution_in_hours(container)
     n_segments = size(slope_arr, 2)
     n_points = size(bp_arr, 2)
     @assert_op n_segments == n_points - 1
@@ -479,7 +498,6 @@ function _add_pwl_cost_steps!(
             breakpoints,
             slopes,
             _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
-            dt,
             link_container,
             width_container,
             true,
@@ -490,7 +508,7 @@ end
 
 """
     add_pwl_cost_step!(sense, container, ::Type{C}, name, t, priced_var, breakpoints,
-        slopes, offset, dt, link_container, width_container, variant)
+        slopes, offset, link_container, width_container, variant)
 
 Add the delta PWL cost term of component `name` for time step `t`. This adds the block
 variables, the row that links them to `priced_var` plus `offset`, one width row for each
@@ -508,7 +526,6 @@ function add_pwl_cost_step!(
     breakpoints::Vector{Float64},
     slopes::Vector{Float64},
     offset::JuMPOrFloat,
-    dt::Float64,
     link_container::JuMPArray,
     width_container::SparseAxisArray,
     variant::Bool,
@@ -535,6 +552,7 @@ function add_pwl_cost_step!(
         breakpoints,
         offset,
     )
+    dt = get_resolution_in_hours(container)
     cost_expr =
         get_pwl_cost_expression_delta(pwl_vars, slopes, get_objective_sign(sense) * dt)
     add_pwl_term_to_objective!(sense, container, C, name, t, cost_expr, variant)
@@ -542,15 +560,14 @@ function add_pwl_cost_step!(
 end
 
 #################################################################################
-# Section 7: Tranche-axis helpers for time-varying PWL parameters (PSY-free)
+# Section 7: Tranche-axis helpers for time-varying PWL parameters
 #
 # Time-varying piecewise-linear cost curves are stored in 3-D parameter arrays
 # `(component, tranche, time)`. These helpers size the tranche axis to the global
 # maximum across all time steps and unwrap each time-series element (an
 # `IS.PiecewiseStepData`) into the per-tranche slope/breakpoint vector that fills
-# one column of the array. The PSY-touching orchestration (resolving a service's
-# time series into raw data, `calc_additional_axes`) lives in the downstream
-# package (POM) and calls down into these data-level helpers.
+# one column of the array. A downstream package resolves the time series of a
+# component into raw data (`calc_additional_axes`) and calls these helpers.
 #################################################################################
 
 # It's nice for debugging to have meaningful labels on the tranche axis. These

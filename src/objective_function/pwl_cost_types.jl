@@ -91,6 +91,8 @@ function get_objective_sign end
     get_pwl_block_key(sense, name::String, k::Int, t::Int)
 
 Return the key of block `k` of component `name` at time step `t` in the block containers.
+[`add_pwl_cost_term!`](@ref) requires the default key `(name, k, t)`. A sense with other
+keys must call [`add_pwl_cost_step!`](@ref) with containers that it allocates.
 """
 get_pwl_block_key(::AbstractPiecewiseLinearCostSense, name::String, k::Int, t::Int) =
     (name, k, t)
@@ -99,17 +101,20 @@ get_pwl_block_key(::AbstractPiecewiseLinearCostSense, name::String, k::Int, t::I
     get_pwl_link_key(sense, name::String, t::Int)
 
 Return the key of the linking constraint of component `name` at time step `t`.
+[`add_pwl_cost_term!`](@ref) requires the default key `(name, t)`. A sense with other keys
+must call [`add_pwl_cost_step!`](@ref) with containers that it allocates.
 """
 get_pwl_link_key(::AbstractPiecewiseLinearCostSense, name::String, t::Int) = (name, t)
 
 """
     validate_pwl_breakpoints_data(breakpoints, anchor_point) -> Bool
 
-Return true when the first breakpoint is at `anchor_point`. The anchor point is the value at
-which the curve must start because the linking row cannot carry a different start.
+Return true when the first breakpoint is at `anchor_point`, within `PWL_START_TOLERANCE`.
+The anchor point is the value at which the curve must start because the linking row cannot
+carry a different start.
 """
 validate_pwl_breakpoints_data(breakpoints::Vector{Float64}, anchor_point::Float64) =
-    iszero(first(breakpoints) - anchor_point)
+    isapprox(first(breakpoints), anchor_point; atol = PWL_START_TOLERANCE)
 
 """
     get_pwl_anchor_points(container, component, ::Type{V}) -> Vector{Float64}

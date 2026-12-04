@@ -47,7 +47,7 @@ end
     @test sl ≈ [1000.0, 2000.0]
 end
 
-@testset "get_pwl_data time series matches the driver rows" begin
+@testset "time series PWL data matches the driver rows" begin
     time_steps = 1:2
     container, gen = setup_pwl_driver_container("g1"; steps = 2)
     slopes = [[10.0, 20.0], [15.0, 25.0]]
@@ -65,6 +65,11 @@ end
     sign = IOM.get_objective_sign(MockCostSense())
     dt = IOM.get_resolution_in_hours(container)
     for t in time_steps
+        raw_bp, raw_sl, units = IOM.get_raw_pwl_data(
+            MockCostSense(), container, MockThermalGen, "g1", curve, t)
+        @test raw_bp ≈ bps[t]
+        @test raw_sl ≈ slopes[t]
+        @test units == IS.get_power_units(curve)
         bp, sl = IOM.get_pwl_data(
             MockCostSense(), container, MockThermalGen, "g1", curve, 100.0, t)
         @test bp ≈ ref_bps[t]
@@ -81,6 +86,11 @@ end
 @testset "validate_pwl_breakpoints_data checks the anchor point" begin
     @test IOM.validate_pwl_breakpoints_data([0.5, 1.0, 2.0], 0.5)
     @test !IOM.validate_pwl_breakpoints_data([0.2, 1.0], 0.0)
+    @test !IOM.validate_pwl_breakpoints_data([0.3 + 1e-6, 1.0], 0.3)
+    # 45 MW on a 150 MW base: the scaled breakpoint and the anchor differ in the last bit.
+    breakpoints, _ = IOM.get_piecewise_curve_per_system_unit([45.0, 90.0], [10.0], 150.0)
+    @test first(breakpoints) != 45.0 / 150.0
+    @test IOM.validate_pwl_breakpoints_data(breakpoints, 45.0 / 150.0)
 end
 
 @testset "IOM src has no offer vocabulary" begin
