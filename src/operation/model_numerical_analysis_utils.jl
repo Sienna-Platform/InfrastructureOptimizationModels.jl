@@ -113,30 +113,70 @@ update_numerical_bounds(::NumericalBounds, func, idx) = nothing
 update_coefficient_bounds(::ConstraintBounds, func, idx) = nothing
 update_rhs_bounds(::ConstraintBounds, func, idx) = nothing
 
+# The containers hold abstractly typed arrays. These kernels take the array as an argument,
+# so each scan loop compiles for the concrete array type.
+function _scan_constraint_bounds!(
+    bounds::ConstraintBounds,
+    const_key::ConstraintKey,
+    constraint_array::SparseAxisArray,
+)
+    for idx in eachindex(constraint_array)
+        constraint_array[idx] == 0.0 && continue
+        con_obj = JuMP.constraint_object(constraint_array[idx])
+        update_coefficient_bounds(bounds, con_obj, (const_key, idx))
+        update_rhs_bounds(bounds, con_obj, (const_key, idx))
+    end
+    return
+end
+
+function _scan_constraint_bounds!(
+    bounds::ConstraintBounds,
+    const_key::ConstraintKey,
+    constraint_array::DenseAxisArray,
+)
+    for idx in Iterators.product(constraint_array.axes...)
+        !isassigned(constraint_array, idx...) && continue
+        con_obj = JuMP.constraint_object(constraint_array[idx...])
+        update_coefficient_bounds(bounds, con_obj, (const_key, idx))
+        update_rhs_bounds(bounds, con_obj, (const_key, idx))
+    end
+    return
+end
+
 function get_constraint_numerical_bounds(model::AbstractOptimizationModel)
     if !is_built(model)
         error("Model not built, can't calculate constraint numerical bounds")
     end
     bounds = ConstraintBounds()
     for (const_key, constraint_array) in get_constraints(get_optimization_container(model))
-        # TODO: handle this at compile and not at run time
-        if isa(constraint_array, SparseAxisArray)
-            for idx in eachindex(constraint_array)
-                constraint_array[idx] == 0.0 && continue
-                con_obj = JuMP.constraint_object(constraint_array[idx])
-                update_coefficient_bounds(bounds, con_obj, (const_key, idx))
-                update_rhs_bounds(bounds, con_obj, (const_key, idx))
-            end
-        else
-            for idx in Iterators.product(constraint_array.axes...)
-                !isassigned(constraint_array, idx...) && continue
-                con_obj = JuMP.constraint_object(constraint_array[idx...])
-                update_coefficient_bounds(bounds, con_obj, (const_key, idx))
-                update_rhs_bounds(bounds, con_obj, (const_key, idx))
-            end
-        end
+        _scan_constraint_bounds!(bounds, const_key, constraint_array)
     end
     return bounds
+end
+
+function _scan_variable_bounds!(
+    bounds::VariableBounds,
+    variable_key::VariableKey,
+    variable_array::SparseAxisArray,
+)
+    for idx in eachindex(variable_array)
+        var = variable_array[idx]
+        var == 0.0 && continue
+        update_variable_bounds(bounds, var, (variable_key, idx))
+    end
+    return
+end
+
+function _scan_variable_bounds!(
+    bounds::VariableBounds,
+    variable_key::VariableKey,
+    variable_array::DenseAxisArray,
+)
+    for idx in Iterators.product(variable_array.axes...)
+        var = variable_array[idx...]
+        update_variable_bounds(bounds, var, (variable_key, idx))
+    end
+    return
 end
 
 function get_variable_numerical_bounds(model::AbstractOptimizationModel)
@@ -145,18 +185,7 @@ function get_variable_numerical_bounds(model::AbstractOptimizationModel)
     end
     bounds = VariableBounds()
     for (variable_key, variable_array) in get_variables(get_optimization_container(model))
-        if isa(variable_array, SparseAxisArray)
-            for idx in eachindex(variable_array)
-                var = variable_array[idx]
-                var == 0.0 && continue
-                update_variable_bounds(bounds, var, (variable_key, idx))
-            end
-        else
-            for idx in Iterators.product(variable_array.axes...)
-                var = variable_array[idx...]
-                update_variable_bounds(bounds, var, (variable_key, idx))
-            end
-        end
+        _scan_variable_bounds!(bounds, variable_key, variable_array)
     end
     return bounds
 end
