@@ -124,7 +124,7 @@ end
             MockDeterministic; mock_model_kwargs(mock_sys)...,
         )
 
-        @test IOM.get_model_base_power(container) == 100.0
+        @test IOM.get_global_normalization_constant(container) == 100.0
         @test isempty(IOM.get_variables(container))
         @test isempty(IOM.get_constraints(container))
         @test isempty(IOM.get_expressions(container))
@@ -143,11 +143,10 @@ end
             settings,
             nothing,
             MockDeterministic;
-            base_power = 100.0,
+            global_normalization_constant = 100.0,
             system_uuid = u,
         )
-        @test !hasmethod(IOM.get_base_power, Tuple{MockSystem})
-        @test IOM.get_model_base_power(container) == 100.0
+        @test IOM.get_global_normalization_constant(container) == 100.0
         @test IOM.get_system_uuid(container) == u
     end
 

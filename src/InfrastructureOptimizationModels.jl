@@ -263,7 +263,7 @@ export read_parameters
 export read_aux_variables
 export read_expressions
 export get_realized_timestamps
-export get_problem_base_power
+export get_global_normalization_constant
 export get_objective_value
 export read_optimizer_stats
 
@@ -574,7 +574,6 @@ export optimizer_with_attributes
 export AbstractInfrastructureNetworkMatrix
 export AbstractInfrastructureNetworkReductionData
 export get_name
-export get_model_base_power
 export get_optimizer_stats
 export get_timestamps
 export get_resolution

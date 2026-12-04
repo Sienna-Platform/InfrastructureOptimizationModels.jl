@@ -27,10 +27,11 @@ MockSystem(base_power::Float64, stores_in_memory::Bool) =
 
 const MOCK_SYSTEM_UUID = Base.UUID("0f6e2a39-8d4c-4b8e-9a51-3c2d7e1b5a40")
 
-# The base power and UUID that a downstream package reads from its system and gives to
-# the `OptimizationContainer`, `DecisionModel` and `EmulationModel` constructors.
+# The global normalization constant (the system base power) and UUID that a downstream
+# package reads from its system and gives to the `OptimizationContainer`, `DecisionModel`
+# and `EmulationModel` constructors.
 mock_model_kwargs(sys::MockSystem) =
-    (base_power = sys.base_power, system_uuid = MOCK_SYSTEM_UUID)
+    (global_normalization_constant = sys.base_power, system_uuid = MOCK_SYSTEM_UUID)
 
 # Required interface methods - extend InfrastructureOptimizationModels functions for duck-typing
 InfrastructureOptimizationModels.get_time_series_counts_by_type(::MockSystem) =

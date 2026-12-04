@@ -1,8 +1,8 @@
 #################################################################################
 # Piecewise Linear Cost Types
 # Abstract types and the interface for piecewise linear cost curves.
-# A concrete package defines one cost sense per curve role and implements the
-# interface functions for it.
+# A concrete package defines one cost sense for each curve role, for example a supply
+# offer, a demand bid, or a plain cost curve, and implements the interface functions for it.
 #################################################################################
 
 """

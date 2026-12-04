@@ -130,7 +130,7 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     initial_conditions::OrderedDict{InitialConditionKey, Vector{<:InitialCondition}}
     initial_conditions_data::InitialConditionsData
     infeasibility_conflict::Dict{Symbol, Array}
-    model_base_power::Float64
+    global_normalization_constant::Float64
     system_uuid::Base.UUID
     optimizer_stats::OptimizerStats
     built_for_recurrent_solves::Bool
@@ -153,7 +153,7 @@ function OptimizationContainer(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
     ::Type{T};
-    base_power::Float64,
+    global_normalization_constant::Float64,
     system_uuid::Base.UUID,
 ) where {T}
     # `T` may be a `UnionAll` (`DeterministicSingleTimeSeries`, whose IS definition
@@ -190,7 +190,7 @@ function OptimizationContainer(
         OrderedDict{InitialConditionKey, Vector{<:InitialCondition}}(),
         InitialConditionsData(),
         Dict{Symbol, Array}(),
-        base_power,
+        global_normalization_constant,
         system_uuid,
         OptimizerStats(),
         false,
@@ -208,7 +208,17 @@ built_for_recurrent_solves(container::OptimizationContainer) =
     container.built_for_recurrent_solves
 
 get_aux_variables(container::OptimizationContainer) = container.aux_variables
-get_model_base_power(container::OptimizationContainer) = container.model_base_power
+"""
+    get_global_normalization_constant(container)
+
+Return the global normalization constant of the model. The model divides its quantities by
+this value, and the outputs multiply by it to give natural units. A power model gives the
+system base power.
+
+The container, the model, the model store parameters and the outputs each have a method.
+"""
+get_global_normalization_constant(container::OptimizationContainer) =
+    container.global_normalization_constant
 get_system_uuid(container::OptimizationContainer) = container.system_uuid
 get_constraints(container::OptimizationContainer) = container.constraints
 

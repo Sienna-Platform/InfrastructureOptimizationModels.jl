@@ -38,7 +38,7 @@ end
 end
 
 @testset "get_pwl_data static" begin
-    container = make_test_container(1:1; base_power = 100.0)
+    container = make_test_container(1:1; global_normalization_constant = 100.0)
     curve =
         IS.CostCurve(IS.PiecewiseIncrementalCurve(0.0, [0.0, 50.0, 100.0], [10.0, 20.0]))
     bp, sl = IOM.get_pwl_data(

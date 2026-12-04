@@ -368,7 +368,7 @@ end
             )
             @test !isnothing(pwl_var_container)
 
-            # NATURAL_UNITS: x_coords / base_power, y_coords unchanged
+            # NATURAL_UNITS: x_coords / global_normalization_constant, y_coords unchanged
             # For 100 MW system base, points become (0, 0), (0.5, 1000), (1.0, 2500)
             # dt = 1.0
             obj = InfrastructureOptimizationModels.get_objective_expression(container)

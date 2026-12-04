@@ -17,10 +17,10 @@ Returns container with time_steps already set.
 """
 function make_test_container(
     time_steps::UnitRange{Int};
-    base_power = 100.0,
+    global_normalization_constant = 100.0,
     resolution = Dates.Hour(1),
 )
-    sys = MockSystem(base_power)
+    sys = MockSystem(global_normalization_constant)
     settings = IOM.Settings(
         sys;
         horizon = Dates.Hour(length(time_steps)),
@@ -145,7 +145,7 @@ container for one `MockThermalGen`. Returns `(container, component)`. Base power
 """
 function setup_pwl_driver_container(name::String; steps::Int = 3)
     time_steps = 1:steps
-    container = make_test_container(time_steps; base_power = 100.0)
+    container = make_test_container(time_steps; global_normalization_constant = 100.0)
     for t in time_steps
         add_test_variable!(container, TestVariableType, MockThermalGen, name, t)
     end
@@ -216,12 +216,12 @@ mock_units_scaling_multiplier(
     container::IOM.OptimizationContainer,
     component::Any,
     ::IS.ComponentBaseUnit,
-) = IOM.get_model_base_power(container) / get_base_power(component)
+) = IOM.get_global_normalization_constant(container) / get_base_power(component)
 mock_units_scaling_multiplier(
     container::IOM.OptimizationContainer,
     ::Any,
     ::IS.NaturalUnit,
-) = IOM.get_model_base_power(container)
+) = IOM.get_global_normalization_constant(container)
 
 """
 Populate slope + breakpoint parameter containers for delta PWL testing.

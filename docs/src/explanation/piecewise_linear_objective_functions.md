@@ -211,7 +211,7 @@ C(p) &= \sum_{k=1}^{n} m_k \, \delta_k && \text{(cost)}
 
 ### Convexity Advantage
 
-For convex offer curves (``m_1 \leq m_2 \leq \cdots \leq m_n``), the fill-order
+For convex cost curves (``m_1 \leq m_2 \leq \cdots \leq m_n``), the fill-order
 condition is automatically satisfied. A cost-minimizing optimizer fills cheap segments
 before expensive ones, so no SOS2 constraints or binary variables are needed. This is
 the common case in power systems, where generator marginal costs are typically
@@ -223,8 +223,8 @@ IOM does not know whether a curve prices supply or demand. A **cost sense** carr
 difference. A sense is a subtype of [`AbstractPiecewiseLinearCostSense`](@ref). A domain
 package such as POM defines the concrete senses and the concrete parameter, variable and
 constraint types that go with them. For example, POM defines an incremental sense for
-power produced and a decremental sense for power consumed. IOM defines only the abstract
-types and the interface below.
+power produced, a decremental sense for power consumed, and a cost curve sense for a plain
+cost curve that is not an offer. IOM defines only the abstract types and the interface below.
 
 A sense implements six functions:
 
@@ -323,15 +323,15 @@ the correct ordering. In that case the lambda formulation is the traditional cho
 
 The following table summarizes which cost data types route to which PWL formulation:
 
-| Cost Data Type                                   | Formulation        | Notes                                    |
-|:------------------------------------------------ |:------------------ |:---------------------------------------- |
-| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                |
-| `FuelCurve{PiecewisePointCurve}`                 | Lambda             | Fuel consumption curve x fuel price      |
-| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first |
-| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first |
-| `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying     |
-| `ImportExportCost` (offer curves)                | Delta              | Routed by POM                            |
-| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying  |
+| Cost Data Type                                   | Formulation        | Notes                                                         |
+|:------------------------------------------------ |:------------------ |:------------------------------------------------------------- |
+| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                                     |
+| `FuelCurve{PiecewisePointCurve}`                 | Lambda             | Fuel consumption curve x fuel price                           |
+| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first                      |
+| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first                      |
+| `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying                          |
+| `ImportExportCost` (offer curves)                | Delta              | Routed by POM                                                 |
+| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying; POM cost curve sense |
 
 ```mermaid
 flowchart TD

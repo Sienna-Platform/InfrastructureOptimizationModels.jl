@@ -53,7 +53,7 @@ end
 @testset "Stale PWL block-offer width after a recurrent-solve breakpoint update" begin
     time_steps = 1:1
     names = ["gen1"]
-    base_power = 100.0
+    global_normalization_constant = 100.0
 
     # Same slopes for both periods: isolates the width defect from the (already
     # correct) slope-update path.
@@ -71,11 +71,20 @@ end
 
     # The width constraint's RHS lives in system per-unit, the same conversion
     # `add_pwl_cost_term!` applies at build time (`NaturalUnit`: the units scaling
-    # multiplier is `base_power`).
+    # multiplier is `global_normalization_constant`).
     to_pu_breakpoints(bp) =
-        first(IOM.get_piecewise_curve_per_system_unit(bp, slopes, base_power))
+        first(
+            IOM.get_piecewise_curve_per_system_unit(
+                bp,
+                slopes,
+                global_normalization_constant,
+            ),
+        )
 
-    container = make_test_container(time_steps; base_power = base_power)
+    container = make_test_container(
+        time_steps;
+        global_normalization_constant = global_normalization_constant,
+    )
     add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", 1)
     add_test_expression!(
         container, IOM.ProductionCostExpression, MockThermalGen, names, time_steps)
@@ -85,7 +94,7 @@ end
     setup_delta_pwl_parameters!(
         container, MockThermalGen, names, slopes_mat, bp_mat, time_steps)
 
-    device = make_mock_thermal("gen1"; base_power = base_power)
+    device = make_mock_thermal("gen1"; base_power = global_normalization_constant)
     cost_fn = _make_ts_incremental_cost_curve()
 
     add_mock_pwl_cost_term!(MockCostSense(), container, device, TestVariableType, cost_fn)
@@ -98,7 +107,7 @@ end
     obj = IOM.get_objective_expression(container)
     variant = IOM.get_variant_terms(obj)
     JuMP.@objective(jm, JuMP.MOI.MIN_SENSE, variant)
-    JuMP.fix(p["gen1", 1], dispatch_mw / base_power; force = true)
+    JuMP.fix(p["gen1", 1], dispatch_mw / global_normalization_constant; force = true)
 
     JuMP.optimize!(jm)
     @test JuMP.termination_status(jm) == JuMP.MOI.OPTIMAL

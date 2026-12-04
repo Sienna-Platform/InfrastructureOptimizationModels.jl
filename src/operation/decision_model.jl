@@ -60,7 +60,7 @@ end
         settings::Settings,
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         name = nothing,
-        base_power::Float64,
+        global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
 Settings-taking constructor — prepares time series, builds the `OptimizationContainer`,
@@ -74,7 +74,7 @@ function DecisionModel{M}(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
     name = nothing,
-    base_power::Float64,
+    global_normalization_constant::Float64,
     system_uuid::Base.UUID,
 ) where {M <: AbstractOptimizationProblem}
     if isnothing(name)
@@ -88,7 +88,7 @@ function DecisionModel{M}(
             settings,
             jump_model,
             ts_type;
-            base_power = base_power,
+            global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
     )
@@ -123,7 +123,7 @@ function DecisionModel{M}(
     template::AbstractProblemTemplate,
     sys::IS.InfrastructureSystemsContainer,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
-    base_power::Float64,
+    global_normalization_constant::Float64,
     system_uuid::Base.UUID,
     name = nothing,
     optimizer = nothing,
@@ -182,7 +182,7 @@ function DecisionModel{M}(
         settings,
         jump_model;
         name = name,
-        base_power = base_power,
+        global_normalization_constant = global_normalization_constant,
         system_uuid = system_uuid,
     )
 end
@@ -230,14 +230,14 @@ function init_model_store_params!(model::DecisionModel)
     end
     resolution = get_resolution(model)
     container = get_optimization_container(model)
-    base_power = get_model_base_power(container)
+    global_normalization_constant = get_global_normalization_constant(container)
     sys_uuid = get_system_uuid(container)
     store_params = ModelStoreParams(
         num_executions,
         horizon,
         iszero(interval) ? resolution : interval,
         resolution,
-        base_power,
+        global_normalization_constant,
         sys_uuid,
         get_metadata(get_optimization_container(model)),
     )

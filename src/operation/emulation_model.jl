@@ -15,7 +15,7 @@ end
         settings::Settings,
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         name = nothing,
-        base_power::Float64,
+        global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
 Settings-taking constructor — finalizes the template, builds the
@@ -30,7 +30,7 @@ function EmulationModel{M}(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
     name = nothing,
-    base_power::Float64,
+    global_normalization_constant::Float64,
     system_uuid::Base.UUID,
 ) where {M <: AbstractOptimizationProblem}
     if isnothing(name)
@@ -45,7 +45,7 @@ function EmulationModel{M}(
             settings,
             jump_model,
             IS.SingleTimeSeries;
-            base_power = base_power,
+            global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
     )
@@ -77,7 +77,7 @@ function EmulationModel{M}(
     template::AbstractProblemTemplate,
     sys::IS.InfrastructureSystemsContainer,
     jump_model::Union{Nothing, JuMP.Model} = nothing;
-    base_power::Float64,
+    global_normalization_constant::Float64,
     system_uuid::Base.UUID,
     resolution = UNSET_RESOLUTION,
     name = nothing,
@@ -129,7 +129,7 @@ function EmulationModel{M}(
         settings,
         jump_model;
         name = name,
-        base_power = base_power,
+        global_normalization_constant = global_normalization_constant,
         system_uuid = system_uuid,
     )
 end
@@ -168,7 +168,7 @@ function init_model_store_params!(model::EmulationModel)
     settings = get_settings(model)
     horizon = interval = resolution = get_resolution(settings)
     container = get_optimization_container(model)
-    base_power = get_model_base_power(container)
+    global_normalization_constant = get_global_normalization_constant(container)
     sys_uuid = get_system_uuid(container)
     set_store_params!(
         get_internal(model),
@@ -177,7 +177,7 @@ function init_model_store_params!(model::EmulationModel)
             horizon,
             interval,
             resolution,
-            base_power,
+            global_normalization_constant,
             sys_uuid,
             get_metadata(get_optimization_container(model)),
         ),

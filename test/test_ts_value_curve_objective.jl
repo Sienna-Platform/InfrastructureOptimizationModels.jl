@@ -37,7 +37,7 @@ function _su_offset_pwl_curve()
 end
 
 function _offset_pwl_container()
-    container = make_test_container(1:1; base_power = 100.0)
+    container = make_test_container(1:1; global_normalization_constant = 100.0)
     add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", 1)
     add_test_expression!(
         container, IOM.ProductionCostExpression, MockThermalGen, ["gen1"], 1:1)
@@ -86,7 +86,7 @@ end
         breakpoints = [0.0, 50.0, 100.0, 150.0]
         slopes = [10.0, 20.0, 30.0]
 
-        container = make_test_container(time_steps; base_power = 100.0)
+        container = make_test_container(time_steps; global_normalization_constant = 100.0)
 
         # Add power variable
         for t in time_steps
@@ -126,9 +126,9 @@ end
         # Verify cost is in variant objective (time-series-backed = always variant)
         @test count_objective_terms(container; variant = true) > 0
 
-        # With base_power=100, NATURAL_UNITS:
-        # breakpoints normalized: bp / base_power = [0, 0.5, 1.0, 1.5]
-        # slopes normalized: slope * base_power = [1000, 2000, 3000]
+        # With global_normalization_constant=100, NATURAL_UNITS:
+        # breakpoints normalized: bp / global_normalization_constant = [0, 0.5, 1.0, 1.5]
+        # slopes normalized: slope * global_normalization_constant = [1000, 2000, 3000]
         # dt = 1.0 (hourly), sign = +1.0
         # Expected coefficients for each delta var: slope_normalized * dt
         expected_slopes_normalized = slopes .* 100.0  # [1000, 2000, 3000]
@@ -159,7 +159,7 @@ end
         time_varying_slopes[1, 1] = slopes_t1
         time_varying_slopes[1, 2] = slopes_t2
 
-        container = make_test_container(time_steps; base_power = 100.0)
+        container = make_test_container(time_steps; global_normalization_constant = 100.0)
 
         for t in time_steps
             add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", t)
@@ -182,8 +182,8 @@ end
         obj = IOM.get_objective_expression(container)
         variant = IOM.get_variant_terms(obj)
 
-        # t=1: slopes_t1 * base_power * dt = [1000, 2000]
-        # t=2: slopes_t2 * base_power * dt = [1500, 2500]
+        # t=1: slopes_t1 * global_normalization_constant * dt = [1000, 2000]
+        # t=2: slopes_t2 * global_normalization_constant * dt = [1500, 2500]
         for (k, s) in enumerate(slopes_t1)
             coeff = JuMP.coefficient(variant, delta_var_container[("gen1", k, 1)])
             @test isapprox(coeff, s * 100.0; atol = 1e-10)
@@ -201,7 +201,7 @@ end
         # Padded slopes = 0, padded breakpoints = last breakpoint (zero-width tranches).
         time_steps = 1:1
         names = ["gen1", "gen2"]
-        base_power = 100.0
+        global_normalization_constant = 100.0
 
         slopes_mat = Matrix{Vector{Float64}}(undef, 2, 1)
         slopes_mat[1, 1] = [10.0, 20.0, 30.0]  # gen1: 3 segments
@@ -211,7 +211,10 @@ end
         bp_mat[1, 1] = [0.0, 50.0, 100.0, 150.0]  # gen1: 4 breakpoints
         bp_mat[2, 1] = [0.0, 40.0, 80.0]            # gen2: 3 breakpoints
 
-        container = make_test_container(time_steps; base_power = base_power)
+        container = make_test_container(
+            time_steps;
+            global_normalization_constant = global_normalization_constant,
+        )
         # Create variable container with both names upfront (add_test_variable!
         # creates the axis from the first name only)
         IOM.add_variable_container!(
@@ -242,16 +245,16 @@ end
         obj = IOM.get_objective_expression(container)
         variant = IOM.get_variant_terms(obj)
 
-        # gen1: 3 real segments, coefficients = slopes * base_power
+        # gen1: 3 real segments, coefficients = slopes * global_normalization_constant
         for (k, s) in enumerate([10.0, 20.0, 30.0])
             coeff = JuMP.coefficient(variant, delta_var_container[("gen1", k, 1)])
-            @test isapprox(coeff, s * base_power; atol = 1e-10)
+            @test isapprox(coeff, s * global_normalization_constant; atol = 1e-10)
         end
 
         # gen2: 2 real segments with correct costs, 3rd segment has zero cost (padded)
         for (k, s) in enumerate([5.0, 15.0])
             coeff = JuMP.coefficient(variant, delta_var_container[("gen2", k, 1)])
-            @test isapprox(coeff, s * base_power; atol = 1e-10)
+            @test isapprox(coeff, s * global_normalization_constant; atol = 1e-10)
         end
         # Padded segment: slope = 0 → zero objective coefficient
         padded_coeff = JuMP.coefficient(variant, delta_var_container[("gen2", 3, 1)])
@@ -265,7 +268,8 @@ end
         slopes = [10.0, 20.0]
 
         container = make_test_container(
-            time_steps; base_power = 100.0, resolution = Dates.Minute(15))
+            time_steps; global_normalization_constant = 100.0,
+            resolution = Dates.Minute(15))
 
         for t in time_steps
             add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", t)
@@ -305,7 +309,7 @@ end
         breakpoints = [0.0, 50.0, 100.0]
         slopes = [10.0, 20.0]
 
-        container = make_test_container(time_steps; base_power = 100.0)
+        container = make_test_container(time_steps; global_normalization_constant = 100.0)
 
         for t in time_steps
             add_test_variable!(container, TestVariableType, MockThermalGen, "gen1", t)
@@ -383,7 +387,10 @@ end
             (IS.SystemBaseUnit(), 1.0, 1.0),
         ]
             @testset "$unit_system" begin
-                container = make_test_container(time_steps; base_power = system_base)
+                container = make_test_container(
+                    time_steps;
+                    global_normalization_constant = system_base,
+                )
                 for t in time_steps
                     add_test_variable!(
                         container, TestVariableType, MockThermalGen, "gen1", t)

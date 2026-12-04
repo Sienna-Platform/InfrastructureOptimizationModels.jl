@@ -263,7 +263,7 @@ implements:
 | Responsibility                         | IOM                                            | POM                                                 |
 |:-------------------------------------- |:---------------------------------------------- |:--------------------------------------------------- |
 | Define parameter types                 | Abstract parameter types, the sense interface  | Concrete parameter types and cost senses            |
-| Orchestrate parameter creation         | —                                              | `process_market_bid_parameters!`                    |
+| Orchestrate parameter creation         | —                                              | `process_cost_parameters!`                          |
 | Validate device-specific constraints   | Generic validation                             | Device-specific overloads (e.g., multi-start units) |
 | Populate parameter containers          | —                                              | `add_parameters!` implementations                   |
 | Read parameters during objective build | `add_pwl_cost_term!`, `add_cost_term_variant!` | PWL offset hooks                                    |
@@ -277,7 +277,7 @@ sequenceDiagram
     participant JuMP as JuMP Model
 
     Note over POM,JuMP: Model Construction
-    POM->>POM: process_market_bid_parameters!(container, devices, model)
+    POM->>POM: process_cost_parameters!(container, devices, model)
     POM->>POM: Validate cost data
     POM->>POM: Filter devices with time series
     POM->>IOM: Populate slope parameter container
