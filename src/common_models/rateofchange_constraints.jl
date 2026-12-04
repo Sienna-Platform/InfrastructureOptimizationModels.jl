@@ -1,12 +1,15 @@
-function _get_minutes_per_period(container::OptimizationContainer)
+"""
+    get_minutes_per_period(container) -> Float64
+
+The length of one time step of `container` in minutes, as the ramp rows scale per-minute ramp
+limits. Resolutions under one minute give a fraction of a minute, with a warning.
+"""
+function get_minutes_per_period(container::OptimizationContainer)
     resolution = get_resolution(container)
-    if resolution > Dates.Minute(1)
-        minutes_per_period = Float64(Dates.value(Dates.Minute(resolution)))
-    else
+    if resolution < Dates.Minute(1)
         @warn("Not all formulations support under 1-minute resolutions. Exercise caution.")
-        minutes_per_period = Dates.value(Dates.Second(resolution)) / 60
     end
-    return minutes_per_period
+    return Dates.value(Dates.Millisecond(resolution)) / 60_000
 end
 
 """
@@ -24,7 +27,7 @@ function _get_ramp_constraint_devices(
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
 }
-    minutes_per_period = _get_minutes_per_period(container)
+    minutes_per_period = get_minutes_per_period(container)
     filtered_device = Vector{V}()
     for d in devices
         if !has_ramp_limits(d, T, W)
@@ -43,6 +46,22 @@ function _get_ramp_constraint_devices(
         end
     end
     return filtered_device
+end
+
+"""
+    get_ramp_constraint_devices(container, ::Type{T}, devices, model::DeviceModel)
+
+Extension point: the devices that get the ramp constraint `T` under `model`. Formulations whose
+selection depends on the device model add a method; the default drops the devices whose ramp
+limits cannot bind at the container's resolution.
+"""
+function get_ramp_constraint_devices(
+    container::OptimizationContainer,
+    ::Type{T},
+    devices,
+    model::DeviceModel,
+) where {T <: ConstraintType}
+    return _get_ramp_constraint_devices(container, T, devices, model)
 end
 
 function _initial_conditions_by_name(ics::Vector{U}) where {U <: InitialCondition}
@@ -116,14 +135,14 @@ function _ramp_setup(
     W <: AbstractDeviceFormulation,
 }
     time_steps = get_time_steps(container)
-    ramp_devices = _get_ramp_constraint_devices(container, T, devices, model)
+    ramp_devices = get_ramp_constraint_devices(container, T, devices, model)
     IC = _get_initial_condition_type(T, V, W)
     device_names = IS.get_name.(ramp_devices)
     return (
         time_steps = time_steps,
         variable = get_variable(container, U, V),
         ramp_devices = ramp_devices,
-        minutes_per_period = _get_minutes_per_period(container),
+        minutes_per_period = get_minutes_per_period(container),
         ic_by_name = _initial_conditions_by_name(get_initial_condition(container, IC, V)),
         jump_model = get_jump_model(container),
         cons = add_updown_constraints_containers!(
@@ -196,7 +215,7 @@ function add_linear_ramp_constraints!(
     expr_up = get_expression(container, ActivePowerRangeExpressionUB, V)
     _add_linear_ramp_rows!(
         container, T, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
-        variable, expr_up, expr_dn, minutes_per_period, false)
+        variable, expr_up, expr_dn, minutes_per_period)
     return
 end
 
@@ -215,7 +234,6 @@ function _add_linear_ramp_rows!(
     current_up::B,
     current_dn::D,
     minutes_per_period::Float64,
-    parameters::Bool,
 ) where {
     T <: ConstraintType,
     V <: IS.InfrastructureSystemsComponent,
@@ -231,7 +249,6 @@ function _add_linear_ramp_rows!(
         ramp_limits = get_ramp_limits(dev, T, W)::UpDown
         ic_power = _initial_condition_value(ic_by_name, name, V)
         @debug "add rate_of_change_constraint" name ic_power
-        @assert (parameters && isa(ic_power, JuMP.VariableRef)) || !parameters
 
         slack = _get_ramp_slack_vars(container, model, name, 1)
         add_ramp_constraint_pair!(
@@ -272,8 +289,7 @@ function _add_linear_ramp_constraints_impl!(
 
     _add_linear_ramp_rows!(
         container, T, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
-        variable, variable, variable, minutes_per_period,
-        built_for_recurrent_solves(container))
+        variable, variable, variable, minutes_per_period)
     return
 end
 
@@ -379,8 +395,10 @@ function _add_commitment_gated_ramp_rows!(
     B <: AbstractArray,
     D <: AbstractDict{String},
 }
-    # The feedforward parameter path only stores non-must-run units; a name absent from
-    # this axis is must-run and always committed (on_status ≡ 1.0).
+    # The feedforward parameter path only stores the components that are not always
+    # committed; a name absent from this axis is always committed, so its commitment is the
+    # constant 1.0. An outage does not relax its ramp rows: ramp limits still apply while
+    # it is inactive.
     on_status_names = Set(axes(on_status, 1))
 
     for dev in ramp_devices

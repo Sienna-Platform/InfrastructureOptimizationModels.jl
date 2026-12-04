@@ -136,9 +136,9 @@ function write_model_parameter_outputs!(
     end
 
     parameters = get_parameters(container)
-    for (key, param_container) in parameters
+    for key in keys(parameters)
         !should_write_resulting_value(key) && continue
-        data = _to_dense_output(calculate_parameter_values(param_container), time_steps)
+        data = _to_dense_output(calculate_parameter_values(container, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&

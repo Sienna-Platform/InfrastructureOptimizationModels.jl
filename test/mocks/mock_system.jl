@@ -11,18 +11,19 @@ mutable struct MockSystem <: IS.InfrastructureSystemsContainer
     components::Dict{DataType, Vector{Any}}
     time_series::Dict{Any, Any}
     stores_in_memory::Bool
+    uuid::Base.UUID
 end
 
 # Convenience constructors
-MockSystem() = MockSystem(100.0, Dict{DataType, Vector{Any}}(), Dict{Any, Any}(), false)
-MockSystem(base_power::Float64) =
-    MockSystem(base_power, Dict{DataType, Vector{Any}}(), Dict{Any, Any}(), false)
+MockSystem() = MockSystem(100.0)
+MockSystem(base_power::Float64) = MockSystem(base_power, false)
 MockSystem(base_power::Float64, stores_in_memory::Bool) =
     MockSystem(
         base_power,
         Dict{DataType, Vector{Any}}(),
         Dict{Any, Any}(),
         stores_in_memory,
+        IS.make_uuid(),
     )
 
 const MOCK_SYSTEM_UUID = Base.UUID("0f6e2a39-8d4c-4b8e-9a51-3c2d7e1b5a40")
@@ -38,6 +39,7 @@ InfrastructureOptimizationModels.get_time_series_counts_by_type(::MockSystem) =
     [Dict("type" => "Deterministic")]
 InfrastructureOptimizationModels.stores_time_series_in_memory(sys::MockSystem) =
     sys.stores_in_memory
+InfrastructureOptimizationModels.get_system_uuid(sys::MockSystem) = sys.uuid
 
 function IOM.get_available_components(
     ::NetworkModel,
