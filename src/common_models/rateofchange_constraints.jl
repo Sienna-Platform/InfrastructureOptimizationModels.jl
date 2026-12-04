@@ -67,6 +67,41 @@ function _initial_condition_value(
     return get_value(ic_by_name[name])
 end
 
+# The status before t = 1 of each device, from the initial conditions of type `S`.
+function _initial_status_by_name(
+    container::OptimizationContainer,
+    status_ic::InitialConditionType,
+    ::Type{V},
+) where {V <: IS.InfrastructureSystemsComponent}
+    initial_status = Dict{String, JuMPOrFloat}()
+    for ic in get_initial_condition(container, status_ic, V)
+        name = get_component_name(ic)
+        value = get_value(ic)
+        if isnothing(value)
+            error(
+                "The $(nameof(typeof(status_ic))) initial condition of $V $name has no " *
+                "value. The commitment-gated ramp rows need the status before t = 1.",
+            )
+        end
+        initial_status[name] = value
+    end
+    return initial_status
+end
+
+function _initial_status_value(
+    initial_status::AbstractDict{String},
+    name::String,
+    ::Type{V},
+) where {V}
+    if !haskey(initial_status, name)
+        error(
+            "Ramp device $name of type $V has no initial status. The commitment-gated " *
+            "ramp rows need the status before t = 1.",
+        )
+    end
+    return initial_status[name]
+end
+
 # The setup that all ramp builders share.
 function _ramp_setup(
     container::OptimizationContainer,
@@ -256,8 +291,10 @@ end
 """
 Ramp rows on `ActivePowerVariable` gated by a fixed commitment status. With an
 `OnStatusParameter` (from a `SemiContinuousFeedforward`), a big-M of the maximum of
-[`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down. Without it, this
-builds the same rows as [`add_linear_ramp_constraints!`](@ref) on the variable.
+[`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down. The status before
+`t = 1` comes from the initial conditions of type `status_ic`; each ramp device needs one.
+Without an `OnStatusParameter`, this builds the same rows as
+[`add_linear_ramp_constraints!`](@ref) on the variable and does not read `status_ic`.
 """
 function add_commitment_gated_linear_ramp_constraints!(
     container::OptimizationContainer,
@@ -266,15 +303,15 @@ function add_commitment_gated_linear_ramp_constraints!(
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
     X::Type{<:AbstractNetworkModel},
+    status_ic::InitialConditionType,
 ) where {V <: IS.InfrastructureSystemsComponent, W <: AbstractDeviceFormulation}
-
-    # Fallback to generic implementation if OnStatusParameter is not present
     if !has_container_key(container, OnStatusParameter, V)
         return _add_linear_ramp_constraints_impl!(container, T, U, devices, model)
     end
     on_status = get_parameter(container, OnStatusParameter, V).parameter_array
     add_commitment_gated_linear_ramp_constraints!(
-        container, T, U, on_status, devices, model)
+        container, T, U, on_status, _initial_status_by_name(container, status_ic, V),
+        devices, model)
     return
 end
 
@@ -282,17 +319,22 @@ end
 Ramp rows on `ActivePowerVariable` gated by the commitment status `on_status[name, t]`, a
 fixed 0/1 parameter or a binary variable. A big-M of the maximum of
 [`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down.
+`initial_status[name]` is the status before `t = 1`, a `Float64` or a parameter.
 
 At `t = 1`, the rows ramp from the initial-condition power with the big-M
-`p_max * (1 - y_1)`, as in psy5 PowerSimulations. The rows do not read an initial status.
-Thus a unit that is on at `t = 1` with an initial power of 0 must reach its minimum power
-within `r_up * Δt`. When the minimum power is larger than `r_up * Δt`, use ramp slacks.
+`p_max * (2 - y_0 - y_1)`. A start-up or a shut-down at `t = 1` is not ramp limited, and a
+unit that is on before and at `t = 1` ramps from the initial power. The big-M is affine in
+the parameters, so a recurrent solve updates it with the initial conditions. psy5
+PowerSimulations used `p_max * (1 - y_1)`, which makes a start-up at `t = 1` infeasible when
+the minimum power is larger than `r_up * Δt`. A device that is not in the first axis of
+`on_status` is must-run: its big-M is `p_max * (1 - y_0)` at `t = 1` and 0 after.
 """
 function add_commitment_gated_linear_ramp_constraints!(
     container::OptimizationContainer,
     T::Type{<:ConstraintType},
     U::Type{ActivePowerVariable},
     on_status::AbstractArray,
+    initial_status::AbstractDict{String},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
 ) where {V <: IS.InfrastructureSystemsComponent, W <: AbstractDeviceFormulation}
@@ -309,7 +351,7 @@ function add_commitment_gated_linear_ramp_constraints!(
 
     _add_commitment_gated_ramp_rows!(
         container, T, model, ramp_devices, time_steps, jump_model, cons, ic_by_name,
-        variable, on_status, minutes_per_period)
+        variable, on_status, initial_status, minutes_per_period)
     return
 end
 
@@ -325,6 +367,7 @@ function _add_commitment_gated_ramp_rows!(
     ic_by_name::Dict{String, I},
     variable::A,
     on_status::B,
+    initial_status::D,
     minutes_per_period::Float64,
 ) where {
     T <: ConstraintType,
@@ -334,6 +377,7 @@ function _add_commitment_gated_ramp_rows!(
     I <: InitialCondition,
     A <: AbstractArray,
     B <: AbstractArray,
+    D <: AbstractDict{String},
 }
     # The feedforward parameter path only stores non-must-run units; a name absent from
     # this axis is must-run and always committed (on_status ≡ 1.0).
@@ -344,12 +388,13 @@ function _add_commitment_gated_ramp_rows!(
         ramp_limits = get_ramp_limits(dev, T, W)::UpDown
         p_max = (get_min_max_bounds(dev, T, W)::MinMax).max
         ic_power = _initial_condition_value(ic_by_name, name, V)
+        y_0 = _initial_status_value(initial_status, name, V)
         slack_1 = _get_ramp_slack_vars(container, model, name, 1)
 
         if name in on_status_names
-            # t = 1: ramp from the IC power, big-M p_max * (1 - y_1), as in psy5 PSI.
+            # t = 1: the initial status y_0 is the previous status.
             ycur = on_status[name, 1]
-            big_m = p_max * (1 - ycur)
+            big_m = p_max * (2 - y_0 - ycur)
             startstop = (up = big_m, down = big_m)
             cur = (up = variable[name, 1], down = variable[name, 1])
             add_ramp_constraint_startstop_pair!(
@@ -370,12 +415,14 @@ function _add_commitment_gated_ramp_rows!(
                     slack)
             end
         else
-            # Must-run: the status is always 1, so every row, t = 1 included, has big-M 0.
-            startstop = (up = 0.0, down = 0.0)
+            # Must-run: the status is 1 from t = 1, so only a start-up at t = 1 relaxes a row.
+            big_m_1 = p_max * (1 - y_0)
             cur_1 = (up = variable[name, 1], down = variable[name, 1])
             add_ramp_constraint_startstop_pair!(
                 jump_model, cons, name, 1,
-                cur_1, ic_power, ramp_limits, minutes_per_period, startstop, slack_1)
+                cur_1, ic_power, ramp_limits, minutes_per_period,
+                (up = big_m_1, down = big_m_1), slack_1)
+            startstop = (up = 0.0, down = 0.0)
 
             for t in time_steps[2:end]
                 slack = _get_ramp_slack_vars(container, model, name, t)

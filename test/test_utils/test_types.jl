@@ -73,6 +73,7 @@ struct MockParameter <: IOM.ParameterType end
 #######################################
 
 struct MockInitialCondition <: IOM.InitialConditionType end
+struct MockStatusInitialCondition <: IOM.InitialConditionType end
 
 #######################################
 ######## Formulation Types ############
