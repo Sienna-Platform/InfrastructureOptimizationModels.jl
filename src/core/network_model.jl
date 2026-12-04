@@ -32,7 +32,7 @@ network from the system with no reductions applied.
 struct DefaultNetworkSource <: AbstractNetworkSource end
 
 "Abstract supertype for network model formulations; neutral anchor for NetworkModel{T}."
-abstract type AbstractNetworkModel <: IS.Optimization.AbstractInfrastructureModel end
+abstract type AbstractNetworkModel end
 
 function _check_network_formulation(::Type{T}) where {T <: AbstractNetworkModel}
     if !isconcretetype(T)

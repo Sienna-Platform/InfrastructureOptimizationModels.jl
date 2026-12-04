@@ -1,148 +1,189 @@
+"""
+Return the unit system (`IS.SU`, `IS.CU`, or `IS.NU`) of the values of an output key type.
+There is no default: each key type must define it.
+"""
+function output_unit_system(::Type{T}) where {T <: OptimizationKeyType}
+    throw(ArgumentError("No `output_unit_system` method for $T."))
+end
+
+"""
+Return the `units.json` quantity kind name of the values of an output key type.
+There is no default: each key type must define it.
+"""
+function quantity_kind(::Type{T}) where {T <: OptimizationKeyType}
+    throw(ArgumentError("No `quantity_kind` method for $T."))
+end
+
+"""
+Return the `allowed_units` entry (for example `"rad"`) of an output key type.
+Define it only for key types with `output_unit_system` equal to `IS.NU`.
+"""
+function natural_units(::Type{T}) where {T <: OptimizationKeyType}
+    throw(ArgumentError("No `natural_units` method for $T."))
+end
+
+"""
+Return the name of the output container that stores values of an output key type.
+"""
+function container_name end
+
+container_name(::Type{<:VariableType}) = "variables"
+container_name(::Type{<:AuxVariableType}) = "aux_variables"
+container_name(::Type{<:ParameterType}) = "parameters"
+container_name(::Type{<:ExpressionType}) = "expressions"
+container_name(::Type{<:ConstraintType}) = "duals"
+function container_name(::Type{T}) where {T <: InitialConditionType}
+    throw(ArgumentError("$T is an initial condition: it has no output container."))
+end
+
+_natural_units(::IS.NaturalUnit, ::Type{T}) where {T} = natural_units(T)
+_natural_units(::Any, ::Type) = ""
+
 # Output unit traits of the key types that IOM defines.
 # Allowed natural units: SiennaSchemas/Core/units.json.
 
 # Variables
 
-IS.Optimization.output_unit_system(::Type{ActivePowerInVariable}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerInVariable}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{ActivePowerOutVariable}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerOutVariable}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{ActivePowerVariable}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerVariable}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{PowerAboveMinimumVariable}) = IS.SU
-IS.Optimization.quantity_kind(::Type{PowerAboveMinimumVariable}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{RateofChangeConstraintSlackDown}) = IS.SU
-IS.Optimization.quantity_kind(::Type{RateofChangeConstraintSlackDown}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{RateofChangeConstraintSlackUp}) = IS.SU
-IS.Optimization.quantity_kind(::Type{RateofChangeConstraintSlackUp}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{DCVoltage}) = IS.CU
-IS.Optimization.quantity_kind(::Type{DCVoltage}) = "Voltage"
-IS.Optimization.output_unit_system(::Type{BilinearProductVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{BilinearProductVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{BilinearProductVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{EpigraphVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{EpigraphVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{EpigraphVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{ManualSOS2BinaryVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ManualSOS2BinaryVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{ManualSOS2BinaryVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{NMDTBinaryContinuousProductVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{NMDTBinaryContinuousProductVariable}) =
+output_unit_system(::Type{ActivePowerInVariable}) = IS.SU
+quantity_kind(::Type{ActivePowerInVariable}) = "ActivePower"
+output_unit_system(::Type{ActivePowerOutVariable}) = IS.SU
+quantity_kind(::Type{ActivePowerOutVariable}) = "ActivePower"
+output_unit_system(::Type{ActivePowerVariable}) = IS.SU
+quantity_kind(::Type{ActivePowerVariable}) = "ActivePower"
+output_unit_system(::Type{PowerAboveMinimumVariable}) = IS.SU
+quantity_kind(::Type{PowerAboveMinimumVariable}) = "ActivePower"
+output_unit_system(::Type{RateofChangeConstraintSlackDown}) = IS.SU
+quantity_kind(::Type{RateofChangeConstraintSlackDown}) = "ActivePower"
+output_unit_system(::Type{RateofChangeConstraintSlackUp}) = IS.SU
+quantity_kind(::Type{RateofChangeConstraintSlackUp}) = "ActivePower"
+output_unit_system(::Type{DCVoltage}) = IS.CU
+quantity_kind(::Type{DCVoltage}) = "Voltage"
+output_unit_system(::Type{BilinearProductVariable}) = IS.NU
+quantity_kind(::Type{BilinearProductVariable}) = "Dimensionless"
+natural_units(::Type{BilinearProductVariable}) = "1"
+output_unit_system(::Type{EpigraphVariable}) = IS.NU
+quantity_kind(::Type{EpigraphVariable}) = "Dimensionless"
+natural_units(::Type{EpigraphVariable}) = "1"
+output_unit_system(::Type{ManualSOS2BinaryVariable}) = IS.NU
+quantity_kind(::Type{ManualSOS2BinaryVariable}) = "Dimensionless"
+natural_units(::Type{ManualSOS2BinaryVariable}) = "1"
+output_unit_system(::Type{NMDTBinaryContinuousProductVariable}) = IS.NU
+quantity_kind(::Type{NMDTBinaryContinuousProductVariable}) =
     "Dimensionless"
-IS.Optimization.natural_units(::Type{NMDTBinaryContinuousProductVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{NMDTBinaryVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{NMDTBinaryVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{NMDTBinaryVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{NMDTResidualProductVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{NMDTResidualProductVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{NMDTResidualProductVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{NMDTResidualVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{NMDTResidualVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{NMDTResidualVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{OnVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{OnVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{OnVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{PiecewiseMcCormickBinary}) = IS.NU
-IS.Optimization.quantity_kind(::Type{PiecewiseMcCormickBinary}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{PiecewiseMcCormickBinary}) = "1"
-IS.Optimization.output_unit_system(::Type{PiecewiseMcCormickDisaggregated}) = IS.NU
-IS.Optimization.quantity_kind(::Type{PiecewiseMcCormickDisaggregated}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{PiecewiseMcCormickDisaggregated}) = "1"
-IS.Optimization.output_unit_system(::Type{QuadraticVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{QuadraticVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{QuadraticVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{ReservationVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ReservationVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{ReservationVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{SawtoothAuxVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{SawtoothAuxVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{SawtoothAuxVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{SawtoothBinaryVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{SawtoothBinaryVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{SawtoothBinaryVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{SawtoothTightenedVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{SawtoothTightenedVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{SawtoothTightenedVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{StartVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{StartVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{StartVariable}) = "1"
-IS.Optimization.output_unit_system(::Type{StopVariable}) = IS.NU
-IS.Optimization.quantity_kind(::Type{StopVariable}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{StopVariable}) = "1"
+natural_units(::Type{NMDTBinaryContinuousProductVariable}) = "1"
+output_unit_system(::Type{NMDTBinaryVariable}) = IS.NU
+quantity_kind(::Type{NMDTBinaryVariable}) = "Dimensionless"
+natural_units(::Type{NMDTBinaryVariable}) = "1"
+output_unit_system(::Type{NMDTResidualProductVariable}) = IS.NU
+quantity_kind(::Type{NMDTResidualProductVariable}) = "Dimensionless"
+natural_units(::Type{NMDTResidualProductVariable}) = "1"
+output_unit_system(::Type{NMDTResidualVariable}) = IS.NU
+quantity_kind(::Type{NMDTResidualVariable}) = "Dimensionless"
+natural_units(::Type{NMDTResidualVariable}) = "1"
+output_unit_system(::Type{OnVariable}) = IS.NU
+quantity_kind(::Type{OnVariable}) = "Dimensionless"
+natural_units(::Type{OnVariable}) = "1"
+output_unit_system(::Type{PiecewiseMcCormickBinary}) = IS.NU
+quantity_kind(::Type{PiecewiseMcCormickBinary}) = "Dimensionless"
+natural_units(::Type{PiecewiseMcCormickBinary}) = "1"
+output_unit_system(::Type{PiecewiseMcCormickDisaggregated}) = IS.NU
+quantity_kind(::Type{PiecewiseMcCormickDisaggregated}) = "Dimensionless"
+natural_units(::Type{PiecewiseMcCormickDisaggregated}) = "1"
+output_unit_system(::Type{QuadraticVariable}) = IS.NU
+quantity_kind(::Type{QuadraticVariable}) = "Dimensionless"
+natural_units(::Type{QuadraticVariable}) = "1"
+output_unit_system(::Type{ReservationVariable}) = IS.NU
+quantity_kind(::Type{ReservationVariable}) = "Dimensionless"
+natural_units(::Type{ReservationVariable}) = "1"
+output_unit_system(::Type{SawtoothAuxVariable}) = IS.NU
+quantity_kind(::Type{SawtoothAuxVariable}) = "Dimensionless"
+natural_units(::Type{SawtoothAuxVariable}) = "1"
+output_unit_system(::Type{SawtoothBinaryVariable}) = IS.NU
+quantity_kind(::Type{SawtoothBinaryVariable}) = "Dimensionless"
+natural_units(::Type{SawtoothBinaryVariable}) = "1"
+output_unit_system(::Type{SawtoothTightenedVariable}) = IS.NU
+quantity_kind(::Type{SawtoothTightenedVariable}) = "Dimensionless"
+natural_units(::Type{SawtoothTightenedVariable}) = "1"
+output_unit_system(::Type{StartVariable}) = IS.NU
+quantity_kind(::Type{StartVariable}) = "Dimensionless"
+natural_units(::Type{StartVariable}) = "1"
+output_unit_system(::Type{StopVariable}) = IS.NU
+quantity_kind(::Type{StopVariable}) = "Dimensionless"
+natural_units(::Type{StopVariable}) = "1"
 
 # Parameters
 
-IS.Optimization.output_unit_system(::Type{ActivePowerInTimeSeriesParameter}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerInTimeSeriesParameter}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{ActivePowerOutTimeSeriesParameter}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerOutTimeSeriesParameter}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{ActivePowerTimeSeriesParameter}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerTimeSeriesParameter}) = "ActivePower"
-IS.Optimization.output_unit_system(
+output_unit_system(::Type{ActivePowerInTimeSeriesParameter}) = IS.SU
+quantity_kind(::Type{ActivePowerInTimeSeriesParameter}) = "ActivePower"
+output_unit_system(::Type{ActivePowerOutTimeSeriesParameter}) = IS.SU
+quantity_kind(::Type{ActivePowerOutTimeSeriesParameter}) = "ActivePower"
+output_unit_system(::Type{ActivePowerTimeSeriesParameter}) = IS.SU
+quantity_kind(::Type{ActivePowerTimeSeriesParameter}) = "ActivePower"
+output_unit_system(
     ::Type{<:AbstractPiecewiseLinearBreakpointParameter},
 ) = IS.SU
-IS.Optimization.quantity_kind(::Type{<:AbstractPiecewiseLinearBreakpointParameter}) =
+quantity_kind(::Type{<:AbstractPiecewiseLinearBreakpointParameter}) =
     "ActivePower"
-IS.Optimization.output_unit_system(::Type{RequirementTimeSeriesParameter}) = IS.SU
-IS.Optimization.quantity_kind(::Type{RequirementTimeSeriesParameter}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{ReactivePowerTimeSeriesParameter}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ReactivePowerTimeSeriesParameter}) =
+output_unit_system(::Type{RequirementTimeSeriesParameter}) = IS.SU
+quantity_kind(::Type{RequirementTimeSeriesParameter}) = "ActivePower"
+output_unit_system(::Type{ReactivePowerTimeSeriesParameter}) = IS.SU
+quantity_kind(::Type{ReactivePowerTimeSeriesParameter}) =
     "ReactivePower"
-IS.Optimization.output_unit_system(::Type{FixValueParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{FixValueParameter}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{FixValueParameter}) = "1"
-IS.Optimization.output_unit_system(::Type{OnStatusParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{OnStatusParameter}) = "Dimensionless"
-IS.Optimization.natural_units(::Type{OnStatusParameter}) = "1"
-IS.Optimization.output_unit_system(::Type{<:AbstractCostAtMinParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{<:AbstractCostAtMinParameter}) = "Money"
-IS.Optimization.natural_units(::Type{<:AbstractCostAtMinParameter}) = "USD"
-IS.Optimization.output_unit_system(::Type{FuelCostParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{FuelCostParameter}) = "Money"
-IS.Optimization.natural_units(::Type{FuelCostParameter}) = "USD"
-IS.Optimization.output_unit_system(::Type{ShutdownCostParameter}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ShutdownCostParameter}) = "Money"
-IS.Optimization.natural_units(::Type{ShutdownCostParameter}) = "USD"
-IS.Optimization.output_unit_system(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
+output_unit_system(::Type{FixValueParameter}) = IS.NU
+quantity_kind(::Type{FixValueParameter}) = "Dimensionless"
+natural_units(::Type{FixValueParameter}) = "1"
+output_unit_system(::Type{OnStatusParameter}) = IS.NU
+quantity_kind(::Type{OnStatusParameter}) = "Dimensionless"
+natural_units(::Type{OnStatusParameter}) = "1"
+output_unit_system(::Type{<:AbstractCostAtMinParameter}) = IS.NU
+quantity_kind(::Type{<:AbstractCostAtMinParameter}) = "Money"
+natural_units(::Type{<:AbstractCostAtMinParameter}) = "USD"
+output_unit_system(::Type{FuelCostParameter}) = IS.NU
+quantity_kind(::Type{FuelCostParameter}) = "Money"
+natural_units(::Type{FuelCostParameter}) = "USD"
+output_unit_system(::Type{ShutdownCostParameter}) = IS.NU
+quantity_kind(::Type{ShutdownCostParameter}) = "Money"
+natural_units(::Type{ShutdownCostParameter}) = "USD"
+output_unit_system(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     IS.NU
-IS.Optimization.quantity_kind(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
+quantity_kind(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     "CostPerEnergy"
-IS.Optimization.natural_units(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
+natural_units(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     "USD/MWh"
 
 # Expressions
 
-IS.Optimization.output_unit_system(::Type{ActivePowerBalance}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ActivePowerBalance}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{PostContingencyBranchFlow}) = IS.SU
-IS.Optimization.quantity_kind(::Type{PostContingencyBranchFlow}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{RawACE}) = IS.SU
-IS.Optimization.quantity_kind(::Type{RawACE}) = "ActivePower"
-IS.Optimization.output_unit_system(::Type{ReactivePowerBalance}) = IS.SU
-IS.Optimization.quantity_kind(::Type{ReactivePowerBalance}) = "ReactivePower"
-IS.Optimization.output_unit_system(::Type{DCCurrentBalance}) = IS.SU
-IS.Optimization.quantity_kind(::Type{DCCurrentBalance}) = "CurrentFlow"
-IS.Optimization.output_unit_system(::Type{CurtailmentCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{CurtailmentCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{CurtailmentCostExpression}) = "USD"
-IS.Optimization.output_unit_system(::Type{FixedCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{FixedCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{FixedCostExpression}) = "USD"
-IS.Optimization.output_unit_system(::Type{FuelCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{FuelCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{FuelCostExpression}) = "USD"
-IS.Optimization.output_unit_system(::Type{ProductionCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ProductionCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{ProductionCostExpression}) = "USD"
-IS.Optimization.output_unit_system(::Type{ShutDownCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{ShutDownCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{ShutDownCostExpression}) = "USD"
-IS.Optimization.output_unit_system(::Type{StartUpCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{StartUpCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{StartUpCostExpression}) = "USD"
-IS.Optimization.output_unit_system(::Type{VOMCostExpression}) = IS.NU
-IS.Optimization.quantity_kind(::Type{VOMCostExpression}) = "Money"
-IS.Optimization.natural_units(::Type{VOMCostExpression}) = "USD"
+output_unit_system(::Type{ActivePowerBalance}) = IS.SU
+quantity_kind(::Type{ActivePowerBalance}) = "ActivePower"
+output_unit_system(::Type{PostContingencyBranchFlow}) = IS.SU
+quantity_kind(::Type{PostContingencyBranchFlow}) = "ActivePower"
+output_unit_system(::Type{RawACE}) = IS.SU
+quantity_kind(::Type{RawACE}) = "ActivePower"
+output_unit_system(::Type{ReactivePowerBalance}) = IS.SU
+quantity_kind(::Type{ReactivePowerBalance}) = "ReactivePower"
+output_unit_system(::Type{DCCurrentBalance}) = IS.SU
+quantity_kind(::Type{DCCurrentBalance}) = "CurrentFlow"
+output_unit_system(::Type{CurtailmentCostExpression}) = IS.NU
+quantity_kind(::Type{CurtailmentCostExpression}) = "Money"
+natural_units(::Type{CurtailmentCostExpression}) = "USD"
+output_unit_system(::Type{FixedCostExpression}) = IS.NU
+quantity_kind(::Type{FixedCostExpression}) = "Money"
+natural_units(::Type{FixedCostExpression}) = "USD"
+output_unit_system(::Type{FuelCostExpression}) = IS.NU
+quantity_kind(::Type{FuelCostExpression}) = "Money"
+natural_units(::Type{FuelCostExpression}) = "USD"
+output_unit_system(::Type{ProductionCostExpression}) = IS.NU
+quantity_kind(::Type{ProductionCostExpression}) = "Money"
+natural_units(::Type{ProductionCostExpression}) = "USD"
+output_unit_system(::Type{ShutDownCostExpression}) = IS.NU
+quantity_kind(::Type{ShutDownCostExpression}) = "Money"
+natural_units(::Type{ShutDownCostExpression}) = "USD"
+output_unit_system(::Type{StartUpCostExpression}) = IS.NU
+quantity_kind(::Type{StartUpCostExpression}) = "Money"
+natural_units(::Type{StartUpCostExpression}) = "USD"
+output_unit_system(::Type{VOMCostExpression}) = IS.NU
+quantity_kind(::Type{VOMCostExpression}) = "Money"
+natural_units(::Type{VOMCostExpression}) = "USD"
 
 # The outputs artifact skips a key when this is false. SiennaSchemas has no fuel quantity kind.
 writes_output_dataset(::Type{T}) where {T} = should_write_resulting_value(T)

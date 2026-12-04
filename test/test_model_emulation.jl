@@ -264,7 +264,7 @@ end
     # Serialize to a new directory with the exported function.
     outputs_path = joinpath(path, "outputs")
     serialize_outputs(outputs1, outputs_path)
-    @test isfile(joinpath(outputs_path, ISOPT._PROBLEM_OUTPUTS_FILENAME))
+    @test isfile(joinpath(outputs_path, IOM._PROBLEM_OUTPUTS_FILENAME))
     outputs3 = OptimizationProblemOutputs(outputs_path)
     var3 = read_variable(outputs3, ActivePowerVariable, ThermalStandard)
     @test var1_a == var3
