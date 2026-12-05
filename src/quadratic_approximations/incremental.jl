@@ -1,7 +1,7 @@
 # Incremental piecewise linear (PWL) formulation.
 #
 # This implements the incremental method for PWL approximation using δ (interpolation)
-# and z (binary ordering) variables. Retained for downstream compatibility (POM HVDC models).
+# and z (binary ordering) variables. Retained for downstream consumers.
 #
 # The same mathematical problem (PWL approximation of nonlinear functions) is also solved by
 # `_add_sos2_quadratic_approx!` (convex combination + SOS2) and

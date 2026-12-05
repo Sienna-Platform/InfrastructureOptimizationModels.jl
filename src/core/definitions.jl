@@ -105,7 +105,6 @@ function _check_slack_penalty(slack_penalty::Real)
 end
 
 const COST_EPSILON = 1e-3
-const PTDF_ZERO_TOL = 1e-9
 # Absolute tolerance for `round_to_zero_or_one!`: a summed affine-expression coefficient
 # within this distance of 0, 1, or -1 is floating-point residue.
 const EXPRESSION_ROUNDING_TOL = 1e-9
