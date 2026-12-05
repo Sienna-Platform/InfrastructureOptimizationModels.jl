@@ -33,11 +33,10 @@ end
 function add_constraint_dual!(
     container::OptimizationContainer,
     sys::IS.InfrastructureSystemsContainer,
-    model::NetworkModel{T},
-) where {T <: AbstractNetworkModel}
+    model::AbstractNetworkContainer,
+)
     if !isempty(get_duals(model))
-        # component is ACBus, but we don't have PSY as a dependency.
-        component_type = component_for_network_dual(nothing)
+        component_type = component_for_network_dual(model)
         devices = get_available_components(model, component_type, sys)
         for constraint_type in get_duals(model)
             if dual_assigned_later(constraint_type)
@@ -134,7 +133,7 @@ function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
     devices::U,
-    ::NetworkModel{N},
+    network::AbstractNetworkContainer{N},
 ) where {
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
 } where {D <: IS.InfrastructureSystemsComponent, N <: AbstractNetworkModel}
@@ -148,7 +147,7 @@ function assign_dual_variable!(
             key,
             existing,
             D,
-            () -> "NetworkModel{$(nameof(N))}",
+            () -> "$(nameof(typeof(network))){$(nameof(N))}",
         )
     end
     return

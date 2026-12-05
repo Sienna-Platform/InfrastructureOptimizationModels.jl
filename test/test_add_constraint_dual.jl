@@ -170,11 +170,11 @@ struct WindowDualConstraint <: IOM.ConstraintType end
             container,
             HorizonDualConstraint,
             [gen],
-            IOM.NetworkModel(TestPowerModel),
+            MockNetworkContainer(TestPowerModel),
         )
         @test startswith(
             sprint(showerror, thrown.value),
-            "ArgumentError: NetworkModel{TestPowerModel}: a dual was requested",
+            "ArgumentError: MockNetworkContainer{TestPowerModel}: a dual was requested",
         )
 
         (container, _) = container_with_last_axis(

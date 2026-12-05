@@ -11,7 +11,7 @@ IOM is the **optimization-model utility layer** of the psy6 stack — the domain
 abstraction beneath PowerOperationsModels.jl (POM). PowerSimulations (PSI) is the simulation layer above IOM + POM. IOM defines the generic,
 domain-agnostic machinery for *building* optimization models: the optimization container,
 variable/constraint/expression/parameter abstractions and their containers, model wrappers
-(`DeviceModel`/`NetworkModel`/`ServiceModel`), the two operation-model types
+(`DeviceModel`/`ServiceModel`, and the `AbstractNetworkContainer` anchor), the two operation-model types
 (`DecisionModel`, `EmulationModel`), output stores, and objective-function formulations.
 
 It deliberately does **not** know about power-system domain concepts. It builds on
@@ -57,7 +57,7 @@ Avoid creating expression containers solely as intermediate computation steps.
 ## Architecture & src/ Layout
 
 - **`src/core/`** — `OptimizationContainer` (the central JuMP-backed container), its keys,
-  the `DeviceModel`/`NetworkModel`/`ServiceModel` wrappers, settings, and parameter containers.
+  the `DeviceModel`/`ServiceModel` wrappers, the `AbstractNetworkContainer` anchor, settings, and parameter containers.
 - **`src/common_models/`** — reusable variable/constraint/expression/parameter builders that
   concrete formulations call into.
 - **`src/objective_function/`** — generic objective-function formulations, one file per value
@@ -181,8 +181,10 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
   `IOM._*` helpers (parameter/multiplier setters, PWL machinery). Renaming or changing any
   `_`-prefixed function here can break a consumer even though it is "private", so treat `_*`
   signature changes as breaking.
-- **Reduction seam:** IOM keeps only the abstract `AbstractBranchReductionTracker`; the
-  concrete `BranchReductionOptimizationTracker` lives in POM. Evaluators: IOM owns
+- **Network seam:** IOM keeps only `AbstractNetworkContainer` and its contract
+  (`get_network_formulation`, `get_duals`, `get_subsystem`, `get_use_slacks`); the concrete
+  `NetworkModel`, its source/data anchors and the branch-reduction tracker live in POM
+  (ADR 0002). Evaluators: IOM owns
   `AbstractEvaluator`; POM wraps PowerFlows models in `PowerFlowEvaluator`. Keep IOM
   PF-agnostic.
 - **Result keys:** outputs encode as `"VariableType__ComponentType"` (`__` delimiter) through
