@@ -500,10 +500,10 @@ temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
 
 function init_optimization_container!(
     container::OptimizationContainer,
-    network_model::NetworkModel{T},
+    network_model::AbstractNetworkContainer,
     sys::IS.InfrastructureSystemsContainer,
     device_count::Int,
-) where {T <: AbstractNetworkModel}
+)
     # The order of operations matter
     # stateful unit system is being phased out; POM should no longer need this.
     # temp_set_units_base_system!(sys, "SYSTEM_BASE")

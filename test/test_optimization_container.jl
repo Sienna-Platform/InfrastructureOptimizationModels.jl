@@ -637,7 +637,7 @@ end
     c, sys = _make_init_container()
     @test_logs (:warn, r"lower estimate.*11000000") match_mode = :any IOM.init_optimization_container!(
         c,
-        NetworkModel(TestPowerModel),
+        MockNetworkContainer(TestPowerModel),
         sys,
         11_000_000,
     )
@@ -647,7 +647,7 @@ end
     c, sys = _make_init_container()
     @test_logs min_level = Logging.Warn IOM.init_optimization_container!(
         c,
-        NetworkModel(TestPowerModel),
+        MockNetworkContainer(TestPowerModel),
         sys,
         10,
     )

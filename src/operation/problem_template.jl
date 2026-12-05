@@ -176,34 +176,15 @@ function share_template_references!(::AbstractProblemTemplate, ::AbstractProblem
     return
 end
 
-function _deepcopy_template(template::AbstractProblemTemplate)
-    template_ = _deepcopy_sharing_network_data(template)
-    share_template_references!(template_, template)
-    return template_
-end
+"""
+Copy a template for a model build. The default is a `deepcopy`. A template that holds data
+that cannot be deep-copied implements a method that shares that data with the copy.
+"""
+copy_template(template::AbstractProblemTemplate) = deepcopy(template)
 
-# Deep-copy a template while sharing the network source and derived data by reference:
-# both can hold PNM matrices whose solver caches carry raw factorization handles and
-# deliberately error on deepcopy (PNM #312). Sharing is safe because instantiation
-# replaces the copy's `network_data` outright rather than mutating the original's.
-function _deepcopy_sharing_network_data(template::AbstractProblemTemplate)
-    network_model = get_network_model(template)
-    network_model === nothing && return deepcopy(template)
-    source = network_model.network_source
-    network_data = network_model.network_data
-    network_model.network_source = DefaultNetworkSource()
-    network_model.network_data = nothing
-    # Restore the input template's source and data even if `deepcopy` throws, so a
-    # failed copy doesn't leave the caller's template stripped.
-    template_ = try
-        deepcopy(template)
-    finally
-        network_model.network_source = source
-        network_model.network_data = network_data
-    end
-    copied_network_model = get_network_model(template_)
-    copied_network_model.network_source = source
-    copied_network_model.network_data = network_data
+function _deepcopy_template(template::AbstractProblemTemplate)
+    template_ = copy_template(template)
+    share_template_references!(template_, template)
     return template_
 end
 
