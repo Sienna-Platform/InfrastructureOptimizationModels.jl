@@ -1,0 +1,318 @@
+_float_column(stats, field::Symbol) = Float64[to_nan(getfield(s, field)) for s in stats]
+_int_column(stats, field::Symbol) = Int64[getfield(s, field) for s in stats]
+
+function _natural_column(name::String, quantity_kind::String, units::String)
+    return IS.OutputColumn(name, "f64", quantity_kind, IS.NU, units)
+end
+
+_seconds_column(name::String) = _natural_column(name, "Duration", "s")
+
+# The objective has no unit: IOM does not know the currency of the model.
+"Return the `optimizer_stats` table description and its columns for `stats`."
+function optimizer_stats_table(stats::AbstractDict)
+    rows = collect(values(stats))
+    table = IS.OutputTable(
+        "optimizer_stats",
+        length(rows),
+        [
+            IS.OutputColumn("execution", "i64"),
+            IS.OutputColumn("objective_value", "f64"),
+            IS.OutputColumn("termination_status", "i64"),
+            IS.OutputColumn("primal_status", "i64"),
+            IS.OutputColumn("dual_status", "i64"),
+            _seconds_column("solve_time"),
+            _seconds_column("solver_solve_time"),
+            IS.OutputColumn("objective_bound", "f64"),
+            _natural_column("relative_gap", "Fraction", "1"),
+        ],
+    )
+    columns = (
+        execution = collect(Int64, 1:length(rows)),
+        objective_value = _float_column(rows, :objective_value),
+        termination_status = _int_column(rows, :termination_status),
+        primal_status = _int_column(rows, :primal_status),
+        dual_status = _int_column(rows, :dual_status),
+        solve_time = _float_column(rows, :solve_time),
+        solver_solve_time = _float_column(rows, :solver_solve_time),
+        objective_bound = _float_column(rows, :objective_bound),
+        relative_gap = _float_column(rows, :relative_gap),
+    )
+    return (table, columns)
+end
+
+"Return the arrays of `key` in `store`, one per execution, in execution order."
+function store_arrays(store::DecisionModelStore, key::OptimizationContainerKey)
+    container = get_data_field(store, get_store_container_type(key))
+    return collect(values(container[key]))
+end
+
+"Return the array of `key` in `store`. The array holds every execution."
+function store_arrays(store::EmulationModelStore, key::OptimizationContainerKey)
+    container = get_data_field(store, get_store_container_type(key))
+    return [container[key].values]
+end
+
+"Return the values of one execution in Julia order of the dataset axes, without `execution`."
+function execution_slice(array::DenseAxisArray)
+    return permutedims(array.data, reverse(1:ndims(array)))
+end
+
+function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
+    if isempty(IS.get_component_type(d))
+        return vec(values)
+    end
+    return values
+end
+
+function _decision_values(slice::AbstractArray, has_horizon::Bool, flat::Bool)
+    if !has_horizon
+        return dropdims(slice; dims = 1)
+    end
+    if flat
+        return vec(slice)
+    end
+    return slice
+end
+
+# A container with no entries (e.g. a sparse container that no index filled) is stored
+# with a zero-length label axis. It has no data to write, so the artifact omits it.
+function _has_no_elements(array::DenseAxisArray)
+    return any(iszero, size(array)[1:(end - 1)])
+end
+
+function _all_arrays_empty(store::AbstractModelStore, key::OptimizationContainerKey)
+    arrays = store_arrays(store, key)
+    empty_executions = findall(_has_no_elements, arrays)
+    if isempty(empty_executions)
+        return false
+    end
+    if length(empty_executions) != length(arrays)
+        throw(
+            ArgumentError(
+                "key $(encode_key_as_string(key)) has no elements in executions " *
+                "$empty_executions but has elements in the others",
+            ),
+        )
+    end
+    return true
+end
+
+function _store_keys(store::AbstractModelStore)
+    keys_found = OptimizationContainerKey[]
+    skipped = String[]
+    no_elements = String[]
+    for type in STORE_CONTAINERS
+        for key in Base.keys(get_data_field(store, type))
+            if !writes_output_dataset(key)
+                push!(skipped, encode_key_as_string(key))
+            elseif _all_arrays_empty(store, key)
+                push!(no_elements, encode_key_as_string(key))
+            else
+                push!(keys_found, key)
+            end
+        end
+    end
+    if !isempty(skipped)
+        @info "Outputs artifact skips keys without a schema quantity kind: $(join(sort!(skipped), ", "))"
+    end
+    if !isempty(no_elements)
+        @info "Outputs artifact skips keys with no elements: $(join(sort!(no_elements), ", "))"
+    end
+    return sort!(keys_found; by = encode_key_as_string)
+end
+
+function _trailing_axes(
+    ::DecisionModelStore,
+    key::OptimizationContainerKey,
+    array::DenseAxisArray,
+    params::ModelStoreParams,
+)
+    horizon = get_horizon_count(params)
+    steps = length(axes(array)[end])
+    if steps == horizon
+        return [IS.axis_name(IS.HorizonAxis)]
+    end
+    if isone(steps)
+        return String[]
+    end
+    throw(
+        ArgumentError(
+            "Key $(encode_key_as_string(key)) has $steps time steps, expected $horizon or 1.",
+        ),
+    )
+end
+
+_trailing_axes(::EmulationModelStore, ::OptimizationContainerKey, ::DenseAxisArray, ::Any) =
+    String[]
+
+_data_axes(::DecisionModelStore, components::Vector{String}, trailing::Vector{String}) =
+    vcat([IS.axis_name(IS.ExecutionAxis)], components, trailing)
+_data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) =
+    vcat([IS.axis_name(IS.TimeAxis)], components)
+
+function _key_dataset!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    sys,
+    key::OptimizationContainerKey,
+    params::ModelStoreParams,
+)
+    array = first(store_arrays(store, key))
+    labels = column_labels(key, array)
+    trailing = _trailing_axes(store, key, array, params)
+    componentless = is_componentless(key, labels)
+    components = String[]
+    if !componentless
+        components = dataset_axes!(reg, sys, key, labels, encode_key_as_string(key))
+    end
+    axes = IS.OutputAxis[reg.axes[name] for name in _data_axes(store, components, trailing)]
+    if componentless
+        return dataset_descriptor_componentless(key; axes = axes)
+    end
+    return dataset_descriptor(key; axes = axes)
+end
+
+"""
+Return the outputs metadata, the axis data, and the `(key, dataset)` pairs of `store`.
+`table` is the `optimizer_stats` table description.
+"""
+function outputs_metadata(
+    model::String,
+    store::AbstractModelStore,
+    params::ModelStoreParams,
+    sys,
+    settings::Settings,
+    producer::IS.ProducerInfo,
+    initial_time::Dates.DateTime,
+    table::IS.OutputTable,
+)
+    reg = AxisRegistry(model, model_axes(store, params, initial_time))
+    datasets = Tuple{OptimizationContainerKey, IS.OutputDataset}[]
+    for key in _store_keys(store)
+        push!(datasets, (key, _key_dataset!(reg, store, sys, key, params)))
+    end
+    uuid = get_system_uuid(params)
+    entry = IS.OutputsModel(;
+        name = model,
+        model_type = model_type_name(store),
+        source_data_uuid = string(uuid),
+        supports_realized_values_post_calculation = supports_realized_values_post_calculation(
+            store,
+            params,
+        ),
+        settings = settings_dict(settings, get_global_normalization_constant(params)),
+        axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
+        datasets = IS.OutputDataset[d for (_, d) in datasets],
+        tables = [table],
+    )
+    metadata = IS.OutputsDocument(
+        "single",
+        producer,
+        Dict{String, String}(string(uuid) => make_system_dirname(uuid)),
+        [entry],
+    )
+    IS.validate_document(metadata)
+    return (metadata, reg.data, datasets)
+end
+
+_time_last(data::AbstractMatrix) = data
+
+function _time_last(data::AbstractArray{T, N}) where {T, N}
+    return permutedims(data, (reverse(1:(N - 1))..., N))
+end
+
+function write_executions!(
+    w::IS.OutputsWriter,
+    model::String,
+    store::DecisionModelStore,
+    datasets,
+)
+    for (key, d) in datasets
+        dkey = IS.dataset_key(d)
+        has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
+        flat = isempty(IS.get_component_type(d))
+        for (i, array) in enumerate(store_arrays(store, key))
+            IS.write_execution!(
+                w,
+                model,
+                dkey,
+                _decision_values(execution_slice(array), has_horizon, flat),
+                i,
+            )
+        end
+    end
+    flush(w)
+    return
+end
+
+function write_executions!(
+    w::IS.OutputsWriter,
+    model::String,
+    store::EmulationModelStore,
+    datasets,
+)
+    for (key, d) in datasets
+        array = only(store_arrays(store, key))
+        IS.write_values!(
+            w,
+            model,
+            IS.dataset_key(d),
+            _dataset_values(d, _time_last(array.data)),
+        )
+    end
+    flush(w)
+    return
+end
+
+"""
+Write the outputs artifact of `store` to `dir`. Remove a previous artifact in `dir` first.
+Return `dir`.
+"""
+function write_store_outputs!(
+    dir::AbstractString,
+    model::String,
+    store::AbstractModelStore,
+    params::ModelStoreParams,
+    sys,
+    settings::Settings,
+    producer::IS.ProducerInfo,
+    initial_time::Dates.DateTime,
+)
+    rm(joinpath(dir, "outputs.json"); force = true)
+    rm(joinpath(dir, "outputs.h5"); force = true)
+    (table, columns) = optimizer_stats_table(store.optimizer_stats)
+    (metadata, axis_data, datasets) = outputs_metadata(
+        model, store, params, sys, settings, producer, initial_time, table,
+    )
+    w = IS.open_outputs_writer(dir, metadata; axis_data = axis_data)
+    try
+        write_executions!(w, model, store, datasets)
+        IS.write_table!(w, model, "optimizer_stats", columns)
+        IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    catch
+        IS.abort!(w)
+        rethrow()
+    end
+    return dir
+end
+
+"""
+Write the outputs artifact of `model` to its output directory. Return the directory.
+The caller must write the system bundle at `joinpath(dir, make_system_dirname(uuid))` first.
+`system_to_file` does not apply: the artifact always declares the bundle.
+"""
+function write_model_outputs!(
+    model::AbstractOptimizationModel,
+    producer::IS.ProducerInfo,
+)
+    return write_store_outputs!(
+        get_output_dir(model),
+        string(get_name(model)),
+        get_store(model),
+        get_store_params(model),
+        get_system(model),
+        get_settings(model),
+        producer,
+        get_initial_time(model),
+    )
+end
