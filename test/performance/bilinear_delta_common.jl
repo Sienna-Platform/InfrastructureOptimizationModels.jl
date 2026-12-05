@@ -187,7 +187,12 @@ function make_container(optimizer)
         mock_model_kwargs(system)...,
     )
     IOM.set_time_steps!(container, 1:1)
-    IOM.init_optimization_container!(container, NetworkModel(TestPowerModel), system, 1)
+    IOM.init_optimization_container!(
+        container,
+        MockNetworkContainer(TestPowerModel),
+        system,
+        1,
+    )
     return container, system
 end
 

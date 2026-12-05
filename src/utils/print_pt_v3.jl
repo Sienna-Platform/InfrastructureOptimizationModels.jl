@@ -159,20 +159,24 @@ function _show_method(
     end
 end
 
-function Base.show(io::IO, ::MIME"text/plain", input::NetworkModel)
+function Base.show(io::IO, ::MIME"text/plain", input::AbstractNetworkContainer)
     _show_method(io, input, :auto)
 end
 
-function Base.show(io::IO, ::MIME"text/html", input::NetworkModel)
+function Base.show(io::IO, ::MIME"text/html", input::AbstractNetworkContainer)
     # The tf_html_simple format was eliminated from PrettyTables and it was added to PowerSystems
     _show_method(io, input, :html; stand_alone = false, table_format = tf_html_simple)
 end
 
-function _show_method(io::IO, network_model::NetworkModel, backend::Symbol; kwargs...)
+function _show_method(
+    io::IO,
+    network_model::AbstractNetworkContainer,
+    backend::Symbol;
+    kwargs...,
+)
     table = [
         "Network Model" string(get_network_formulation(network_model))
         "Slacks" get_use_slacks(network_model)
-        "Network Data" !isnothing(get_network_data(network_model))
         "Duals" join(string.(get_duals(network_model)), " ")
     ]
 

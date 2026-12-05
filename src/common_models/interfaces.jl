@@ -408,9 +408,3 @@ The simulation calls it for each parameter key of a model at every step, after
 [`update_model_parameters!`](@ref).
 """
 function update_container_parameter_values! end
-
-"""
-Component type associated with network duals. Returns ACBus when passed in `nothing`.
-Only called in a single spot in `add_constraint_dual!` for the network model.
-"""
-function component_for_network_dual end
