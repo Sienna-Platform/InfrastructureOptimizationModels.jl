@@ -35,12 +35,6 @@ Subtypes define how services are represented in the optimization problem.
 """
 abstract type AbstractServiceFormulation end
 
-"""
-Abstract type for HVDC Network Model Formulations.
-Subtypes define how HVDC networks are modeled (e.g., transport, voltage dispatch).
-"""
-abstract type AbstractHVDCNetworkModel end
-
 convert_output_to_natural_units(::Type{<:OptimizationKeyType}) = false
 
 should_write_resulting_value(::Type{<:VariableType}) = true

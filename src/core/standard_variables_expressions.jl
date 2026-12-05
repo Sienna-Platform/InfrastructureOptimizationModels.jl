@@ -42,9 +42,6 @@ should_write_resulting_value(::Type{PiecewiseLinearCostVariable}) = false
 struct RateofChangeConstraintSlackUp <: VariableType end
 struct RateofChangeConstraintSlackDown <: VariableType end
 
-# HVDC Variables (used in add_pwl_methods)
-struct DCVoltage <: VariableType end
-
 #################################################################################
 # Standard Expression Types
 # These are the base expression types for aggregating terms
@@ -89,8 +86,6 @@ is out of service then), not a flow of zero.
 struct PostContingencyBranchFlow <: PostContingencyExpressions end
 struct PostContingencyActivePowerGeneration <: PostContingencyExpressions end
 struct NetActivePower <: ExpressionType end
-struct DCCurrentBalance <: ExpressionType end
-struct HVDCPowerBalance <: ExpressionType end
 
 # Output writing configuration for expression types
 should_write_resulting_value(::Type{<:CostExpressions}) = true
@@ -98,7 +93,6 @@ should_write_resulting_value(::Type{<:EnergyInputConsumptionExpression}) = true
 should_write_resulting_value(::Type{RawACE}) = true
 should_write_resulting_value(::Type{ActivePowerBalance}) = true
 should_write_resulting_value(::Type{ReactivePowerBalance}) = true
-should_write_resulting_value(::Type{DCCurrentBalance}) = true
 should_write_resulting_value(::Type{PostContingencyBranchFlow}) = true
 
 # CostExpressions container method (moved here from optimization_container.jl

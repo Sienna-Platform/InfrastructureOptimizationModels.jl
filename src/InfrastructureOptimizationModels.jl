@@ -16,8 +16,6 @@ import MathOptInterface
 import LinearAlgebra
 import JSON
 import InfrastructureSystems
-import InfrastructureSystems.InfrastructureMatrices:
-    AbstractInfrastructureNetworkMatrix, AbstractInfrastructureNetworkReductionData
 import InfrastructureSystems: @assert_op, TableFormat, list_recorder_events, get_name
 import InfrastructureSystems:
     get_value_curve, get_power_units, get_function_data, get_proportional_term,
@@ -186,8 +184,6 @@ export set_device_model!
 export set_service_model!
 export set_network_model!
 export get_network_formulation
-export get_hvdc_network_model
-export set_hvdc_network_model!
 
 # Extension points for downstream packages (e.g., PowerOperationsModels)
 # These functions have fallback implementations in IOM but are meant to be
@@ -483,8 +479,6 @@ export ActivePowerRangeExpressionUB
 export PostContingencyBranchFlow
 export PostContingencyActivePowerGeneration
 export NetActivePower
-export DCCurrentBalance
-export HVDCPowerBalance
 
 # Standard Variable Types (used in IOM infrastructure code, consumed by POM)
 export ActivePowerVariable, ActivePowerInVariable, ActivePowerOutVariable
@@ -493,7 +487,6 @@ export OnVariable, StartVariable, StopVariable
 export ReservationVariable
 export PiecewiseLinearCostVariable
 export RateofChangeConstraintSlackUp, RateofChangeConstraintSlackDown
-export DCVoltage
 
 # Abstract types needed by POM for type hierarchy
 export SparseVariableType, InterpolationVariableType, BinaryInterpolationVariableType
@@ -566,8 +559,6 @@ export INITIALIZATION_PROBLEM_HORIZON_COUNT
 
 # Re-exports from imports
 export optimizer_with_attributes
-export AbstractInfrastructureNetworkMatrix
-export AbstractInfrastructureNetworkReductionData
 export get_name
 export get_optimizer_stats
 export get_timestamps
