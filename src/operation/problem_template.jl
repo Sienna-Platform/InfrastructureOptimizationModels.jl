@@ -55,16 +55,6 @@ function get_network_formulation(template::AbstractProblemTemplate)
     )
 end
 
-function get_hvdc_network_model(template::AbstractProblemTemplate)
-    throw(
-        ArgumentError(
-            "get_hvdc_network_model is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `get_hvdc_network_model(::YourTemplateType)` " *
-            "returning the HVDC network model for the template, or return `nothing` if not applicable.",
-        ),
-    )
-end
-
 """
     get_evaluations(template::AbstractProblemTemplate) -> EvaluationContainer
 
@@ -123,16 +113,6 @@ function set_network_model!(template::AbstractProblemTemplate, args...)
             "set_network_model! is not implemented for $(typeof(template)). " *
             "Downstream packages must implement `set_network_model!(::YourTemplateType, network_model)` " *
             "to attach the network model to the template.",
-        ),
-    )
-end
-
-function set_hvdc_network_model!(template::AbstractProblemTemplate, args...)
-    throw(
-        ArgumentError(
-            "set_hvdc_network_model! is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `set_hvdc_network_model!(::YourTemplateType, hvdc_network_model)` " *
-            "to attach the HVDC network model to the template.",
         ),
     )
 end

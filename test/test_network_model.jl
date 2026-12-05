@@ -60,3 +60,20 @@ end
     @test IOM.get_attribute(nw, "key") == 1
     @test IOM.get_attribute(nw, "missing") === nothing
 end
+
+@testset "IOM holds no HVDC vocabulary" begin
+    @test :hvdc_network_model ∉ fieldnames(IOM.NetworkModel)
+    for name in (
+        :get_hvdc_network_model,
+        :set_hvdc_network_model!,
+        :AbstractHVDCNetworkModel,
+        :DCVoltage,
+        :DCCurrentBalance,
+        :HVDCPowerBalance,
+        :PTDF_ZERO_TOL,
+        :AbstractInfrastructureNetworkMatrix,
+        :AbstractInfrastructureNetworkReductionData,
+    )
+        @test !isdefined(IOM, name)
+    end
+end

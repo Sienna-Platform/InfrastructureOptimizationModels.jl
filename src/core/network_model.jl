@@ -94,7 +94,6 @@ mutable struct NetworkModel{T <: AbstractNetworkModel}
     attributes::Dict{String, Any}
     network_data::Union{Nothing, AbstractNetworkData}
     subsystem::Union{Nothing, String}
-    hvdc_network_model::Union{Nothing, AbstractHVDCNetworkModel}
     modeled_branch_types::Vector{DataType}
     reduced_branch_tracker::Union{Nothing, AbstractBranchReductionTracker}
 
@@ -105,7 +104,6 @@ mutable struct NetworkModel{T <: AbstractNetworkModel}
         network_source = DefaultNetworkSource(),
         irreducible_buses::IS.ComponentSelector = IS.make_selector(),
         duals = Vector{DataType}(),
-        hvdc_network_model = nothing,
         attributes = Dict{String, Any}(),
     ) where {T <: AbstractNetworkModel}
         _check_network_formulation(T)
@@ -123,7 +121,6 @@ mutable struct NetworkModel{T <: AbstractNetworkModel}
             # holds it behind an abstract type so it carries no PNM dependency.
             nothing,
             nothing,
-            hvdc_network_model,
             Vector{DataType}(),
             nothing,
         )
@@ -161,11 +158,8 @@ get_subnetworks(m::NetworkModel) = m.subnetworks
 get_bus_area_map(m::NetworkModel) = m.bus_area_map
 has_subnetworks(m::NetworkModel) = !isempty(m.bus_area_map)
 get_subsystem(m::NetworkModel) = m.subsystem
-get_hvdc_network_model(m::NetworkModel) = m.hvdc_network_model
 
 set_subsystem!(m::NetworkModel, id::String) = m.subsystem = id
-set_hvdc_network_model!(m::NetworkModel, val::Union{Nothing, AbstractHVDCNetworkModel}) =
-    m.hvdc_network_model = val
 function set_reduced_branch_tracker!(m::NetworkModel, val::AbstractBranchReductionTracker)
     m.reduced_branch_tracker = val
     return
