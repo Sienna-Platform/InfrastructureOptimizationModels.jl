@@ -42,11 +42,11 @@ InfrastructureOptimizationModels.stores_time_series_in_memory(sys::MockSystem) =
 InfrastructureOptimizationModels.get_system_uuid(sys::MockSystem) = sys.uuid
 
 function IOM.get_available_components(
-    ::NetworkModel,
+    ::IOM.AbstractNetworkContainer,
     ::Type{T},
     sys::MockSystem,
 ) where {T <: IS.InfrastructureSystemsComponent}
-    return get_components(T, sys)
+    return T[c for c in get_components(T, sys)]
 end
 
 function IOM.get_available_components(

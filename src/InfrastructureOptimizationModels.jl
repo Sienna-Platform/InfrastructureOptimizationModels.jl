@@ -131,25 +131,13 @@ export InitialCondition
 
 # Network Relevant Exports
 export AbstractNetworkModel
-export NetworkModel
-export get_network_matrix, get_contingency_matrix
-export get_network_source, get_irreducible_components, get_network_data, set_network_data!
+export AbstractNetworkContainer
 export get_outages
 export get_selected_outage_ids
-export get_duals, get_reference_buses, get_subnetworks, get_bus_area_map
-export get_evaluations, set_evaluations!, has_subnetworks, get_subsystem
-export set_subsystem!, add_dual!
-export requires_all_branch_models,
-    supports_branch_filtering, ignores_branch_filtering, branches_modeled
+export get_duals
+export get_evaluations, set_evaluations!, get_subsystem
+export set_subsystem!
 export supports_outages
-export validate_network_model
-export AbstractBranchReductionTracker
-export set_reduced_branch_tracker!
-export AbstractNetworkSource
-export AbstractNetworkData
-export DefaultNetworkSource
-# Note: Concrete network model types (PTDFPowerModel, CopperPlatePowerModel, etc.)
-# and the branch-reduction tracker machinery are defined in PowerOperationsModels, not IOM.
 
 ######## Model Container Types ########
 export DeviceModel
@@ -201,7 +189,6 @@ export add_pwl_variables_delta!
 export add_pwl_linking_constraint!
 export add_pwl_normalization_constraint!
 export add_pwl_sos2_constraint!
-export add_manual_sos2_constraint!
 export get_pwl_cost_expression_delta
 
 ## Outputs interfaces
@@ -266,7 +253,6 @@ export set_released!
 # Expression infrastructure (needed by add_to_expression.jl implementations)
 export get_parameter
 export get_parameter_array
-export get_network_reduction
 export get_multiplier_array
 export get_parameter_column_refs
 export get_default_time_series_type
@@ -327,9 +313,6 @@ export add_time_series_parameter_container!,
 export remove_undef!
 
 # Bulk-added: symbols used by POM but previously not exported
-# Network reduction tracker access (the tracker machinery itself lives in POM)
-export get_reduced_branch_tracker
-export get_modeled_branch_types
 # Container/variable helpers
 export add_variable_container!, add_constraint_dual!
 export add_to_objective_invariant_expression!, lazy_container_addition!
@@ -471,9 +454,6 @@ export FixedCostExpression
 export VOMCostExpression
 export CurtailmentCostExpression
 export FuelConsumptionExpression
-export HeatConsumptionExpression
-export HeatCostExpression
-export EnergyInputConsumptionExpression
 export ActivePowerRangeExpressionLB
 export ActivePowerRangeExpressionUB
 export PostContingencyBranchFlow
@@ -654,7 +634,7 @@ include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex c
 include("objective_function/objective_function_pwl_delta.jl")  # delta/incremental block PWL
 
 # Cost-data-specific mapping to PWL formulations
-include("objective_function/piecewise_linear.jl")    # CostCurve/EnergyInputCurve → lambda PWL
+include("objective_function/piecewise_linear.jl")    # CostCurve/FuelCurve → lambda PWL
 include("objective_function/value_curve_cost.jl")    # ValueCurve → delta PWL
 
 # Quadratic approximations (PWL via SOS2)
