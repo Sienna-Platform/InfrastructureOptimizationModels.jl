@@ -445,6 +445,11 @@ end
             device,
             heat_curve,
             TestLinearFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(heat_curve),
+            ),
         )
         expected_coef = 8.0 * 100.0 * 2.0 * 1.0
         @test verify_objective_coefficients(
@@ -477,6 +482,11 @@ end
             device,
             heat_curve,
             TestLinearFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(heat_curve),
+            ),
         )
     end
 
