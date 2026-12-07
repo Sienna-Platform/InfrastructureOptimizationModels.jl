@@ -28,10 +28,9 @@ function setup_container_with_variables(
         resolution = resolution,
     )
     container = InfrastructureOptimizationModels.OptimizationContainer(
-        sys,
         settings,
         JuMP.Model(),
-        MockDeterministic,
+        MockDeterministic; mock_model_kwargs(sys)...,
     )
     InfrastructureOptimizationModels.set_time_steps!(container, time_steps)
 
@@ -72,7 +71,7 @@ end
             TestActivePowerVariable,
             device,
             25.0,
-            IS.NaturalUnit(),
+            mock_units_scaling_multiplier(container, device, IS.NaturalUnit()),
             1.0,
             IOM.ProductionCostExpression,
         )
@@ -104,7 +103,7 @@ end
             TestActivePowerVariable,
             device,
             20.0,
-            IS.SystemBaseUnit(),
+            mock_units_scaling_multiplier(container, device, IS.SystemBaseUnit()),
             2.0,
             IOM.ProductionCostExpression,
         )
@@ -130,7 +129,7 @@ end
             TestActivePowerVariable,
             device,
             0.0,
-            IS.NaturalUnit(),
+            mock_units_scaling_multiplier(container, device, IS.NaturalUnit()),
             1.0,
             IOM.ProductionCostExpression,
         )
@@ -168,6 +167,11 @@ end
                 device,
                 cost_curve,
                 TestLinearFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # NATURAL_UNITS: cost is in $/MW, variable is in p.u. (system base)
@@ -204,6 +208,11 @@ end
                 device,
                 cost_curve,
                 TestLinearFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # SYSTEM_BASE: cost is already in $/p.u., no conversion needed
@@ -241,6 +250,11 @@ end
                 device,
                 cost_curve,
                 TestLinearFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # DEVICE_BASE: cost is in $/device_p.u., variable is in system p.u.
@@ -279,6 +293,11 @@ end
                 device,
                 cost_curve,
                 TestLinearFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
 
             # NATURAL_UNITS with 15-min resolution:
@@ -328,6 +347,11 @@ end
                 device,
                 cost_curve,
                 TestLinearFormulation,
+                mock_units_scaling_multiplier(
+                    container,
+                    device,
+                    IS.get_power_units(cost_curve),
+                ),
             )
             coefs[label] = get_objective_coefficient(
                 container,
@@ -369,6 +393,11 @@ end
             device,
             fuel_curve,
             TestLinearFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(fuel_curve),
+            ),
         )
 
         # NATURAL_UNITS: fuel_curve_per_unit = 8.0 * 100.0 (system_base) = 800.0
@@ -516,6 +545,11 @@ end
             device,
             fuel_curve,
             TestLinearFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(fuel_curve),
+            ),
         )
 
         # Variant objective should contain: fuel_expr * fuel_price for each t

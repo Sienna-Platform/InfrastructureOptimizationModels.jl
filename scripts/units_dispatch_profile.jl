@@ -61,7 +61,8 @@ function make_container(devices)
     sys = MockSystem(100.0)
     settings = IOM.Settings(sys; horizon = Dates.Hour(length(TIME_STEPS)),
         resolution = Dates.Hour(1))
-    container = IOM.OptimizationContainer(sys, settings, JuMP.Model(), MockDeterministic)
+    container = IOM.OptimizationContainer(settings, JuMP.Model(), MockDeterministic;
+        mock_model_kwargs(sys)...)
     IOM.set_time_steps!(container, TIME_STEPS)
     names = [get_name(d) for d in devices]
     var_container = IOM.add_variable_container!(

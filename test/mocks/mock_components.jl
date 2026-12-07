@@ -35,26 +35,12 @@ MockOperationCost(proportional_term::Float64, is_time_variant::Bool) =
 MockOperationCost(proportional_term::Float64, is_time_variant::Bool, fuel_cost::Float64) =
     MockOperationCost(proportional_term, is_time_variant, fuel_cost, 0.0, 0.0)
 
-IOM.get_start_up(c::MockOperationCost) = c.start_up
-IOM.get_shut_down(c::MockOperationCost) = c.shut_down
-
 """
 Time-series mock cost, paralleling PSY.MarketBidTimeSeriesCost. Has no fields because all
 cost data (startup, shutdown, offer curves) lives in parameter containers populated
 externally — by POM in real use, or by `add_test_parameter!` in the tests.
 """
 struct MockTimeSeriesOperationCost <: IS.DeviceParameter end
-
-# Startup/shutdown values aren't stored on the cost object; they live in parameter containers.
-# Return sentinel values that would error if accidentally used as costs.
-IOM.get_start_up(::MockTimeSeriesOperationCost) =
-    error(
-        "MockTimeSeriesOperationCost: start_up should be read from parameters, not the cost object",
-    )
-IOM.get_shut_down(::MockTimeSeriesOperationCost) =
-    error(
-        "MockTimeSeriesOperationCost: shut_down should be read from parameters, not the cost object",
-    )
 
 # Abstract mock device type for testing rejection of abstract types in DeviceModel
 # Subtypes IS.InfrastructureSystemsComponent so they work with DeviceModel and container keys
@@ -96,13 +82,22 @@ MockThermalGen(name, available, bus, limits, base_power, operation_cost) =
 get_name(g::MockThermalGen) = g.name
 get_available(g::MockThermalGen) = g.available
 get_bus(g::MockThermalGen) = g.bus
-IOM.get_active_power_limits(g::MockThermalGen) = g.active_power_limits
-IOM.get_base_power(g::MockThermalGen) = g.base_power
-IOM.get_operation_cost(g::MockThermalGen) = g.operation_cost
-IOM.get_must_run(g::MockThermalGen) = g.must_run
+IOM.get_variable_cost_bounds(
+    ::Type{<:IOM.VariableType},
+    g::MockThermalGen,
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = g.active_power_limits
+get_base_power(g::MockThermalGen) = g.base_power
+get_operation_cost(g::MockThermalGen) = g.operation_cost
 IS.get_energy_input_cost(g::MockThermalGen) = _mock_fuel_cost(g.operation_cost)
 _mock_fuel_cost(c::MockOperationCost) = c.fuel_cost
 _mock_fuel_cost(::MockTimeSeriesOperationCost) = 0.0
+
+IOM.get_pwl_anchor_points(
+    c::IOM.OptimizationContainer,
+    g::MockThermalGen,
+    ::Type{IOM.PowerAboveMinimumVariable},
+) = fill(g.active_power_limits.min, length(IOM.get_time_steps(c)))
 
 # Mock Renewable Generator
 struct MockRenewableGen <: AbstractMockGenerator
@@ -128,8 +123,7 @@ end
 get_name(l::MockLoad) = l.name
 get_available(l::MockLoad) = l.available
 get_bus(l::MockLoad) = l.bus
-IOM.get_max_active_power(l::MockLoad) = l.max_active_power
-IOM.get_max_active_power(g::MockThermalGen) = g.active_power_limits.max
+get_max_active_power(l::MockLoad) = l.max_active_power
 
 # Mock Branch
 struct MockBranch <: AbstractMockDevice
@@ -166,6 +160,61 @@ IOM.supports_outages(::Type{MockSecurityConstrainedFormulation}) = true
 # This replaces PSY.ThermalStandard etc. in tests that don't need real PSY types
 # Subtypes IS.InfrastructureSystemsComponent so it works with VariableKey, ConstraintKey, etc.
 struct MockComponentType <: IS.InfrastructureSystemsComponent end
+struct MockComponentType2 <: IS.InfrastructureSystemsComponent end
+
+struct MockBusType <: IS.InfrastructureSystemsComponent end
+struct ParamMarkerA end
+struct ParamMarkerB end
+struct ParamComponent{D} <: IS.InfrastructureSystemsComponent end
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{<:ParamComponent},
+    labels::Vector{String},
+) = ([parse(Int, l[end:end]) for l in labels], labels)
+# Two types with one `nameof`. Their components have equal names and different ids.
+struct SameNameComponent{D} <: IS.InfrastructureSystemsComponent end
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{SameNameComponent{ParamMarkerA}},
+    labels::Vector{String},
+) = (collect(1:length(labels)), labels)
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{SameNameComponent{ParamMarkerB}},
+    labels::Vector{String},
+) = (collect(11:(10 + length(labels))), labels)
+struct MockLabelOnlyType <: IS.InfrastructureSystemsComponent end
+struct MockShortIdsType <: IS.InfrastructureSystemsComponent end
+struct MockShortNamesType <: IS.InfrastructureSystemsComponent end
+IOM.resolve_component_axis(::MockSystem, ::Type{MockShortIdsType}, labels::Vector{String}) =
+    ([1], labels)
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{MockShortNamesType},
+    labels::Vector{String},
+) = ([1, 2], labels[1:1])
+
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{MockComponentType},
+    labels::Vector{String},
+) =
+    ([parse(Int, l[end:end]) for l in labels], labels)
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{MockComponentType2},
+    labels::Vector{String},
+) =
+    ([parse(Int, l[end:end]) for l in labels], labels)
+# Bus labels are numbers. The canonical labels are the bus names.
+IOM.resolve_component_axis(::MockSystem, ::Type{MockBusType}, labels::Vector{String}) =
+    ([parse(Int, l) for l in labels], ["bus" * l for l in labels])
+IOM.resolve_component_axis(
+    ::MockSystem,
+    ::Type{MockLabelOnlyType},
+    labels::Vector{String},
+) =
+    (Int[], labels)
 
 # Structures for the network problem
 struct MockNetworkNode <: IS.InfrastructureSystemsComponent
@@ -221,8 +270,59 @@ IOM.get_variable_upper_bound(
     ::Type{TestDeviceFormulation},
 ) = n.i_max
 
-IOM.get_min_max_limits(
+IOM.get_min_max_bounds(
     ::MockNetworkNode,
     ::Type{MockPowerRangeConstraint},
     ::Type{TestDeviceFormulation},
 ) = (min = 0.0, max = 1.5)
+
+# Mock cost hooks: read the operation cost and pick the static or the time-series path
+# by dispatch on the cost type, as POM does for PSY costs.
+function IOM.add_start_up_cost_per_device!(
+    container::IOM.OptimizationContainer,
+    ::Type{U},
+    d::MockThermalGen,
+    ::Type{V},
+) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
+    _mock_add_start_up_cost!(container, U, d, get_operation_cost(d), V)
+    return
+end
+_mock_add_start_up_cost!(container, U, d, op::MockOperationCost, V) =
+    IOM.add_start_up_cost_to_objective!(container, U, d, op.start_up, V)
+_mock_add_start_up_cost!(container, U, d, ::MockTimeSeriesOperationCost, V) =
+    IOM.add_start_up_cost_time_series_to_objective!(container, U, d, V)
+
+function IOM.add_shut_down_cost_per_device!(
+    container::IOM.OptimizationContainer,
+    ::Type{U},
+    d::MockThermalGen,
+    ::Type{V},
+) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
+    _mock_add_shut_down_cost!(container, U, d, get_operation_cost(d), V)
+    return
+end
+_mock_add_shut_down_cost!(container, U, d, op::MockOperationCost, V) =
+    IOM.add_shut_down_cost_to_objective!(container, U, d, op.shut_down, V)
+_mock_add_shut_down_cost!(container, U, d, ::MockTimeSeriesOperationCost, V) =
+    IOM.add_shut_down_cost_time_series_to_objective!(container, U, d, V)
+
+function IOM.add_proportional_cost_per_device!(
+    container::IOM.OptimizationContainer,
+    ::Type{U},
+    d::MockThermalGen,
+    ::Type{V},
+) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
+    IOM.add_proportional_cost_to_objective!(container, U, d, get_operation_cost(d), V)
+    return
+end
+
+function IOM.add_proportional_cost_maybe_time_variant_per_device!(
+    container::IOM.OptimizationContainer,
+    ::Type{U},
+    d::MockThermalGen,
+    ::Type{V},
+) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
+    IOM.add_proportional_cost_maybe_time_variant_to_objective!(
+        container, U, d, get_operation_cost(d), V)
+    return
+end

@@ -72,9 +72,9 @@ flowchart TD
         VarObj["Variant objective"]
     end
 
-    TSK -->|"process_market_bid_parameters!"| Slopes
-    TSK -->|"process_market_bid_parameters!"| BPs
-    TSK -->|"process_market_bid_parameters!"| CostMin
+    TSK -->|"POM add_parameters!"| Slopes
+    TSK -->|"POM add_parameters!"| BPs
+    TSK -->|"POM add_parameters!"| CostMin
     Slopes --> CostExpr
     BPs --> Constraints
     DeltaVars --> Constraints
@@ -86,42 +86,44 @@ flowchart TD
 as a time series of `PiecewiseStepData` objects, each containing slopes and breakpoints
 for one time step.
 
-**Stage 2 — Decomposition:** IOM's [`process_market_bid_parameters!`](@ref) orchestrates
-the decomposition. For each parameter type, it checks which devices have time series data,
-validates the data, and delegates to POM's `add_parameters!` to populate the containers.
-POM splits each `PiecewiseStepData` into separate slope and breakpoint arrays for JuMP.
+**Stage 2 — Decomposition:** POM orchestrates the decomposition. For each parameter type,
+it checks which devices have time series data, validates the data, and calls
+`add_parameters!` to populate the containers. POM splits each `PiecewiseStepData` into
+separate slope and breakpoint arrays for JuMP. [`validate_pwl_cost_data`](@ref) checks the
+curvature of the data for a sense.
 
-**Stage 3 — Objective Construction:** At each time step, IOM reads the slopes and
-breakpoints from the parameter containers and builds the delta PWL objective terms.
+**Stage 3 — Objective Construction:** At each time step, [`add_pwl_cost_term!`](@ref)
+reads the slopes and breakpoints from the parameter containers and builds the delta PWL
+objective terms.
 Because the data changes per step, the cost expression is added to the **variant**
 objective.
 
 ## Parameter Types
 
-IOM defines the following parameter types for time-varying offer curve costs:
+IOM defines abstract parameter types. A domain package such as POM defines the concrete
+types, one set for each cost sense (see [`AbstractPiecewiseLinearCostSense`](@ref)). The
+sense returns its types from [`get_slope_parameter`](@ref) and
+[`get_breakpoint_parameter`](@ref).
 
 ### Piecewise Linear Parameters
 
-These store the decomposed PWL data from offer curves:
+These store the decomposed PWL data of a time series curve:
 
-| Parameter Type                                          | Stores                       | Array Axes             | Used For                        |
-|:------------------------------------------------------- |:---------------------------- |:---------------------- |:------------------------------- |
-| [`IncrementalPiecewiseLinearSlopeParameter`](@ref)      | Marginal rates (slopes)      | `[device, segment, t]` | PWL cost expression             |
-| [`IncrementalPiecewiseLinearBreakpointParameter`](@ref) | Power levels (breakpoints)   | `[device, point, t]`   | PWL linking constraints         |
-| [`DecrementalPiecewiseLinearSlopeParameter`](@ref)      | Marginal rates (decremental) | `[device, segment, t]` | Decremental PWL cost expression |
-| [`DecrementalPiecewiseLinearBreakpointParameter`](@ref) | Power levels (decremental)   | `[device, point, t]`   | Decremental PWL constraints     |
+| Parameter Type                                       | Stores                     | Array Axes             | Used For                |
+|:---------------------------------------------------- |:-------------------------- |:---------------------- |:----------------------- |
+| [`AbstractPiecewiseLinearSlopeParameter`](@ref)      | Marginal rates (slopes)    | `[device, segment, t]` | PWL cost expression     |
+| [`AbstractPiecewiseLinearBreakpointParameter`](@ref) | Power levels (breakpoints) | `[device, point, t]`   | PWL linking constraints |
 
 ### Scalar Cost Parameters
 
 These store single-valued costs that may vary over time:
 
-| Parameter Type                          | Stores                    | Array Axes    | Used For                      |
-|:--------------------------------------- |:------------------------- |:------------- |:----------------------------- |
-| [`IncrementalCostAtMinParameter`](@ref) | Cost at minimum power     | `[device, t]` | On-variable proportional cost |
-| [`DecrementalCostAtMinParameter`](@ref) | Cost at min (decremental) | `[device, t]` | Decremental on-variable cost  |
-| [`StartupCostParameter`](@ref)          | Start-up cost             | `[device, t]` | Start-up cost term            |
-| [`ShutdownCostParameter`](@ref)         | Shut-down cost            | `[device, t]` | Shut-down cost term           |
-| [`FuelCostParameter`](@ref)             | Fuel price                | `[device, t]` | Fuel curve cost multiplier    |
+| Parameter Type                       | Stores                | Array Axes    | Used For                      |
+|:------------------------------------ |:--------------------- |:------------- |:----------------------------- |
+| [`AbstractCostAtMinParameter`](@ref) | Cost at minimum power | `[device, t]` | On-variable proportional cost |
+| [`StartupCostParameter`](@ref)       | Start-up cost         | `[device, t]` | Start-up cost term            |
+| [`ShutdownCostParameter`](@ref)      | Shut-down cost        | `[device, t]` | Shut-down cost term           |
+| [`FuelCostParameter`](@ref)          | Fuel price            | `[device, t]` | Fuel curve cost multiplier    |
 
 ### How Parameters Are Read
 
@@ -176,7 +178,7 @@ curves come from a time series. Here is the full flow:
 
 ### Step 1: Parameter Orchestration
 
-IOM's `process_market_bid_parameters!` is called during model construction:
+POM runs this step during model construction. It is not part of IOM:
 
  1. Filters devices that have `MarketBidCost`.
 
@@ -184,40 +186,31 @@ IOM's `process_market_bid_parameters!` is called during model construction:
     
       + Validates the cost data on each device.
       + Checks which devices have time series for that parameter.
-      + Calls POM's `add_parameters!` to create and populate the parameter container.
+      + Calls `add_parameters!` to create and populate the parameter container.
 
-```mermaid
-flowchart TD
-    PMB["process_market_bid_parameters!"]
-    PMB --> SU["StartupCostParameter"]
-    PMB --> SD["ShutdownCostParameter"]
-    PMB --> CAM["IncrementalCostAtMinParameter"]
-    PMB --> Slopes["IncrementalPiecewiseLinear-\nSlopeParameter"]
-    PMB --> BPs["IncrementalPiecewiseLinear-\nBreakpointParameter"]
-
-    SU --> Validate["Validate + filter\ndevices with time series"]
-    SD --> Validate
-    CAM --> Validate
-    Slopes --> Validate
-    BPs --> Validate
-
-    Validate --> AddP["POM: add_parameters!\n(populate containers)"]
-```
+The slope and breakpoint containers are the types that the sense returns from
+[`get_slope_parameter`](@ref) and [`get_breakpoint_parameter`](@ref).
 
 ### Step 2: Objective Function Construction
 
-For each time step, `add_pwl_term!` reads from the parameter containers:
+POM computes the units scaling multiplier of the curve. Then it calls
+[`add_pwl_cost_term!`](@ref) with the multiplier, the sense, the device, the priced
+variable type, the formulation type, and the time series curve. The driver reads the offset
+data of the device once, from [`get_pwl_anchor_points`](@ref) and
+[`get_pwl_offset_multipliers`](@ref). For each time step it checks the start of the curve
+when [`has_pwl_offset`](@ref) is false, and calls [`add_pwl_cost_step!`](@ref):
 
  1. **Read data:** Fetches slopes and breakpoints from parameter arrays for device `"gen1"`
-    at time ``t``.
+    at time ``t`` into preallocated buffers, and converts them to the system base.
  2. **Create variables:** Creates delta variables ``\delta_1, \delta_2, \ldots, \delta_n``
-    via `add_pwl_variables!`.
- 3. **Add constraints:** Adds linking constraint ``p = \sum \delta_k + P_{\min,\text{offset}}``
-    and segment capacity constraints ``\delta_k \leq P_{k+1} - P_k``.
- 4. **Build cost:** Computes ``C = \sum m_k \cdot \delta_k \cdot \Delta t`` via
-    `get_pwl_cost_expression`.
- 5. **Add to variant objective:** Since the slopes come from parameters, the cost expression
-    is added to the variant objective.
+    of the type from [`get_block_variable`](@ref).
+ 3. **Add constraints:** Adds the linking constraint
+    ``p = \sum \delta_k + P_{\min,\text{offset}}`` and the segment capacity constraints
+    ``\delta_k \leq P_{k+1} - P_k`` through [`add_pwl_block_constraints!`](@ref).
+ 4. **Build cost:** Computes ``C = \sum m_k \cdot \delta_k \cdot \Delta t`` with the sign
+    from [`get_objective_sign`](@ref).
+ 5. **Add to variant objective:** [`add_pwl_term_to_objective!`](@ref) adds the cost
+    expression to the variant objective, because the slopes come from parameters.
 
 ### Step 3: Simulation Updates
 
@@ -237,7 +230,7 @@ Not all time-varying costs are piecewise linear. Some are simple proportional
   - **On-variable cost:** The cost at minimum generation from a `MarketBidCost`.
   - **Start-up / shut-down costs:** May vary by time step.
 
-These use the scalar parameter types (`FuelCostParameter`, `IncrementalCostAtMinParameter`,
+These use the scalar parameter types (`FuelCostParameter`, a cost-at-min parameter type,
 `StartupCostParameter`, `ShutdownCostParameter`) and follow the same variant/invariant
 pattern:
 
@@ -250,8 +243,12 @@ flowchart LR
     TV --> VarObj["Variant Objective"]
 ```
 
-For start-up and shut-down costs, the functions [`add_start_up_cost!`](@ref) and
-[`add_shut_down_cost!`](@ref) handle the static/time-varying branching automatically.
+For start-up and shut-down costs, the loops [`add_start_up_cost!`](@ref) and
+[`add_shut_down_cost!`](@ref) call a per-device hook for each device. POM implements the
+hook: it reads the operation cost of the device and selects the static function
+([`add_start_up_cost_to_objective!`](@ref), [`add_shut_down_cost_to_objective!`](@ref)) or
+the time-varying function ([`add_start_up_cost_time_series_to_objective!`](@ref),
+[`add_shut_down_cost_time_series_to_objective!`](@ref)) by dispatch on the cost type.
 
 For proportional costs (e.g., on-variable cost for thermal generators),
 [`add_proportional_cost_maybe_time_variant!`](@ref) queries POM's `proportional_cost`
@@ -263,15 +260,15 @@ expression.
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                              | POM                                                 |
-|:-------------------------------------- |:------------------------------------------------ |:--------------------------------------------------- |
-| Define parameter types                 | `IncrementalPiecewiseLinearSlopeParameter`, etc. | —                                                   |
-| Orchestrate parameter creation         | `process_market_bid_parameters!`                 | —                                                   |
-| Validate device-specific constraints   | Generic validation                               | Device-specific overloads (e.g., multi-start units) |
-| Populate parameter containers          | —                                                | `add_parameters!` implementations                   |
-| Read parameters during objective build | `add_pwl_term!`, `add_cost_term_variant!`        | —                                                   |
-| Determine if cost is time-varying      | —                                                | `is_time_variant_proportional` implementations      |
-| Extract proportional cost per step     | —                                                | `proportional_cost` implementations                 |
+| Responsibility                         | IOM                                            | POM                                                 |
+|:-------------------------------------- |:---------------------------------------------- |:--------------------------------------------------- |
+| Define parameter types                 | Abstract parameter types, the sense interface  | Concrete parameter types and cost senses            |
+| Orchestrate parameter creation         | —                                              | `process_cost_parameters!`                          |
+| Validate device-specific constraints   | Generic validation                             | Device-specific overloads (e.g., multi-start units) |
+| Populate parameter containers          | —                                              | `add_parameters!` implementations                   |
+| Read parameters during objective build | `add_pwl_cost_term!`, `add_cost_term_variant!` | PWL offset hooks                                    |
+| Determine if cost is time-varying      | —                                              | `is_time_variant_proportional` implementations      |
+| Extract proportional cost per step     | —                                              | `proportional_cost` implementations                 |
 
 ```mermaid
 sequenceDiagram
@@ -280,17 +277,16 @@ sequenceDiagram
     participant JuMP as JuMP Model
 
     Note over POM,JuMP: Model Construction
-    POM->>IOM: process_market_bid_parameters!(container, devices, model)
-    IOM->>IOM: Validate cost data
-    IOM->>IOM: Filter devices with time series
-    IOM->>POM: add_parameters!(container, SlopeParam, devices, model)
+    POM->>POM: process_cost_parameters!(container, devices, model)
+    POM->>POM: Validate cost data
+    POM->>POM: Filter devices with time series
     POM->>IOM: Populate slope parameter container
-    IOM->>POM: add_parameters!(container, BreakpointParam, devices, model)
     POM->>IOM: Populate breakpoint parameter container
 
     Note over POM,JuMP: Objective Construction
-    POM->>IOM: add_variable_cost_to_objective!(container, var, component, cost, form)
-    IOM->>IOM: add_pwl_term! for each time step
+    POM->>IOM: add_pwl_cost_term!(sense, container, device, var, formulation, curve, multiplier)
+    IOM->>POM: get_pwl_anchor_points, get_pwl_offset_multipliers (once)
+    IOM->>IOM: add_pwl_cost_step! for each time step
     IOM->>IOM: Read slopes/breakpoints from parameters
     IOM->>JuMP: Create delta variables
     IOM->>JuMP: Add constraints

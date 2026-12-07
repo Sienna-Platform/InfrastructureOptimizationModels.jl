@@ -12,7 +12,7 @@ import Dates:
 import InfrastructureSystems as IS
 
 @testset "Test OptimizationProblemOutputs long format" begin
-    base_power = 10.0
+    global_normalization_constant = 10.0
     # 2 hours timestamp range
     timestamp_range =
         StepRange(
@@ -64,7 +64,7 @@ import InfrastructureSystems as IS
     metadata = OptimizationContainerMetadata()
     # Test with StepRange
     opt_res1 = OptimizationProblemOutputs(
-        base_power,
+        global_normalization_constant,
         timestamp_range,
         data,
         uuid,
@@ -81,7 +81,7 @@ import InfrastructureSystems as IS
     )
     # Test with Vector{DateTime}
     opt_res2 = OptimizationProblemOutputs(
-        base_power,
+        global_normalization_constant,
         timestamp_vec,
         data,
         uuid,
@@ -97,7 +97,7 @@ import InfrastructureSystems as IS
         mktempdir(),
     )
     opt_res3 = OptimizationProblemOutputs(
-        base_power,
+        global_normalization_constant,
         [timestamp_vec[1]],
         data,
         uuid,

@@ -60,7 +60,8 @@ function get_resolution(model::AbstractOptimizationModel)
     return resolution
 end
 
-get_problem_base_power(model::AbstractOptimizationModel) = get_base_power(model.sys)
+get_global_normalization_constant(model::AbstractOptimizationModel) =
+    get_global_normalization_constant(get_optimization_container(model))
 get_settings(model::AbstractOptimizationModel) = get_optimization_container(model).settings
 
 get_optimizer_stats(model::AbstractOptimizationModel) =
@@ -100,6 +101,37 @@ end
 get_status(model::AbstractOptimizationModel) = get_status(get_internal(model))
 get_system(model::AbstractOptimizationModel) = model.sys
 get_template(model::AbstractOptimizationModel) = model.template
+
+"""
+    get_schedule_catalog!(model) -> ScheduleCatalog
+
+The [`ScheduleCatalog`](@ref) of the model's system. The model scans its system with
+[`schedule_candidates`](@ref) on first use and whenever the stored catalog belongs to another
+system, then reuses the scan until [`reset_schedule_catalog!`](@ref).
+"""
+function get_schedule_catalog!(model::AbstractOptimizationModel)
+    internal = get_internal(model)
+    sys = get_system(model)
+    uuid = get_system_uuid(sys)
+    catalog = get_schedule_catalog(internal)
+    if get_catalog_system_uuid(catalog) != uuid
+        catalog = ScheduleCatalog(uuid, schedule_candidates(sys))
+        set_schedule_catalog!(internal, catalog)
+    end
+    return catalog
+end
+
+"""
+    reset_schedule_catalog!(model)
+
+Empty the model's [`ScheduleCatalog`](@ref), so the next [`get_schedule_catalog!`](@ref)
+scans the system again.
+"""
+function reset_schedule_catalog!(model::AbstractOptimizationModel)
+    set_schedule_catalog!(get_internal(model), ScheduleCatalog())
+    return
+end
+
 get_log_file(model::AbstractOptimizationModel) =
     joinpath(get_output_dir(model), PROBLEM_LOG_FILENAME)
 get_store_params(model::AbstractOptimizationModel) =
@@ -441,3 +473,73 @@ function serialize_optimization_model(
     end
     return
 end
+
+"""
+    build_problem!(container, template, sys, catalog::ScheduleCatalog)
+
+Extension point: build the optimization problem described by `template` for the system `sys`
+into `container`, whose JuMP model is empty. `catalog` is the model's [`ScheduleCatalog`](@ref)
+of `sys`, so the build reads the schedules without scanning the system. Downstream packages
+add a method for their template and system types; [`rebuild_model!`](@ref) calls it.
+"""
+function build_problem! end
+
+"""
+    rebuild_model!(model; initial_time)
+
+Rebuild `model` for the step that starts at `initial_time`: empty its container with
+[`reset_optimization_model!`](@ref), which keeps the parameter values written for the step,
+then build the problem again with [`build_problem!`](@ref) while the model's initial time is
+`initial_time`, so the build reads its time series from that step. The model's initial time
+is restored afterwards. A released model holds its JuMP model again after the rebuild.
+
+The model must have been built with `rebuild_model = true`, so that its retained parameters
+do not refer to the JuMP model that the reset empties; otherwise this throws an
+`IS.ConflictingInputsError` before it changes the model. If the build throws, the model's
+status is set to `ModelBuildStatus.FAILED` and the error is rethrown; a build that succeeds
+sets it to `ModelBuildStatus.BUILT`.
+"""
+function rebuild_model!(model::AbstractOptimizationModel; initial_time::Dates.DateTime)
+    container = get_optimization_container(model)
+    if !get_rebuild_model(get_settings(container))
+        throw(
+            IS.ConflictingInputsError(
+                "Model $(get_name(model)) cannot be rebuilt: it was built with \
+                 rebuild_model = false, so its retained parameters refer to the JuMP \
+                 model that a rebuild empties. Set rebuild_model = true in the model \
+                 settings before the build.",
+            ),
+        )
+    end
+    reset_optimization_model!(container)
+    original_time = get_initial_time(model)
+    set_initial_time!(model, initial_time)
+    try
+        build_problem!(
+            container,
+            get_template(model),
+            get_system(model),
+            get_schedule_catalog!(model),
+        )
+    catch
+        set_status!(model, ModelBuildStatus.FAILED)
+        rethrow()
+    finally
+        set_initial_time!(model, original_time)
+    end
+    set_status!(model, ModelBuildStatus.BUILT)
+    set_released!(model, false)
+    return
+end
+
+"""
+    update_model_parameters!(container, model, state)
+
+Extension point: refresh, once per model per simulation step, the parameters whose values
+come from the model itself (for example from its own system and the step's window) rather
+than from the simulation `state`. The simulation calls it before updating each parameter key
+with [`update_container_parameter_values!`](@ref); in the Sienna stack, PowerSimulations
+drives that loop. Default: no-op.
+"""
+update_model_parameters!(::OptimizationContainer, ::AbstractOptimizationModel, state) =
+    nothing

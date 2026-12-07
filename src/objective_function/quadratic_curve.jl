@@ -39,14 +39,14 @@ function _add_quadraticcurve_variable_cost!(
     quadratic_term_per_unit::Vector{Float64},
     ::Type{E} = FuelCostExpression,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
-    lb, ub = get_active_power_limits(component)
+    bounds = get_variable_cost_bounds(T, component, U)
     for t in get_time_steps(container)
         _check_quadratic_monotonicity(
             get_name(component),
             quadratic_term_per_unit[t],
             proportional_term_per_unit[t],
-            lb,
-            ub,
+            bounds.min,
+            bounds.max,
         )
         _add_quadraticcurve_variable_term_to_model!(
             container,
@@ -71,12 +71,12 @@ function _add_quadraticcurve_variable_cost!(
     quadratic_term_per_unit::Float64,
     ::Type{E} = FuelCostExpression,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
-    lb, ub = get_active_power_limits(component)
+    bounds = get_variable_cost_bounds(T, component, U)
     _check_quadratic_monotonicity(get_name(component),
         quadratic_term_per_unit,
         proportional_term_per_unit,
-        lb,
-        ub,
+        bounds.min,
+        bounds.max,
     )
     for t in get_time_steps(container)
         _add_quadraticcurve_variable_term_to_model!(
@@ -136,27 +136,17 @@ function add_variable_cost_to_objective!(
     component::IS.InfrastructureSystemsComponent,
     cost_function::IS.CostCurve{IS.QuadraticCurve},
     ::Type{U},
+    units_scaling_multiplier::Float64,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}
     multiplier = objective_function_multiplier(T, U)
-    base_power = get_model_base_power(container)
-    device_base_power = get_base_power(component)
     value_curve = get_value_curve(cost_function)
-    power_units = get_power_units(cost_function)
     cost_component = get_function_data(value_curve)
     quadratic_term = get_quadratic_term(cost_component)
     proportional_term = get_proportional_term(cost_component)
-    proportional_term_per_unit = get_proportional_cost_per_system_unit(
-        proportional_term,
-        power_units,
-        base_power,
-        device_base_power,
-    )
-    quadratic_term_per_unit = get_quadratic_cost_per_system_unit(
-        quadratic_term,
-        power_units,
-        base_power,
-        device_base_power,
-    )
+    proportional_term_per_unit =
+        get_proportional_cost_per_system_unit(proportional_term, units_scaling_multiplier)
+    quadratic_term_per_unit =
+        get_quadratic_cost_per_system_unit(quadratic_term, units_scaling_multiplier)
     _add_quadraticcurve_variable_cost!(
         container,
         T,
@@ -229,27 +219,17 @@ function add_variable_cost_to_objective!(
     component::IS.InfrastructureSystemsComponent,
     cost_function::IS.EnergyInputCurve{IS.QuadraticCurve},
     ::Type{U},
+    units_scaling_multiplier::Float64,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}
     _check_time_varying_energy_input_cost(component, cost_function)
-    base_power = get_model_base_power(container)
-    device_base_power = get_base_power(component)
     value_curve = IS.get_value_curve(cost_function)
-    power_units = IS.get_power_units(cost_function)
     cost_component = IS.get_function_data(value_curve)
     quadratic_term = IS.get_quadratic_term(cost_component)
     proportional_term = IS.get_proportional_term(cost_component)
-    proportional_term_per_unit = get_proportional_cost_per_system_unit(
-        proportional_term,
-        power_units,
-        base_power,
-        device_base_power,
-    )
-    quadratic_term_per_unit = get_quadratic_cost_per_system_unit(
-        quadratic_term,
-        power_units,
-        base_power,
-        device_base_power,
-    )
+    proportional_term_per_unit =
+        get_proportional_cost_per_system_unit(proportional_term, units_scaling_multiplier)
+    quadratic_term_per_unit =
+        get_quadratic_cost_per_system_unit(quadratic_term, units_scaling_multiplier)
     # Exactly one of the EnergyInputCurve's fixed/time-series fuel cost fields is set.
     fuel_cost = if IS.is_time_series_backed(cost_function)
         IS.get_energy_input_cost_time_series(cost_function)

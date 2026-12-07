@@ -14,6 +14,14 @@ remain in the test files that need them.
 
 struct TestVariableType <: IOM.VariableType end
 struct TestVariableType2 <: IOM.VariableType end
+
+IOM.output_unit_system(::Type{TestVariableType}) = IS.SU
+IOM.quantity_kind(::Type{TestVariableType}) = "ActivePower"
+IOM.output_unit_system(::Type{TestVariableType2}) = IS.SU
+IOM.quantity_kind(::Type{TestVariableType2}) = "ActivePower"
+struct ParamVar{D} <: IOM.VariableType end
+IOM.output_unit_system(::Type{<:ParamVar}) = IS.SU
+IOM.quantity_kind(::Type{<:ParamVar}) = "ActivePower"
 struct TestCostVariable <: IOM.VariableType end
 struct MockVariable <: IOM.VariableType end
 struct MockVariable2 <: IOM.VariableType end
@@ -73,6 +81,7 @@ struct MockParameter <: IOM.ParameterType end
 #######################################
 
 struct MockInitialCondition <: IOM.InitialConditionType end
+struct MockStatusInitialCondition <: IOM.InitialConditionType end
 
 #######################################
 ######## Formulation Types ############
@@ -80,5 +89,3 @@ struct MockInitialCondition <: IOM.InitialConditionType end
 
 struct TestFormulation <: IOM.AbstractDeviceFormulation end
 struct TestPWLFormulation <: IOM.AbstractDeviceFormulation end
-struct TestConstantMinGenFormulation <: IOM.AbstractDeviceFormulation end
-struct TestCommitmentFormulation <: IOM.AbstractDeviceFormulation end

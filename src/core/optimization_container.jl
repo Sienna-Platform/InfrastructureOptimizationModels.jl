@@ -130,7 +130,8 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     initial_conditions::OrderedDict{InitialConditionKey, Vector{<:InitialCondition}}
     initial_conditions_data::InitialConditionsData
     infeasibility_conflict::Dict{Symbol, Array}
-    model_base_power::Float64
+    global_normalization_constant::Float64
+    system_uuid::Base.UUID
     optimizer_stats::OptimizerStats
     built_for_recurrent_solves::Bool
     evaluator_aux_var_keys::Vector{AuxVarKey}
@@ -146,13 +147,17 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     # Duals that `add_constraint_dual!` skipped because `dual_assigned_later` is true.
     # `check_optimization_container` errors for any entry that no later pass assigned.
     deferred_duals::Set{Tuple{DataType, DataType}}
+    # The `ComponentStatusArray` of each status parameter, built once per container (see
+    # `get_component_status_array`); entries are `ComponentStatusArray`s.
+    component_status_cache::Dict{ParameterKey, Any}
 end
 
 function OptimizationContainer(
-    sys,  # Any system implementing get_base_power (duck-typing)
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
-    ::Type{T},
+    ::Type{T};
+    global_normalization_constant::Float64,
+    system_uuid::Base.UUID,
 ) where {T}
     # `T` may be a `UnionAll` (`DeterministicSingleTimeSeries`, whose IS definition
     # is parametric); unwrap it so the abstractness test sees the underlying type
@@ -188,7 +193,8 @@ function OptimizationContainer(
         OrderedDict{InitialConditionKey, Vector{<:InitialCondition}}(),
         InitialConditionsData(),
         Dict{Symbol, Array}(),
-        get_base_power(sys),
+        global_normalization_constant,
+        system_uuid,
         OptimizerStats(),
         false,
         AuxVarKey[],
@@ -198,6 +204,7 @@ function OptimizationContainer(
         EvaluationDataContainer(),
         nothing,
         Set{Tuple{DataType, DataType}}(),
+        Dict{ParameterKey, Any}(),
     )
 end
 
@@ -205,7 +212,18 @@ built_for_recurrent_solves(container::OptimizationContainer) =
     container.built_for_recurrent_solves
 
 get_aux_variables(container::OptimizationContainer) = container.aux_variables
-get_model_base_power(container::OptimizationContainer) = container.model_base_power
+"""
+    get_global_normalization_constant(container)
+
+Return the global normalization constant of the model. The model divides its quantities by
+this value, and the outputs multiply by it to give natural units. A power model gives the
+system base power.
+
+The container, the model, the model store parameters and the outputs each have a method.
+"""
+get_global_normalization_constant(container::OptimizationContainer) =
+    container.global_normalization_constant
+get_system_uuid(container::OptimizationContainer) = container.system_uuid
 get_constraints(container::OptimizationContainer) = container.constraints
 
 function cost_function_unsynch(container::OptimizationContainer)
@@ -480,6 +498,7 @@ function finalize_jump_model!(container::OptimizationContainer, settings::Settin
     return
 end
 
+# TODO TS refactor:
 temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
     UNSET_FORECAST_INI_TIME
 
@@ -487,6 +506,7 @@ function init_optimization_container!(
     container::OptimizationContainer,
     network_model::NetworkModel{T},
     sys::IS.InfrastructureSystemsContainer,
+    device_count::Int,
 ) where {T <: AbstractNetworkModel}
     # The order of operations matter
     # stateful unit system is being phased out; POM should no longer need this.
@@ -498,6 +518,7 @@ function init_optimization_container!(
             # set_initial_time!(settings, IS.get_forecast_initial_timestamp(sys))
             set_initial_time!(settings, temp_get_forecast_initial_timestamp(sys))
         elseif get_default_time_series_type(container) <: IS.SingleTimeSeries
+            # TODO TS refactor:
             ini_time, _ = IS.check_time_series_consistency(sys.data, IS.SingleTimeSeries)
             set_initial_time!(settings, ini_time)
         end
@@ -511,17 +532,10 @@ function init_optimization_container!(
     @assert horizon_count > 0
     container.time_steps = 1:horizon_count
 
-    # NOTE: Simplified to avoid referencing concrete network model types (CopperPlatePowerModel, AreaBalancePowerModel)
-    # PowerSimulations can implement more specific logic based on concrete types
-    total_number_of_devices =
-        length(
-            get_available_components(network_model, IS.InfrastructureSystemsComponent, sys),
-        )
-
     # The 10e6 limit is based on the sizes of the lp benchmark problems http://plato.asu.edu/ftp/lpcom.html
     # The maximum numbers of constraints and variables in the benchmark problems is 1,918,399 and 1,259,121,
     # respectively. See also https://prod-ng.sandia.gov/techlib-noauth/access-control.cgi/2013/138847.pdf
-    variable_count_estimate = length(container.time_steps) * total_number_of_devices
+    variable_count_estimate = length(container.time_steps) * device_count
 
     if variable_count_estimate > 10e6
         @warn(
@@ -551,6 +565,18 @@ function _finalize_optimization_container!(container::OptimizationContainer)
     return
 end
 
+"""
+    reset_optimization_model!(container)
+
+Empty the container for a rebuild: its variables, auxiliary variables, constraints,
+expressions, duals, objective function, initial-condition data and the JuMP model itself.
+
+The parameter containers (`container.parameters`) and initial conditions are kept unchanged,
+with the values and multipliers written for the current step, so a rebuild reuses them (see
+[`should_add_parameter`](@ref)). A model that rebuilds holds them as `Float64` (see
+[`get_param_eltype`](@ref)); entries held as JuMP parameters would refer to the emptied JuMP
+model.
+"""
 function reset_optimization_model!(container::OptimizationContainer)
     for field in [:variables, :aux_variables, :constraints, :expressions, :duals]
         empty!(getfield(container, field))
@@ -561,6 +587,8 @@ function reset_optimization_model!(container::OptimizationContainer)
     container.initial_conditions_data = InitialConditionsData()
     container.objective_function = ObjectiveFunction()
     container.primal_values_cache = PrimalValuesCache()
+    empty!(container.component_status_cache)
+    empty!(container.deferred_duals)
     JuMP.empty!(get_jump_model(container))
     return
 end
@@ -988,8 +1016,8 @@ end
 """
 Key tuple type for the empty `SparseAxisArray` auto-created for a `SparseVariableType`.
 
-Defaults to the 3D device-offer PWL shape `(device_name, segment, time)`. A variable type
-that needs an extra axis - e.g. a per-service reserve offer keyed
+Defaults to the 3D device PWL shape `(device_name, segment, time)`. A variable type
+that needs an extra axis - e.g. a per-service reserve block keyed
 `(service_name, device_name, segment, time)` - overrides this method to widen the key. Downstream
 packages extend it for their own sparse variable types.
 """
@@ -1154,14 +1182,22 @@ get_constraint(
 } = _get_entry(container, T, U, meta)
 
 function read_duals(container::OptimizationContainer)
-    return Dict(k => to_dataframe(jump_value.(v), k) for (k, v) in get_duals(container))
+    time_steps = get_time_steps(container)
+    return Dict(
+        k => to_dataframe(_to_dense_output(jump_value.(v), time_steps), k) for
+        (k, v) in get_duals(container)
+    )
 end
 
 ##################################### Parameter Container ##################################
 
 """
-Determine the element type for parameter arrays: JuMP.VariableRef for recurrent solves,
-Float64 otherwise.
+    get_param_eltype(container)
+    get_param_eltype(container, ::Type{P})
+
+Determine the element type for parameter arrays: `JuMP.VariableRef` for a model built for
+recurrent solves without rebuilds, `Float64` otherwise. With a parameter type, `Float64` for a
+parameter that [`requires_rebuild`](@ref).
 """
 function get_param_eltype(container::OptimizationContainer)
     if built_for_recurrent_solves(container) && !get_rebuild_model(get_settings(container))
@@ -1170,6 +1206,75 @@ function get_param_eltype(container::OptimizationContainer)
         return Float64
     end
 end
+
+get_param_eltype(container::OptimizationContainer, ::Type{P}) where {P <: ParameterType} =
+    requires_rebuild(P) ? Float64 : get_param_eltype(container)
+
+"""
+    requires_rebuild(::Type{<:ParameterType}) -> Bool
+
+Extension point: whether the values of a parameter type enter the model as fixed numbers
+(constraint coefficients, the model's structure) rather than as JuMP parameters, so that a
+model holding it must be rebuilt at every step of a recurrent solve to read refreshed
+values. Default `false`; `true` for [`LeftHandSideTimeSeriesParameter`](@ref).
+
+Such a parameter is stored as `Float64` (see [`get_param_eltype`](@ref)). Allocating one in a
+container built for recurrent solves while `rebuild_model` is off throws an
+`IS.ConflictingInputsError`: the formulation package sets `rebuild_model = true` before the
+build, typically at template validation, so that every parameter and initial condition is
+allocated as a number.
+"""
+requires_rebuild(::Type{<:ParameterType}) = false
+requires_rebuild(::Type{<:LeftHandSideTimeSeriesParameter}) = true
+
+function _check_rebuild_required(container::OptimizationContainer, key::ParameterKey)
+    P = get_entry_type(key)
+    requires_rebuild(P) || return
+    built_for_recurrent_solves(container) || return
+    get_rebuild_model(get_settings(container)) && return
+    throw(
+        IS.ConflictingInputsError(
+            "$(nameof(P)) requires a rebuild at every step of a recurrent solve: set \
+             rebuild_model = true in the model settings before the build (formulation \
+             packages set it at template validation).",
+        ),
+    )
+end
+
+"""
+    should_add_parameter(container, key) -> Bool
+    should_add_parameter(container, key, devices, model) -> Bool
+
+Whether a build adds the parameter container `key`. A model that rebuilds every step (see
+`get_rebuild_model`) keeps its parameter containers across rebuilds, with the values written
+for the current step (see [`reset_optimization_model!`](@ref)), so an existing container is
+reused rather than added again.
+
+The four-argument form calls [`on_parameter_reused!`](@ref)`(container, key, devices, model)`
+when it returns `false`, so per-build values derived from the parameter can be recomputed.
+"""
+should_add_parameter(container::OptimizationContainer, key::ParameterKey) =
+    !(get_rebuild_model(get_settings(container)) && haskey(container.parameters, key))
+
+function should_add_parameter(
+    container::OptimizationContainer,
+    key::ParameterKey,
+    devices,
+    model,
+)
+    should_add_parameter(container, key) && return true
+    on_parameter_reused!(container, key, devices, model)
+    return false
+end
+
+"""
+    on_parameter_reused!(container, key, devices, model)
+
+Extension point called by [`should_add_parameter`](@ref) when a rebuild reuses the parameter
+container `key` instead of adding it. A method recomputes what a build derives from the
+parameter, such as its multipliers, for `devices` under `model`. Default: no-op.
+"""
+on_parameter_reused!(::OptimizationContainer, ::ParameterKey, devices, model) = nothing
 
 """
 Allocate a parameter container where param and multiplier arrays share the same axes.
@@ -1193,6 +1298,7 @@ function add_param_container_shared_axes!(
     _check_container_dims(key, param_array)
     _check_container_dims(key, multiplier_array)
     param_container = ParameterContainer(attribute, param_array, multiplier_array)
+    _check_rebuild_required(container, key)
     _assign_container!(container.parameters, key, param_container)
     return param_container
 end
@@ -1232,6 +1338,7 @@ function add_param_container_split_axes!(
             )
     end
     param_container = ParameterContainer(attribute, param_array, multiplier_array)
+    _check_rebuild_required(container, key)
     _assign_container!(container.parameters, key, param_container)
     return param_container
 end
@@ -1385,7 +1492,7 @@ function read_parameters(container::OptimizationContainer)
         # place and be consistent in behavior.
         #params_dict[k] = to_dataframe(calculate_parameter_values(v))
         param_array = get_parameter_values(v)
-        multiplier_array = get_multiplier_array(v)
+        multiplier_array = _status_scaled_multiplier(container, k, get_multiplier_array(v))
         params_dict[k] = _calculate_parameter_values(k, param_array, multiplier_array)
     end
     return params_dict
@@ -1453,8 +1560,9 @@ get_expression(
 } = _get_entry(container, T, U, meta)
 
 function read_expressions(container::OptimizationContainer)
+    time_steps = get_time_steps(container)
     return Dict(
-        k => to_dataframe(lookup_value(container, k), k) for
+        k => to_dataframe(_to_dense_output(lookup_value(container, k), time_steps), k) for
         k in keys(get_expressions(container)) if
         !(get_entry_type(k) <: SystemBalanceExpressions)
     )
@@ -1996,7 +2104,7 @@ lookup_value(container::OptimizationContainer, key::AuxVarKey) =
     get_aux_variable(container, key)
 
 lookup_value(container::OptimizationContainer, key::ParameterKey) =
-    calculate_parameter_values(get_parameter(container, key))
+    calculate_parameter_values(container, key)
 
 lookup_value(
     container::OptimizationContainer,

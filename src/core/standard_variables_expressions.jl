@@ -15,6 +15,14 @@ struct OnVariable <: VariableType end
 struct StartVariable <: VariableType end
 struct StopVariable <: VariableType end
 
+# A component's power and commitment are zero while it is inactive; its start and stop
+# variables stay free so a component that goes inactive while running shuts down.
+fixed_when_inactive(::Type{ActivePowerVariable}) = true
+fixed_when_inactive(::Type{ActivePowerInVariable}) = true
+fixed_when_inactive(::Type{ActivePowerOutVariable}) = true
+fixed_when_inactive(::Type{PowerAboveMinimumVariable}) = true
+fixed_when_inactive(::Type{OnVariable}) = true
+
 # Reservation Variable (used in range_constraint for reserve bounds)
 struct ReservationVariable <: VariableType end
 
@@ -28,6 +36,7 @@ Each breakpoint of a [`IS.PiecewisePointCurve`] gets one lambda variable per com
 The operating point and cost are expressed as weighted averages of breakpoint values.
 """
 struct PiecewiseLinearCostVariable <: SparseVariableType end
+should_write_resulting_value(::Type{PiecewiseLinearCostVariable}) = false
 
 # Rate Constraint Slack Variables (used in rateofchange_constraints)
 struct RateofChangeConstraintSlackUp <: VariableType end
@@ -72,6 +81,11 @@ struct ReactivePowerBalance <: SystemBalanceExpressions end
 struct EmergencyUp <: ExpressionType end
 struct EmergencyDown <: ExpressionType end
 struct RawACE <: ExpressionType end
+"""
+Post-contingency flow on a monitored branch for each `(outage, monitored branch, t)`. A zero
+entry means no post-contingency limit applies at that step (the outage or the monitored branch
+is out of service then), not a flow of zero.
+"""
 struct PostContingencyBranchFlow <: PostContingencyExpressions end
 struct PostContingencyActivePowerGeneration <: PostContingencyExpressions end
 struct NetActivePower <: ExpressionType end
