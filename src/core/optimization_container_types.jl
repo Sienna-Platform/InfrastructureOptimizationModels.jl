@@ -1,10 +1,46 @@
-# Key types are imported from InfrastructureSystems.Optimization in the main module:
-# - AbstractOptimizationContainer, OptimizationKeyType
-# - VariableType, ConstraintType, AuxVariableType, ParameterType, InitialConditionType, ExpressionType
-# - ObjectiveFunctionParameter, TimeSeriesParameter
-# - ConstructStage, ArgumentConstructStage, ModelConstructStage
+abstract type AbstractOptimizationContainer end
 
-# Utility functions for the imported types
+abstract type OptimizationKeyType end
+abstract type VariableType <: OptimizationKeyType end
+abstract type ConstraintType <: OptimizationKeyType end
+abstract type AuxVariableType <: OptimizationKeyType end
+abstract type ParameterType <: OptimizationKeyType end
+abstract type InitialConditionType <: OptimizationKeyType end
+abstract type ExpressionType <: OptimizationKeyType end
+
+abstract type ObjectiveFunctionParameter <: ParameterType end
+
+"Parameter whose values are read from a time series."
+abstract type TimeSeriesParameter <: ParameterType end
+
+"""
+Optimization Container construction stage
+"""
+abstract type ConstructStage end
+
+struct ArgumentConstructStage <: ConstructStage end
+struct ModelConstructStage <: ConstructStage end
+
+abstract type AbstractModelStoreParams end
+
+"""
+Abstract type for Device Formulations (a.k.a Models).
+Subtypes define how a particular device type is represented in the optimization problem.
+"""
+abstract type AbstractDeviceFormulation end
+
+"""
+Abstract type for Service Formulations.
+Subtypes define how services are represented in the optimization problem.
+"""
+abstract type AbstractServiceFormulation end
+
+"""
+Abstract type for HVDC Network Model Formulations.
+Subtypes define how HVDC networks are modeled (e.g., transport, voltage dispatch).
+"""
+abstract type AbstractHVDCNetworkModel end
+
 convert_output_to_natural_units(::Type{<:OptimizationKeyType}) = false
 
 should_write_resulting_value(::Type{<:VariableType}) = true

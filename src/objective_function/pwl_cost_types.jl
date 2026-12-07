@@ -32,6 +32,7 @@ abstract type AbstractPiecewiseLinearBreakpointParameter <: ObjectiveFunctionPar
 
 "Abstract type for piecewise linear block variables"
 abstract type AbstractPiecewiseLinearBlockVariable <: SparseVariableType end
+should_write_resulting_value(::Type{<:AbstractPiecewiseLinearBlockVariable}) = false
 
 "Abstract type for piecewise linear block constraints"
 abstract type AbstractPiecewiseLinearBlockConstraint <: ConstraintType end

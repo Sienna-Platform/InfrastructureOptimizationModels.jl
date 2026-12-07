@@ -5,16 +5,14 @@ Tests container machinery without requiring real PowerSystems data or solvers.
 
 using InfrastructureSystems
 
-const ISOPT = InfrastructureSystems.Optimization
-
 # Mock constraint/expression types for testing container machinery
-struct MockConstraintType <: ISOPT.ConstraintType end
-struct MockExpressionType <: ISOPT.ExpressionType end
+struct MockConstraintType <: IOM.ConstraintType end
+struct MockExpressionType <: IOM.ExpressionType end
 
 # Aux variables that record a primal value and a dual value read after the solve.
-struct PrimalProbeAux <: ISOPT.AuxVariableType end
-struct DualProbeAux <: ISOPT.AuxVariableType end
-struct ContextProbeAux <: ISOPT.AuxVariableType end
+struct PrimalProbeAux <: IOM.AuxVariableType end
+struct DualProbeAux <: IOM.AuxVariableType end
+struct ContextProbeAux <: IOM.AuxVariableType end
 
 # Mutable so that `===` compares identity.
 mutable struct MockSolveContext <: IOM.AbstractSolveContext end

@@ -32,33 +32,6 @@ import InfrastructureSystems.Simulation:
     get_run_status,
     set_run_status!
 
-# IS.Optimization imports: base types that remain in InfrastructureSystems
-# TODO: some of these are device specific enough to belong in POM.
-import InfrastructureSystems.Optimization:
-    AbstractOptimizationContainer,
-    OptimizationKeyType,
-    AbstractModelStoreParams,
-    # Key types - imported from IS.Optimization to avoid duplication
-    VariableType,
-    ConstraintType,
-    AuxVariableType,
-    ParameterType,
-    InitialConditionType,
-    ExpressionType,
-    ObjectiveFunctionParameter,
-    TimeSeriesParameter,
-    ConstructStage,
-    ArgumentConstructStage,
-    ModelConstructStage,
-    # Formulation abstract types
-    AbstractDeviceFormulation,
-    AbstractServiceFormulation,
-    AbstractReservesFormulation,
-    AbstractRenewableFormulation,
-    AbstractStorageFormulation,
-    AbstractLoadFormulation,
-    AbstractHVDCNetworkModel
-
 import InfrastructureSystems:
     @scoped_enum,
     TableFormat,
@@ -118,6 +91,7 @@ import InteractiveUtils: methodswith
 # TimeStamp Management Imports
 import Dates
 import TimeSeries
+import TimeZones
 
 # I/O Imports
 import CSV
@@ -131,7 +105,6 @@ import PrettyTables
 # Type Aliases
 
 const IS = InfrastructureSystems
-const ISOPT = InfrastructureSystems.Optimization
 const MOI = MathOptInterface
 const MOIU = MathOptInterface.Utilities
 const MOPFM = MOI.FileFormats.Model
@@ -314,7 +287,7 @@ export ExpressionKey
 export AuxVarKey
 export ComponentPairKey
 
-# Abstract Key Types (from InfrastructureSystems.Optimization)
+# Abstract Key Types
 export VariableType
 export ConstraintType
 export AuxVariableType
@@ -403,6 +376,7 @@ export add_service_variables!, requires_initialization
 
 # more extension points
 export write_outputs!
+export write_model_outputs!, resolve_component_axis
 export built_for_recurrent_solves
 export get_incompatible_devices
 
@@ -720,6 +694,10 @@ include("operation/initial_conditions_update_in_memory_store.jl")
 include("operation/decision_model.jl")
 include("operation/emulation_model.jl")
 include("operation/problem_outputs.jl")
+include("outputs/descriptors.jl")
+include("outputs/key_traits.jl")
+include("outputs/component_axes.jl")
+include("outputs/store_writer.jl")
 include("operation/time_series_interface.jl")
 include("operation/optimization_debugging.jl")
 include("operation/model_numerical_analysis_utils.jl")

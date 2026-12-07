@@ -36,6 +36,7 @@ Each breakpoint of a [`IS.PiecewisePointCurve`] gets one lambda variable per com
 The operating point and cost are expressed as weighted averages of breakpoint values.
 """
 struct PiecewiseLinearCostVariable <: SparseVariableType end
+should_write_resulting_value(::Type{PiecewiseLinearCostVariable}) = false
 
 # Rate Constraint Slack Variables (used in rateofchange_constraints)
 struct RateofChangeConstraintSlackUp <: VariableType end
