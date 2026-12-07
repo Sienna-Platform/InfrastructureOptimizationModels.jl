@@ -49,7 +49,12 @@ function dataset_descriptor(
     key::OptimizationContainerKey{T, U};
     axes::Vector{<:IS.OutputAxis},
 ) where {T, U}
-    return IS.dataset_descriptor(T, first(_axis_types(U)), get_meta(key), axes)
+    return _dataset_descriptor(
+        T,
+        string(nameof(first(_axis_types(U)))),
+        get_meta(key),
+        axes,
+    )
 end
 
 "Return the `IS.OutputDataset` of `key` for a dataset that has no component."
@@ -57,7 +62,27 @@ function dataset_descriptor_componentless(
     key::OptimizationContainerKey{T, U};
     axes::Vector{<:IS.OutputAxis},
 ) where {T, U}
-    return IS.dataset_descriptor(T, get_meta(key), axes)
+    return _dataset_descriptor(T, "", get_meta(key), axes)
+end
+
+"Return the `IS.OutputDataset` of the key type `T`. The key type traits give the container, quantity kind, and units."
+function _dataset_descriptor(
+    ::Type{T},
+    component_type::String,
+    meta::String,
+    axes::Vector{<:IS.OutputAxis},
+) where {T <: OptimizationKeyType}
+    unit_system = output_unit_system(T)
+    return IS.dataset_descriptor(
+        container_name(T),
+        string(nameof(T)),
+        component_type,
+        meta,
+        axes;
+        quantity_kind = quantity_kind(T),
+        unit_system = unit_system,
+        natural_units = _natural_units(unit_system, T),
+    )
 end
 
 "Return the model type name that the outputs metadata stores for a store."

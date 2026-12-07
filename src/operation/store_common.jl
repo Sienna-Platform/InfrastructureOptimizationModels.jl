@@ -20,7 +20,7 @@ function _export_container_output!(
     time_col =
         range(index; length = export_params.horizon_count, step = export_params.resolution)
     DataFrames.insertcols!(df, 1, :DateTime => time_col)
-    ISOPT.export_output(export_params.file_type, exports_path, key, index, df)
+    export_output(export_params.file_type, exports_path, key, index, df)
     return
 end
 
@@ -36,7 +36,7 @@ function _export_container_output!(
 )
     df = to_dataframe(data, key)
     DataFrames.insertcols!(df, 1, :DateTime => fill(update_timestamp, DataFrames.nrow(df)))
-    ISOPT.export_output(export_params.file_type, exports_path, key, index, df)
+    export_output(export_params.file_type, exports_path, key, update_timestamp, df)
     return
 end
 

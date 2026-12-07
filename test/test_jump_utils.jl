@@ -5,7 +5,7 @@ Written entirely by Claude Code, so fairly surface-level, but serves its purpose
 confirming that the code runs without errors.
 """
 # Mock types for testing
-struct MockVariableType <: ISOPT.VariableType end
+struct MockVariableType <: IOM.VariableType end
 
 @testset "JuMP Utilities" begin
     @testset "add_jump_parameter" begin

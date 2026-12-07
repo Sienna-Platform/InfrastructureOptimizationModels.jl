@@ -2,7 +2,7 @@
     @test_throws ArgumentError DeviceModel(ThermalGen, ThermalStandardUnitCommitment)
     @test_throws ArgumentError DeviceModel(
         ThermalStandard,
-        ISOPT.AbstractThermalFormulation,
+        IOM.AbstractDeviceFormulation,
     )
     @test_throws ArgumentError NetworkModel(AbstractNetworkModel)
 end

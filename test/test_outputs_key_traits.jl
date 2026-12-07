@@ -5,10 +5,10 @@ function _trait_failures(::Type{T}) where {T}
             continue
         end
         try
-            system = ISOPT.output_unit_system(type)
-            ISOPT.quantity_kind(type)
+            system = IOM.output_unit_system(type)
+            IOM.quantity_kind(type)
             if system == IS.NU
-                ISOPT.natural_units(type)
+                IOM.natural_units(type)
             end
         catch
             push!(failures, string(nameof(type)))
