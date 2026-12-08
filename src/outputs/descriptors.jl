@@ -1,15 +1,3 @@
-"""
-Return the ids and the component names of the `labels` of type `U` in `sys`, in the order of
-`labels`. An empty id vector gives a label-only axis. A system type extends this.
-"""
-function resolve_component_axis(sys, ::Type{U}, labels::Vector{String}) where {U}
-    throw(
-        ArgumentError(
-            "resolve_component_axis is not implemented for system type $(typeof(sys)).",
-        ),
-    )
-end
-
 _param_name(p::Type) = string(nameof(p))
 _param_name(p) = string(p)
 
