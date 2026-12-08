@@ -49,11 +49,27 @@ function _test_emulation_store()
     return store
 end
 
+struct NoHookTestModel <: IOM.AbstractOptimizationModel end
+
+struct SettingsHookTestModel <: IOM.AbstractOptimizationModel
+    settings::Dict{String, Any}
+end
+
+IOM.output_settings(m::SettingsHookTestModel) = m.settings
+
 const _TEST_PRODUCER = IS.ProducerInfo("Test", "0.0.0", string(VERSION))
 
-function _test_write(dir, store, num_executions; horizon::Int = 3, interval::Int = 1)
+function _test_write(
+    dir,
+    store,
+    num_executions;
+    horizon::Int = 3,
+    interval::Int = 1,
+    model::IOM.AbstractOptimizationModel = NoHookTestModel(),
+)
     mkpath(joinpath(dir, IOM.make_system_dirname(Base.UUID(UInt128(1)))))
     return IOM.write_store_outputs!(
+        model,
         dir,
         "m",
         store,
@@ -94,6 +110,15 @@ function _test_executions(first_labels, second_labels, steps::Int)
     )
 end
 
+function _write_error_message(model::IOM.AbstractOptimizationModel)
+    try
+        _test_write(mktempdir(), _test_decision_store(), 2; model = model)
+    catch e
+        return sprint(showerror, e)
+    end
+    return ""
+end
+
 function _trait_error_message(store)
     try
         _test_write(mktempdir(), store, 2)
@@ -104,6 +129,51 @@ function _trait_error_message(store)
 end
 
 @testset "Outputs store writer" begin
+    @testset "default hooks keep the IOM settings" begin
+        dir = _test_write(mktempdir(), _test_decision_store(), 2)
+        entry = IS.get_models(IS.read_outputs_document(joinpath(dir, "outputs.json")))[1]
+        @test sort!(collect(keys(IS.get_settings(entry)))) ==
+              ["base_power", "horizon", "interval", "resolution"]
+        @test IS.get_settings(entry)["base_power"] == 100.0
+    end
+
+    @testset "output_settings adds scalar settings" begin
+        model = SettingsHookTestModel(
+            Dict{String, Any}("test_flag" => "on", "test_count" => 3),
+        )
+        dir = _test_write(mktempdir(), _test_decision_store(), 2; model = model)
+        settings = IS.get_settings(
+            IS.get_models(IS.read_outputs_document(joinpath(dir, "outputs.json")))[1],
+        )
+        @test settings["test_flag"] == "on"
+        @test settings["test_count"] == 3
+        @test settings["base_power"] == 100.0
+    end
+
+    @testset "settings key collision fails before writing" begin
+        for key in ("base_power", "optimizer")
+            dir = mktempdir()
+            model = SettingsHookTestModel(Dict{String, Any}(key => 1.0))
+            @test_throws ArgumentError _test_write(
+                dir, _test_decision_store(), 2; model = model,
+            )
+            msg = _write_error_message(model)
+            @test occursin(key, msg)
+            @test occursin("SettingsHookTestModel", msg)
+            @test !isfile(joinpath(dir, "outputs.json"))
+            @test !isfile(joinpath(dir, "outputs.h5"))
+        end
+    end
+
+    @testset "non-scalar setting fails before writing" begin
+        dir = mktempdir()
+        model = SettingsHookTestModel(Dict{String, Any}("test_list" => [1, 2]))
+        @test_throws Exception _test_write(
+            dir, _test_decision_store(), 2; model = model,
+        )
+        @test !isfile(joinpath(dir, "outputs.json"))
+    end
+
     @testset "stats table" begin
         (table, columns) = IOM.optimizer_stats_table(
             _test_decision_store().optimizer_stats,
@@ -343,7 +413,7 @@ end
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         (metadata, _, datasets) = IOM.outputs_metadata(
-            "m", store, _test_params(2), MockSystem(),
+            NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
             IOM.Settings(
                 MockSystem(); horizon = Hour(3), interval = Hour(1),
                 resolution = Hour(1),
@@ -368,7 +438,7 @@ end
             store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
             (metadata, _, datasets) = IOM.outputs_metadata(
-                "m", store, _test_params(2), MockSystem(),
+                NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
                 IOM.Settings(
                     MockSystem(); horizon = Hour(3), interval = Hour(1),
                     resolution = Hour(1),
@@ -466,7 +536,7 @@ end
             store = _test_decision_store()
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
             (metadata, _, _) = IOM.outputs_metadata(
-                "m", store, _test_params(2), MockSystem(),
+                NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
                 IOM.Settings(
                     MockSystem(); horizon = Hour(3), interval = Hour(1),
                     resolution = Hour(1), system_to_file = system_to_file,

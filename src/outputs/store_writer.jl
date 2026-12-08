@@ -177,7 +177,8 @@ Return the outputs metadata, the axis data, and the `(key, dataset)` pairs of `s
 `table` is the `optimizer_stats` table description.
 """
 function outputs_metadata(
-    model::String,
+    model::AbstractOptimizationModel,
+    model_name::String,
     store::AbstractModelStore,
     params::ModelStoreParams,
     sys,
@@ -186,21 +187,23 @@ function outputs_metadata(
     initial_time::Dates.DateTime,
     table::IS.OutputTable,
 )
-    reg = AxisRegistry(model, model_axes(store, params, initial_time))
+    reg = AxisRegistry(model_name, model_axes(store, params, initial_time))
     datasets = Tuple{OptimizationContainerKey, IS.OutputDataset}[]
     for key in _store_keys(store)
         push!(datasets, (key, _key_dataset!(reg, store, sys, key, params)))
     end
     uuid = get_system_uuid(params)
+    settings_values = settings_dict(settings, get_global_normalization_constant(params))
+    add_output_settings!(settings_values, model)
     entry = IS.OutputsModel(;
-        name = model,
+        name = model_name,
         model_type = model_type_name(store),
         source_data_uuid = string(uuid),
         supports_realized_values_post_calculation = supports_realized_values_post_calculation(
             store,
             params,
         ),
-        settings = settings_dict(settings, get_global_normalization_constant(params)),
+        settings = settings_values,
         axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
         datasets = IS.OutputDataset[d for (_, d) in datasets],
         tables = [table],
@@ -269,8 +272,9 @@ Write the outputs artifact of `store` to `dir`. Remove a previous artifact in `d
 Return `dir`.
 """
 function write_store_outputs!(
+    model::AbstractOptimizationModel,
     dir::AbstractString,
-    model::String,
+    model_name::String,
     store::AbstractModelStore,
     params::ModelStoreParams,
     sys,
@@ -282,12 +286,12 @@ function write_store_outputs!(
     rm(joinpath(dir, "outputs.h5"); force = true)
     (table, columns) = optimizer_stats_table(store.optimizer_stats)
     (metadata, axis_data, datasets) = outputs_metadata(
-        model, store, params, sys, settings, producer, initial_time, table,
+        model, model_name, store, params, sys, settings, producer, initial_time, table,
     )
     w = IS.open_outputs_writer(dir, metadata; axis_data = axis_data)
     try
-        write_executions!(w, model, store, datasets)
-        IS.write_table!(w, model, "optimizer_stats", columns)
+        write_executions!(w, model_name, store, datasets)
+        IS.write_table!(w, model_name, "optimizer_stats", columns)
         IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
     catch
         IS.abort!(w)
@@ -306,6 +310,7 @@ function write_model_outputs!(
     producer::IS.ProducerInfo,
 )
     return write_store_outputs!(
+        model,
         get_output_dir(model),
         string(get_name(model)),
         get_store(model),

@@ -140,6 +140,36 @@ function settings_dict(settings::Settings, base_power::Float64)
     return dict
 end
 
+"""
+Return the extra scalar settings that the outputs metadata of `model` stores. The default
+is empty. A domain package adds a method for its model type. Each value must be a string,
+a number, or a `Bool`. A key in `RESERVED_OUTPUT_SETTINGS` is an error.
+"""
+function output_settings(::AbstractOptimizationModel)
+    return Dict{String, Any}()
+end
+
+const RESERVED_OUTPUT_SETTINGS =
+    ("horizon", "interval", "resolution", "base_power", "optimizer")
+
+"""
+Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
+`RESERVED_OUTPUT_SETTINGS`.
+"""
+function add_output_settings!(dict::Dict{String, Any}, model::AbstractOptimizationModel)
+    for (key, value) in output_settings(model)
+        if key in RESERVED_OUTPUT_SETTINGS
+            throw(
+                ArgumentError(
+                    "output_settings of model type $(nameof(typeof(model))) sets the key \"$key\", which IOM writes. Use a different key.",
+                ),
+            )
+        end
+        dict[key] = value
+    end
+    return
+end
+
 "Return `name` in lower snake case. Each character outside `[a-z0-9]` becomes `_`."
 function _lower_snake(name::String)
     result = replace(lowercase(name), r"[^a-z0-9]" => "_")
