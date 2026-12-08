@@ -1893,8 +1893,8 @@ end
     return :($K(T, U, meta))
 end
 
-# note these 3 lazy_container_addition! definitions have different meta handling and adder
-# functions, else we'd collapse into one generated function.
+# note these 3 lazy_container_addition! definitions have different adder functions, else we'd
+# collapse into one generated function.
 function lazy_container_addition!(
     container::OptimizationContainer,
     ::Type{T},
@@ -1910,10 +1910,11 @@ function lazy_container_addition!(
     },
     N,
 }
-    if !has_container_key(container, T, U)
+    meta = get(kwargs, :meta, CONTAINER_KEY_EMPTY_META)
+    if !has_container_key(container, T, U, meta)
         var_container = add_variable_container!(container, T, U, axs...; kwargs...)
     else
-        var_container = get_variable(container, T, U)
+        var_container = get_variable(container, T, U, meta)
     end
     return var_container
 end
