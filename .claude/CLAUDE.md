@@ -11,7 +11,7 @@ IOM is the **optimization-model utility layer** of the psy6 stack — the domain
 abstraction beneath PowerOperationsModels.jl (POM). PowerSimulations (PSI) is the simulation layer above IOM + POM. IOM defines the generic,
 domain-agnostic machinery for *building* optimization models: the optimization container,
 variable/constraint/expression/parameter abstractions and their containers, model wrappers
-(`DeviceModel`/`ServiceModel`, and the `AbstractNetworkContainer` anchor), the two operation-model types
+(`DeviceModel`/`ServiceModel`, and the `AbstractNetworkModel` anchor), the two operation-model types
 (`DecisionModel`, `EmulationModel`), output stores, and objective-function formulations.
 
 It deliberately does **not** know about power-system domain concepts. It builds on
@@ -57,7 +57,7 @@ Avoid creating expression containers solely as intermediate computation steps.
 ## Architecture & src/ Layout
 
 - **`src/core/`** — `OptimizationContainer` (the central JuMP-backed container), its keys,
-  the `DeviceModel`/`ServiceModel` wrappers, the `AbstractNetworkContainer` anchor, settings, and parameter containers.
+  the `DeviceModel`/`ServiceModel` wrappers, the `AbstractNetworkModel` anchor, settings, and parameter containers.
 - **`src/common_models/`** — reusable variable/constraint/expression/parameter builders that
   concrete formulations call into.
 - **`src/objective_function/`** — generic objective-function formulations, one file per value
@@ -88,6 +88,10 @@ The export list in the main module file (`src/InfrastructureOptimizationModels.j
 
 ## Conventions, Invariants, Gotchas
 
+- **Formulation names.** `Model` names the wrapper a template stores (`DeviceModel`,
+  `ServiceModel`, `NetworkModel`), never a formulation. Abstract formulation types end in
+  `Formulation` (`AbstractNetworkFormulation`); concrete formulation types end in neither
+  `Model` nor `Formulation` (`PTDFNetwork`, `ThermalBasicDispatch`).
 - **Never create container keys directly.** Create keys only inside the `add_*_container!`
   functions in `src/core/optimization_container.jl` and `src/common_models/add_param_container.jl`
   (for example `add_variable_container!`, `add_constraints_container!`). Do not instantiate keys
@@ -181,7 +185,8 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
   `IOM._*` helpers (parameter/multiplier setters, PWL machinery). Renaming or changing any
   `_`-prefixed function here can break a consumer even though it is "private", so treat `_*`
   signature changes as breaking.
-- **Network seam:** IOM keeps only `AbstractNetworkContainer` and its contract
+- **Network seam:** IOM keeps only the formulation root `AbstractNetworkFormulation`,
+  `AbstractNetworkModel{T}` and its contract
   (`get_network_formulation`, `get_duals`, `get_subsystem`, `get_use_slacks`); the concrete
   `NetworkModel`, its source/data anchors and the branch-reduction tracker live in POM
   (ADR 0002). Evaluators: IOM owns

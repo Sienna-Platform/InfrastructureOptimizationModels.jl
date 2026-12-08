@@ -69,7 +69,7 @@ IOM.get_min_max_bounds(
         model = IOM.DeviceModel(MockThermalGen, RampTestFormulation)
         IOM.add_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, [dev], model,
-            TestPowerModel)
+            TestNetwork)
 
         # Minimizing power must stop at the ramp-down limit from the initial value:
         # p1 >= 50 - 12 = 38 and p2 >= p1 - 12 = 26. A row that bounds the increase
@@ -131,7 +131,7 @@ function _semicontinuous_ramp_rows(
     ics[1] = IOM.InitialCondition(MockInitialCondition, device, 0.0)
     model = IOM.DeviceModel(MockThermalGen, F)
     IOM.add_semicontinuous_ramp_constraints!(
-        container, TestConstraintType, U, [device], model, TestPowerModel)
+        container, TestConstraintType, U, [device], model, TestNetwork)
     up = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "up")
     dn = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "dn")
     return up, dn, start, stop
@@ -301,7 +301,7 @@ end
         container = _make_ramp_container(device, time_steps)
         IOM.add_semicontinuous_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable,
-            [device], step_model, TestPowerModel)
+            [device], step_model, TestNetwork)
         con_up = IOM.get_constraint(container, TestConstraintType, RampStepGen, "up")
         con_dn = IOM.get_constraint(container, TestConstraintType, RampStepGen, "dn")
         start = IOM.get_variable(container, IOM.StartVariable, RampStepGen)
@@ -316,7 +316,7 @@ end
         container = _make_ramp_container(default_device, time_steps)
         IOM.add_semicontinuous_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable,
-            [default_device], default_model, TestPowerModel)
+            [default_device], default_model, TestNetwork)
         con_up = IOM.get_constraint(container, TestConstraintType, RampMockGen, "up")
         start = IOM.get_variable(container, IOM.StartVariable, RampMockGen)
         for t in time_steps
@@ -350,7 +350,7 @@ end
         keep_all_model = IOM.DeviceModel(RampMockGen, RampKeepAllFormulation)
         IOM.add_semicontinuous_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable,
-            [tight], keep_all_model, TestPowerModel)
+            [tight], keep_all_model, TestNetwork)
         con_up = IOM.get_constraint(container, TestConstraintType, RampMockGen, "up")
         @test "B" in axes(con_up, 1)
     end
@@ -468,7 +468,7 @@ end
         model = IOM.DeviceModel(MockThermalGen, StatusRampDispatchFormulation)
         IOM.add_commitment_gated_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, [dev], model,
-            TestPowerModel, MockStatusInitialCondition())
+            TestNetwork, MockStatusInitialCondition())
         up = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "up")
         @test JuMP.normalized_rhs(up["A", 1]) ≈ 0.1 * 60 + 50.0
     end
@@ -528,7 +528,7 @@ end
         container = _make_ramp_container(devices, time_steps)
         IOM.add_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, devices, model,
-            TestPowerModel)
+            TestNetwork)
         up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
         @test axes(up, 1) == ["B"]
     end
@@ -541,7 +541,7 @@ end
             [1.0 0.0])
         IOM.add_commitment_gated_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, devices, model,
-            TestPowerModel, MockStatusInitialCondition())
+            TestNetwork, MockStatusInitialCondition())
         up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
         @test axes(up, 1) == ["B"]
         @test JuMP.normalized_rhs(up["B", 2]) ≈ 0.1 * 60 + 100 * (2 - 1 - 0)
@@ -561,7 +561,7 @@ end
             [y1 1.0])
         IOM.add_commitment_gated_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
-            TestPowerModel, MockStatusInitialCondition())
+            TestNetwork, MockStatusInitialCondition())
         up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
         dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
         @test JuMP.normalized_rhs(up["B", 1]) ≈ 6.0 + 100 * (2 - y0 - y1)
@@ -584,7 +584,7 @@ end
                 [y1 1.0])
             IOM.add_commitment_gated_linear_ramp_constraints!(
                 container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
-                TestPowerModel, MockStatusInitialCondition())
+                TestNetwork, MockStatusInitialCondition())
             up = IOM.get_constraint(container, TestConstraintType, RampHookGen, "up")
             dn = IOM.get_constraint(container, TestConstraintType, RampHookGen, "dn")
             power = IOM.get_variable(container, IOM.ActivePowerVariable, RampHookGen)
@@ -624,7 +624,7 @@ end
         _set_initial_status!(container, RampHookGen[], Float64[])
         @test_throws r"B.*RampHookGen.*initial status" IOM.add_commitment_gated_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
-            TestPowerModel, MockStatusInitialCondition())
+            TestNetwork, MockStatusInitialCondition())
     end
 
     # P_min 0.5, P_max 1, ramp 0.1 per hourly step. The status before t = 1 and the initial
@@ -646,7 +646,7 @@ end
             [1.0 1.0])
         IOM.add_commitment_gated_linear_ramp_constraints!(
             container, TestConstraintType, IOM.ActivePowerVariable, [unit], model,
-            TestPowerModel, MockStatusInitialCondition())
+            TestNetwork, MockStatusInitialCondition())
         p = IOM.get_variable(container, IOM.ActivePowerVariable, RampHookGen)
         JuMP.@constraint(jump_model, [t in time_steps], 0.5 <= p["S", t] <= 1.0)
         JuMP.@objective(jump_model, Min, sum(p["S", t] for t in time_steps))
@@ -685,5 +685,5 @@ end
     empty!(IOM.get_initial_condition(container, MockInitialCondition(), RampHookGen))
     @test_throws r"B.*RampHookGen.*MockInitialCondition" IOM.add_linear_ramp_constraints!(
         container, TestConstraintType, IOM.ActivePowerVariable, [ramp], model,
-        TestPowerModel)
+        TestNetwork)
 end

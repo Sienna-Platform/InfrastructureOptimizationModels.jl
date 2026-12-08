@@ -130,8 +130,8 @@ export ServicesModelContainer, DevicesModelContainer, BranchModelContainer
 export InitialCondition
 
 # Network Relevant Exports
+export AbstractNetworkFormulation
 export AbstractNetworkModel
-export AbstractNetworkContainer
 export get_outages
 export get_selected_outage_ids
 export get_duals

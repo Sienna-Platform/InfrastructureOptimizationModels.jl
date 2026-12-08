@@ -14,30 +14,30 @@ const IS = InfrastructureSystems
 
 # Mock formulation type for testing DeviceModel
 struct TestDeviceFormulation <: IOM.AbstractDeviceFormulation end
-struct TestPowerModel <: AbstractNetworkModel end
+struct TestNetwork <: AbstractNetworkFormulation end
 
-# Mock network container: the fields behind IOM's network container contract.
-struct MockNetworkContainer{T <: AbstractNetworkModel} <: IOM.AbstractNetworkContainer{T}
+# Mock network model: the fields behind IOM's network model contract.
+struct MockNetworkModel{T <: AbstractNetworkFormulation} <: IOM.AbstractNetworkModel{T}
     duals::Vector{DataType}
     subsystem::Union{Nothing, String}
     use_slacks::Bool
 end
 
-function MockNetworkContainer(
+function MockNetworkModel(
     ::Type{T};
     duals = DataType[],
     subsystem = nothing,
     use_slacks = false,
-) where {T <: AbstractNetworkModel}
-    return MockNetworkContainer{T}(duals, subsystem, use_slacks)
+) where {T <: AbstractNetworkFormulation}
+    return MockNetworkModel{T}(duals, subsystem, use_slacks)
 end
 
-IOM.get_duals(c::MockNetworkContainer) = c.duals
-IOM.get_subsystem(c::MockNetworkContainer) = c.subsystem
-IOM.get_use_slacks(c::MockNetworkContainer) = c.use_slacks
+IOM.get_duals(c::MockNetworkModel) = c.duals
+IOM.get_subsystem(c::MockNetworkModel) = c.subsystem
+IOM.get_use_slacks(c::MockNetworkModel) = c.use_slacks
 
 # Implements none of the contract, to exercise the error defaults.
-struct BareNetworkContainer <: IOM.AbstractNetworkContainer{TestPowerModel} end
+struct BareNetworkModel <: IOM.AbstractNetworkModel{TestNetwork} end
 
 # Mock operation costs for testing objective function construction.
 # Mirrors the PSY pattern: separate static and time-series types.

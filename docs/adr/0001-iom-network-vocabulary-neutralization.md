@@ -1,6 +1,7 @@
 # 0001 — IOM network vocabulary neutralization
 
 Status: Accepted
+Superseded in part by ADR 0002 (naming of the formulation root).
 
 ## Context
 

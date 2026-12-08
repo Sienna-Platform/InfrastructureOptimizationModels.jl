@@ -33,7 +33,7 @@ end
 function add_constraint_dual!(
     container::OptimizationContainer,
     sys::IS.InfrastructureSystemsContainer,
-    model::AbstractNetworkContainer,
+    model::AbstractNetworkModel,
 )
     if !isempty(get_duals(model))
         component_type = component_for_network_dual(model)
@@ -123,7 +123,7 @@ function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
     devices::U,
-    ::AbstractNetworkContainer,
+    ::AbstractNetworkModel,
 ) where {
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
 } where {D <: IS.InfrastructureSystemsComponent}

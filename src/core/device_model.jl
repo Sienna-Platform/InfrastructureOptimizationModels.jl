@@ -151,7 +151,7 @@ end
 
 Trait declaring whether a device formulation consumes `DeviceModel.outages`.
 Defaults to `false`. POM specializes this to `true` for security-constrained branch
-formulations (`AbstractSecurityConstrainedStaticBranch`).
+formulations (`AbstractSecurityConstrainedStaticBranchFormulation`).
 """
 supports_outages(::Type{<:AbstractDeviceFormulation}) = false
 
