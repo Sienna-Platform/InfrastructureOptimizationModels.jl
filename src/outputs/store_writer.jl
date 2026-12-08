@@ -207,6 +207,7 @@ function outputs_metadata(
         axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
         datasets = IS.OutputDataset[d for (_, d) in datasets],
         tables = [table],
+        attachments = output_attachments(model),
     )
     metadata = IS.OutputsDocument(
         "single",
@@ -267,6 +268,34 @@ function write_executions!(
     return
 end
 
+"Write one declared attachment of `model` into an HDF5 group. `IS.write_attachment!` calls it."
+struct OutputAttachmentWriter{M <: AbstractOptimizationModel} <: Function
+    model::M
+    attachment::IS.OutputsAttachment
+end
+
+function (w::OutputAttachmentWriter)(group::HDF5.Group)
+    write_output_attachment!(group, w.model, w.attachment)
+    return
+end
+
+"Write every attachment that `entry` declares. Return `nothing`."
+function write_output_attachments!(
+    w::IS.OutputsWriter,
+    model::AbstractOptimizationModel,
+    entry::IS.OutputsModel,
+)
+    for attachment in IS.get_attachments(entry)
+        IS.write_attachment!(
+            OutputAttachmentWriter(model, attachment),
+            w,
+            IS.get_name(entry),
+            IS.get_name(attachment),
+        )
+    end
+    return
+end
+
 """
 Write the outputs artifact of `store` to `dir`. Remove a previous artifact in `dir` first.
 Return `dir`.
@@ -292,6 +321,7 @@ function write_store_outputs!(
     try
         write_executions!(w, model_name, store, datasets)
         IS.write_table!(w, model_name, "optimizer_stats", columns)
+        write_output_attachments!(w, model, only(IS.get_models(metadata)))
         IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
     catch
         IS.abort!(w)

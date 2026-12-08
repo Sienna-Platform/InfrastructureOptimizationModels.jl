@@ -149,8 +149,34 @@ function output_settings(::AbstractOptimizationModel)
     return Dict{String, Any}()
 end
 
+"The setting keys that IOM writes. `output_settings` must not use them."
 const RESERVED_OUTPUT_SETTINGS =
     ("horizon", "interval", "resolution", "base_power", "optimizer")
+
+"""
+Return the attachments that the outputs artifact of `model` declares, as a
+`Vector{IS.OutputsAttachment}`. The default is empty. A domain package adds a method for
+its model type.
+"""
+function output_attachments(::AbstractOptimizationModel)
+    return IS.OutputsAttachment[]
+end
+
+"""
+Write the declared `attachment` of `model` into `group`. A domain package must add a method
+for each attachment that its `output_attachments` method declares.
+"""
+function write_output_attachment!(
+    group::HDF5.Group,
+    model::AbstractOptimizationModel,
+    attachment::IS.OutputsAttachment,
+)
+    throw(
+        ArgumentError(
+            "No write_output_attachment! method for attachment \"$(IS.get_name(attachment))\" of model type $(nameof(typeof(model))).",
+        ),
+    )
+end
 
 """
 Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
