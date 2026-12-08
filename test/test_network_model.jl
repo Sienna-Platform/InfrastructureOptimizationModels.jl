@@ -1,35 +1,35 @@
 """
-Unit tests for the network container contract. IOM holds only the abstract anchor;
-`MockNetworkContainer` stands in for the container of an implementing package.
+Unit tests for the network model contract. IOM holds only the abstract anchor;
+`MockNetworkModel` stands in for the network model of an implementing package.
 """
 
-IOM.component_for_network_dual(::MockNetworkContainer) = MockThermalGen
+IOM.component_for_network_dual(::MockNetworkModel) = MockThermalGen
 
-@testset "Network container contract" begin
-    container = MockNetworkContainer(TestPowerModel; use_slacks = true)
-    @test IOM.get_network_formulation(container) === TestPowerModel
-    @test isempty(IOM.get_duals(container))
-    @test isnothing(IOM.get_subsystem(container))
-    @test IOM.get_use_slacks(container)
+@testset "Network model contract" begin
+    network_model = MockNetworkModel(TestNetwork; use_slacks = true)
+    @test IOM.get_network_formulation(network_model) === TestNetwork
+    @test isempty(IOM.get_duals(network_model))
+    @test isnothing(IOM.get_subsystem(network_model))
+    @test IOM.get_use_slacks(network_model)
 
-    bare = BareNetworkContainer()
-    @test IOM.get_network_formulation(bare) === TestPowerModel
+    bare = BareNetworkModel()
+    @test IOM.get_network_formulation(bare) === TestNetwork
     @test_throws ArgumentError IOM.get_duals(bare)
     @test_throws ArgumentError IOM.get_subsystem(bare)
     @test_throws ArgumentError IOM.get_use_slacks(bare)
     @test_throws ArgumentError IOM.component_for_network_dual(bare)
 end
 
-@testset "Network container printing uses the contract" begin
-    container = MockNetworkContainer(TestPowerModel; duals = [TestConstraintType])
-    text = sprint(show, MIME"text/plain"(), container)
-    @test occursin("TestPowerModel", text)
+@testset "Network model printing uses the contract" begin
+    network_model = MockNetworkModel(TestNetwork; duals = [TestConstraintType])
+    text = sprint(show, MIME"text/plain"(), network_model)
+    @test occursin("TestNetwork", text)
     @test occursin("Slacks", text)
     @test occursin("Duals", text)
-    @test_throws ArgumentError sprint(show, MIME"text/plain"(), BareNetworkContainer())
+    @test_throws ArgumentError sprint(show, MIME"text/plain"(), BareNetworkModel())
 end
 
-@testset "Network duals follow the container's dual component" begin
+@testset "Network duals follow the network model's dual component" begin
     time_steps = 1:2
     bus = MockBus("bus1", 1, :PV)
     gen = MockThermalGen("A", true, bus, (min = 0.0, max = 1.0))
@@ -37,8 +37,8 @@ end
     add_component!(sys, gen)
     container = _make_dual_container(sys, time_steps)
     _fill_constraints!(container, TestConstraintType, [get_name(gen)], time_steps)
-    network = MockNetworkContainer(
-        TestPowerModel;
+    network = MockNetworkModel(
+        TestNetwork;
         duals = [TestConstraintType, LaterDualConstraint],
     )
     IOM.add_constraint_dual!(container, sys, network)
@@ -48,7 +48,7 @@ end
     @test (LaterDualConstraint, MockThermalGen) in IOM.get_deferred_duals(container)
 
     no_duals = _make_dual_container(sys, time_steps)
-    IOM.add_constraint_dual!(no_duals, sys, MockNetworkContainer(TestPowerModel))
+    IOM.add_constraint_dual!(no_duals, sys, MockNetworkModel(TestNetwork))
     @test isempty(IOM.get_duals(no_duals))
 end
 

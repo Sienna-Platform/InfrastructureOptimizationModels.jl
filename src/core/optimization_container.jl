@@ -500,7 +500,7 @@ temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
 
 function init_optimization_container!(
     container::OptimizationContainer,
-    network_model::AbstractNetworkContainer,
+    network_model::AbstractNetworkModel,
     sys::IS.InfrastructureSystemsContainer,
     device_count::Int,
 )

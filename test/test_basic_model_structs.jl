@@ -4,11 +4,11 @@
         ThermalStandard,
         IOM.AbstractDeviceFormulation,
     )
-    @test_throws ArgumentError NetworkModel(AbstractNetworkModel)
+    @test_throws ArgumentError NetworkModel(AbstractNetworkFormulation)
 end
 
 @testset "NetworkModel Tests" begin
-    @test_throws ArgumentError NetworkModel(AbstractNetworkModel)
+    @test_throws ArgumentError NetworkModel(AbstractNetworkFormulation)
     @test NetworkModel(PTDFPowerModel; use_slacks = true) isa NetworkModel
 
     ec_multi = EvaluationContainer()
