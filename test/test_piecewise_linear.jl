@@ -372,6 +372,21 @@ end
                       expected[i]
             end
         end
+        @test_throws ArgumentError IOM.add_manual_sos2_constraint!(
+            container, MockThermalGen, "gen1", 1, [weights["gen1", i, 1] for i in 1:3], u)
+        # Another meta keeps its own containers.
+        IOM.add_manual_sos2_constraint!(
+            container, MockThermalGen, "gen1", 1, [weights["gen1", i, 1] for i in 1:3], u;
+            meta = "other")
+        @test length(
+            IOM.get_variable(
+                container,
+                IOM.ManualSOS2BinaryVariable,
+                MockThermalGen,
+                "other",
+            ),
+        ) == 2
+        @test length(z) == 4
         # Weights on the two outer breakpoints cannot both be nonzero.
         JuMP.@constraint(jump_model, sum(weights["gen1", i, 1] for i in 1:3) == u)
         JuMP.fix(weights["gen1", 1, 1], 0.5; force = true)

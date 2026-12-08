@@ -478,7 +478,18 @@ MILP duals work:
 where ``u`` is `on_status`, the value the weights sum to (see [`get_on_status`](@ref)). The
 binaries go in [`ManualSOS2BinaryVariable`](@ref) and the rows in
 [`ManualSOS2SegmentSelectionConstraint`](@ref) and [`ManualSOS2AdjacencyConstraint`](@ref),
-keyed on `C` with `meta`, which keeps them apart from the quadratic approximation's.
+keyed on `C` with `meta`, which keeps them apart from the quadratic approximation's. A
+second call for the same `name`, `t` and `meta` throws.
+
+# Arguments
+
+  - `container::OptimizationContainer`: the optimization container
+  - `::Type{C}`: the component type the rows are keyed on
+  - `name::String`: the component name
+  - `t::Int`: the time step
+  - `weights::Vector{JuMP.VariableRef}`: the breakpoint weights, at least two
+  - `on_status::JuMPOrFloat`: what the weights sum to; the binaries sum to it too
+  - `meta::String`: the container meta, `"weights"` by default
 
 See also [`add_pwl_sos2_constraint!`](@ref), the solver SOS2 form.
 """
@@ -495,11 +506,21 @@ function add_manual_sos2_constraint!(
     IS.@assert_op n_points >= 2
     n_bins = n_points - 1
     jump_model = get_jump_model(container)
-    z_container = _manual_sos2_container!(container, ManualSOS2BinaryVariable, C, meta)
-    selection = _manual_sos2_container!(
-        container, ManualSOS2SegmentSelectionConstraint, C, meta, String[], Int[])
-    adjacency = _manual_sos2_container!(
-        container, ManualSOS2AdjacencyConstraint, C, meta, String[], Int[], Int[])
+    z_container = lazy_container_addition!(container, ManualSOS2BinaryVariable, C; meta)
+    selection = lazy_container_addition!(
+        container, ManualSOS2SegmentSelectionConstraint, C, String[], Int[];
+        sparse = true, meta)
+    adjacency = lazy_container_addition!(
+        container, ManualSOS2AdjacencyConstraint, C, String[], Int[], Int[];
+        sparse = true, meta)
+    if haskey(selection, (name, t))
+        throw(
+            ArgumentError(
+                "Manual SOS2 rows for $(nameof(C)) $(name) at step $(t) with meta " *
+                "\"$(meta)\" already exist",
+            ),
+        )
+    end
     z = Vector{JuMP.VariableRef}(undef, n_bins)
     for j in 1:n_bins
         z[j] =
@@ -518,31 +539,6 @@ function add_manual_sos2_constraint!(
     adjacency[name, n_points, t] =
         JuMP.@constraint(jump_model, weights[n_points] <= z[n_bins])
     return
-end
-
-function _manual_sos2_container!(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{C},
-    meta::String,
-) where {T <: SparseVariableType, C <: IS.InfrastructureSystemsComponent}
-    if has_container_key(container, T, C, meta)
-        return get_variable(container, T, C, meta)
-    end
-    return add_variable_container!(container, T, C; meta = meta)
-end
-
-function _manual_sos2_container!(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{C},
-    meta::String,
-    axs...,
-) where {T <: ConstraintType, C <: IS.InfrastructureSystemsComponent}
-    if has_container_key(container, T, C, meta)
-        return get_constraint(container, T, C, meta)
-    end
-    return add_constraints_container!(container, T, C, axs...; sparse = true, meta = meta)
 end
 
 """
