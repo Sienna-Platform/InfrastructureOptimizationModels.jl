@@ -40,7 +40,7 @@ function _resolve_labels!(
     labels::Vector{String},
 ) where {U}
     return get!(reg.resolved, (U, labels)) do
-        (resolved_ids, names) = resolve_component_axis(sys, U, labels)
+        (resolved_ids, names) = resolve_ids_and_names(sys, U, labels)
         _check_resolved(string(nameof(U)), resolved_ids, names, labels)
         return (Vector{Int64}(resolved_ids), names)
     end
@@ -50,7 +50,7 @@ function _check_resolved(axis::String, ids, names, labels::Vector{String})
     if length(names) != length(labels) || (!isempty(ids) && length(ids) != length(labels))
         throw(
             ArgumentError(
-                "resolve_component_axis for $axis returned $(length(ids)) ids and " *
+                "resolve_ids_and_names for $axis returned $(length(ids)) ids and " *
                 "$(length(names)) names for $(length(labels)) labels.",
             ),
         )

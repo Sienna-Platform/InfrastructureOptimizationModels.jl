@@ -81,7 +81,7 @@
     end
 
     @testset "resolve component axis stub" begin
-        @test_throws ArgumentError IOM.resolve_component_axis(
+        @test_throws ArgumentError IOM.resolve_ids_and_names(
             nothing,
             MockComponentType,
             ["a"],

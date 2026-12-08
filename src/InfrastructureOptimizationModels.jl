@@ -19,7 +19,7 @@ import InfrastructureSystems
 import InfrastructureSystems.InfrastructureMatrices:
     AbstractInfrastructureNetworkMatrix, AbstractInfrastructureNetworkReductionData
 import InfrastructureSystems: @assert_op, TableFormat, list_recorder_events, get_name
-import InfrastructureSystems: resolve_component_axis
+import InfrastructureSystems: resolve_ids_and_names
 import InfrastructureSystems:
     get_value_curve, get_power_units, get_function_data, get_proportional_term,
     get_quadratic_term
@@ -377,7 +377,7 @@ export add_service_variables!, requires_initialization
 
 # more extension points
 export write_outputs!
-export write_model_outputs!, resolve_component_axis
+export write_model_outputs!, resolve_ids_and_names
 export built_for_recurrent_solves
 export get_incompatible_devices
 
