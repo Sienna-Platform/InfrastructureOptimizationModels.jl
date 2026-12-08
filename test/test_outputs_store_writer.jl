@@ -130,7 +130,10 @@ end
 
 struct AttachmentHookTestModel <: IOM.AbstractOptimizationModel
     fail::Bool
+    payload::Vector{Float64}
 end
+
+AttachmentHookTestModel(fail::Bool) = AttachmentHookTestModel(fail, [1.0, 2.0, 3.0])
 
 struct NoWriterAttachmentTestModel <: IOM.AbstractOptimizationModel end
 
@@ -151,7 +154,7 @@ function IOM.write_output_attachment!(
     if m.fail
         error("test attachment write failed")
     end
-    group["values"] = [1.0, 2.0, 3.0]
+    group["values"] = m.payload
     IOM.HDF5.attributes(group)["answer"] = 42
     return
 end
@@ -160,8 +163,9 @@ function _read_test_blob(group::IOM.HDF5.Group)
     return (read(group["values"]), read(IOM.HDF5.attributes(group)["answer"]))
 end
 
-_written_status(dir) =
-    IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json")))
+function _written_status(dir)
+    return IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json")))
+end
 
 @testset "Outputs store writer" begin
     @testset "default hooks keep the IOM settings" begin
@@ -203,10 +207,15 @@ _written_status(dir) =
     @testset "non-scalar setting fails before writing" begin
         dir = mktempdir()
         model = SettingsHookTestModel(Dict{String, Any}("test_list" => [1, 2]))
-        @test_throws Exception _test_write(
-            dir, _test_decision_store(), 2; model = model,
-        )
+        thrown = try
+            _test_write(dir, _test_decision_store(), 2; model = model)
+            nothing
+        catch err
+            nameof(typeof(err))
+        end
+        @test thrown === :SchemaValidationError
         @test !isfile(joinpath(dir, "outputs.json"))
+        @test !isfile(joinpath(dir, "outputs.h5"))
     end
 
     @testset "stats table" begin
@@ -649,10 +658,11 @@ _written_status(dir) =
         dir = mktempdir()
         model = AttachmentHookTestModel(false)
         _test_write(dir, _test_decision_store(), 2; model = model)
-        _test_write(dir, _test_decision_store(), 2; model = model)
+        second = AttachmentHookTestModel(false, [4.0, 5.0])
+        _test_write(dir, _test_decision_store(), 2; model = second)
         a = IS.open_outputs_reader(dir)
         @test IS.open_attachment(_read_test_blob, a, "m", "test_blob") ==
-              ([1.0, 2.0, 3.0], 42)
+              ([4.0, 5.0], 42)
         @test _written_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     end
 end

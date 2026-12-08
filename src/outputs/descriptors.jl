@@ -180,11 +180,11 @@ end
 
 """
 Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
-`RESERVED_OUTPUT_SETTINGS`.
+`RESERVED_OUTPUT_SETTINGS` or is already in `dict`.
 """
 function add_output_settings!(dict::Dict{String, Any}, model::AbstractOptimizationModel)
-    for (key, value) in output_settings(model)
-        if key in RESERVED_OUTPUT_SETTINGS
+    for (key, value) in output_settings(model)::Dict{String, Any}
+        if key in RESERVED_OUTPUT_SETTINGS || haskey(dict, key)
             throw(
                 ArgumentError(
                     "output_settings of model type $(nameof(typeof(model))) sets the key \"$key\", which IOM writes. Use a different key.",
