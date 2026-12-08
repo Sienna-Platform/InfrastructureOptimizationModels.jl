@@ -463,6 +463,88 @@ function add_pwl_sos2_constraint!(
     return
 end
 
+const MANUAL_SOS2_WEIGHTS_META = "weights"
+
+"""
+Add SOS2 adjacency on existing `weights` of component `name` at step `t` with one binary
+``z_j`` per segment instead of a solver SOS2 set, so fixing the binaries leaves an LP and
+MILP duals work:
+
+```math
+\\sum_j z_j = u, \\quad \\lambda_1 \\le z_1, \\quad \\lambda_i \\le z_{i-1} + z_i,
+\\quad \\lambda_n \\le z_{n-1}
+```
+
+where ``u`` is `on_status`, the value the weights sum to (see [`get_on_status`](@ref)). The
+binaries go in [`ManualSOS2BinaryVariable`](@ref) and the rows in
+[`ManualSOS2SegmentSelectionConstraint`](@ref) and [`ManualSOS2AdjacencyConstraint`](@ref),
+keyed on `C` with `meta`, which keeps them apart from the quadratic approximation's.
+
+See also [`add_pwl_sos2_constraint!`](@ref), the solver SOS2 form.
+"""
+function add_manual_sos2_constraint!(
+    container::OptimizationContainer,
+    ::Type{C},
+    name::String,
+    t::Int,
+    weights::Vector{JuMP.VariableRef},
+    on_status::JuMPOrFloat;
+    meta::String = MANUAL_SOS2_WEIGHTS_META,
+) where {C <: IS.InfrastructureSystemsComponent}
+    n_points = length(weights)
+    IS.@assert_op n_points >= 2
+    n_bins = n_points - 1
+    jump_model = get_jump_model(container)
+    z_container = _manual_sos2_container!(container, ManualSOS2BinaryVariable, C, meta)
+    selection = _manual_sos2_container!(
+        container, ManualSOS2SegmentSelectionConstraint, C, meta, String[], Int[])
+    adjacency = _manual_sos2_container!(
+        container, ManualSOS2AdjacencyConstraint, C, meta, String[], Int[], Int[])
+    z = Vector{JuMP.VariableRef}(undef, n_bins)
+    for j in 1:n_bins
+        z[j] =
+            z_container[name, j, t] = JuMP.@variable(
+                jump_model,
+                base_name = "ManualSOS2Binary_$(C)_{$(name), $(j), $(t)}",
+                binary = true,
+            )
+    end
+    selection[name, t] = JuMP.@constraint(jump_model, sum(z) == on_status)
+    adjacency[name, 1, t] = JuMP.@constraint(jump_model, weights[1] <= z[1])
+    for i in 2:(n_points - 1)
+        adjacency[name, i, t] =
+            JuMP.@constraint(jump_model, weights[i] <= z[i - 1] + z[i])
+    end
+    adjacency[name, n_points, t] =
+        JuMP.@constraint(jump_model, weights[n_points] <= z[n_bins])
+    return
+end
+
+function _manual_sos2_container!(
+    container::OptimizationContainer,
+    ::Type{T},
+    ::Type{C},
+    meta::String,
+) where {T <: SparseVariableType, C <: IS.InfrastructureSystemsComponent}
+    if has_container_key(container, T, C, meta)
+        return get_variable(container, T, C, meta)
+    end
+    return add_variable_container!(container, T, C; meta = meta)
+end
+
+function _manual_sos2_container!(
+    container::OptimizationContainer,
+    ::Type{T},
+    ::Type{C},
+    meta::String,
+    axs...,
+) where {T <: ConstraintType, C <: IS.InfrastructureSystemsComponent}
+    if has_container_key(container, T, C, meta)
+        return get_constraint(container, T, C, meta)
+    end
+    return add_constraints_container!(container, T, C, axs...; sparse = true, meta = meta)
+end
+
 """
 Add the PWL linking and normalization rows at every time step. The variable type selects the
 form: `PowerAboveMinimumVariable` holds the output above `P_min`, so its rows add `P_min_t·on_t`

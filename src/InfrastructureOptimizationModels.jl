@@ -205,6 +205,7 @@ export add_pwl_variables_delta!
 export add_pwl_linking_constraint!
 export add_pwl_normalization_constraint!
 export add_pwl_sos2_constraint!
+export add_manual_sos2_constraint!
 export get_pwl_cost_expression_delta
 
 ## Outputs interfaces

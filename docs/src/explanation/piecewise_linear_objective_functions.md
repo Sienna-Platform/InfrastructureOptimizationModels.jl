@@ -159,6 +159,7 @@ include a ``P_{\min}`` offset:
 | [`add_pwl_linking_constraint!`](@ref)       | Links power variable to weighted breakpoints                |
 | [`add_pwl_normalization_constraint!`](@ref) | Ensures ``\sum \lambda_i = u``                              |
 | [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves                   |
+| [`add_manual_sos2_constraint!`](@ref)       | Adds SOS2 adjacency with binaries, so MILP duals work       |
 | [`add_variable_cost_to_objective!`](@ref)   | Entry point — orchestrates variables, constraints, and cost |
 
 ## Delta Formulation (Incremental / Block)
