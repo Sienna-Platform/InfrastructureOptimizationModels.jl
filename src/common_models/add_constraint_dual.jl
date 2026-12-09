@@ -128,7 +128,7 @@ function assign_dual_variable!(
     return
 end
 
-# network model with buses
+# network model
 function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
@@ -189,8 +189,8 @@ function _axis_summary(axis)
 end
 
 # Reuse every axis of the existing constraint container so the dual matches the
-# constraint exactly. Network reductions (radial / degree-two) drop branches that
-# pass the device-model filter, so the constraint axis is a strict subset of
+# constraint exactly. A downstream package can drop components that pass the
+# device-model filter, so the constraint axis is a strict subset of
 # IS.get_name.(devices), and a constraint can have axes besides its rows and time.
 # Sizing the dual from the device list and the time steps would leave the dual copy
 # in process_duals incompatible with the constraint matrix.

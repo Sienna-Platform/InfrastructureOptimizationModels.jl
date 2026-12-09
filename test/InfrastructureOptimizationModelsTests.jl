@@ -103,8 +103,6 @@ function run_tests()
                     # TODO: initial_conditions.jl
                     include(joinpath(TEST_DIR, "test_model_internal.jl"))
                     # model_store_params.jl: low-complexity
-                    # TODO: network_model.jl
-                    # TODO: network_reductions.jl
                     # operation_model_abstract_types.jl: low complexity
                     include(joinpath(TEST_DIR, "test_optimization_container_keys.jl"))
                     include(joinpath(TEST_DIR, "test_optimization_container_metadata.jl"))
@@ -173,17 +171,6 @@ function run_tests()
                     include(joinpath(TEST_DIR, "test_nmdt_approximations.jl"))
                     include(joinpath(TEST_DIR, "test_tolerance_dispatch.jl"))
                 end
-
-                #=
-                ============================================================================
-                BROKEN/NEEDS-WORK TEST FILES (not included — rewrite with mocks)
-                ============================================================================
-                - test_basic_model_structs.jl, test_model_decision.jl, test_model_emulation.jl:
-                  previously used PSY/PowerModels types; rewrite with mocks before re-enabling.
-                - test_offer_curve_cost.jl: PSY/PSB-backed integration tests
-                  removed when IOM dropped PSY/PSB dependencies; rewrite with mocks.
-                ============================================================================
-                =#
             end
         end
 

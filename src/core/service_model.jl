@@ -45,7 +45,7 @@ mutable struct ServiceModel{D <: IS.InfrastructureSystemsComponent, B}
         Dict{DataType, Vector{<:IS.InfrastructureSystemsComponent}},
     }
     subsystem::Union{Nothing, String}
-    # Maps outage UUIDs to monitored components grouped by device type. PNM indexes DF matrices with UUIDs.
+    # Maps outage UUIDs to monitored components grouped by device type. The downstream package indexes its matrices with them.
     outages::Dict{Int, Dict{DataType, Set{String}}}
     function ServiceModel(
         ::Type{D},

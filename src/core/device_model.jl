@@ -78,7 +78,7 @@ mutable struct DeviceModel{
     events::Dict{AbstractEventKey, AbstractEventModel}
     # Ids of the outages to model; `nothing` models every outage in the system.
     selected_outage_ids::Union{Nothing, Set{Int}}
-    # Maps outage ids to monitored components grouped by device type. PNM indexes DF matrices with these ids.
+    # Maps outage ids to monitored components grouped by device type. The downstream package indexes its matrices with these ids.
     outages::Dict{Int, Dict{DataType, Set{String}}}
     device_cache::Vector{D}
     function DeviceModel(
@@ -150,8 +150,8 @@ end
     supports_outages(::Type{<:AbstractDeviceFormulation}) -> Bool
 
 Trait declaring whether a device formulation consumes `DeviceModel.outages`.
-Defaults to `false`. POM specializes this to `true` for security-constrained branch
-formulations (`AbstractSecurityConstrainedStaticBranch`).
+Defaults to `false`. A downstream package specializes it to `true` for the formulations
+that model outages.
 """
 supports_outages(::Type{<:AbstractDeviceFormulation}) = false
 

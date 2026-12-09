@@ -9,7 +9,7 @@ import Logging
 import Serialization
 # Modeling Imports
 import JuMP
-# so that users do not need to import JuMP to use a solver with PowerModels
+# so that users do not need to import JuMP to configure a solver
 import JuMP: optimizer_with_attributes
 import JuMP.Containers: DenseAxisArray, SparseAxisArray
 import MathOptInterface
@@ -485,7 +485,7 @@ export add_directional_limit_constraints!
 export validate_directional_limits, validate_directional_limit_values
 export EventParameter
 
-# External evaluation abstraction (replaces the PowerFlows-specific shims)
+# External evaluation abstraction
 export AbstractEvaluator
 export AbstractEvaluationData
 export EvaluationContainer, EvaluationDataContainer
@@ -558,9 +558,6 @@ export update_container_parameter_values!
 export export_outputs
 export get_source_data
 export set_source_data!
-
-## Note: Concrete PowerModels types (ACPPowerModel, DCPPowerModel, etc.) are now
-## defined and exported by PowerOperationsModels, not IOM.
 
 #################################################################################
 # Includes
