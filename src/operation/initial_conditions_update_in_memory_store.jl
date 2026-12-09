@@ -11,7 +11,7 @@ function update_initial_conditions!(
     model::AbstractOptimizationModel,
     key::InitialConditionKey{T, U},
     source,
-) where {T <: InitialConditionType, U <: IS.InfrastructureSystemsComponent}
+) where {T <: InitialConditionType, U <: InfrastructureSystemsType}
     if get_execution_count(model) < 1
         return
     end

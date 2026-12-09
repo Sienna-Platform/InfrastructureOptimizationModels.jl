@@ -404,11 +404,7 @@ end
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     # without the QuoteNode, we'd get <field_name> when interpolated, not :<field_name>
     # also, QuoteNode(foo) evaluates foo then quotes, whereas :(foo) quotes first.
@@ -913,11 +909,7 @@ Constructs the appropriate key and delegates to the key-based _get_entry.
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     K = key_for_type(T)
     return :(return _get_entry(container, $K(T, U, meta)))
@@ -933,11 +925,7 @@ end
     axs::Vararg{Any, N},
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     E,
     N,
 }
@@ -966,11 +954,7 @@ Key-constructing overload: builds the key from (T, U, meta) then delegates.
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     E,
     N,
 }
@@ -984,11 +968,7 @@ function add_variable_container!(
     sparse = false, meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: VariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     return _add_container!(container, T, U, JuMP.VariableRef, sparse, axs...; meta = meta)
@@ -1003,11 +983,7 @@ function add_variable_container!(
     sparse = false,
 ) where {
     T <: VariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     return _add_container!(container, T, U, JuMP.VariableRef, sparse, axs...; meta = meta)
@@ -1034,11 +1010,7 @@ function add_variable_container!(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: SparseVariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     var_key = VariableKey(T, U, meta)
     _assign_container!(container.variables, var_key, _get_pwl_variables_container(T))
@@ -1057,11 +1029,7 @@ get_variable(
     meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: VariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
 ##################################### AuxVariable Container ################################
@@ -1070,11 +1038,7 @@ add_aux_variable_container!(
     sparse = false, meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: AuxVariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 } = _add_container!(container, T, U, Float64, sparse, axs...; meta = meta)
 
@@ -1090,11 +1054,7 @@ get_aux_variable(
     meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: AuxVariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
 ##################################### DualVariable Container ################################
@@ -1107,11 +1067,7 @@ function add_dual_container!(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ConstraintType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     if is_milp(container)
@@ -1139,11 +1095,7 @@ function add_constraints_container!(
     sparse = false, meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ConstraintType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     return _add_container!(container, T, U, JuMP.ConstraintRef, sparse, axs...; meta = meta)
@@ -1161,11 +1113,7 @@ get_constraint(
     meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ConstraintType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
 # TODO: deprecate once POM is migrated to pass types (issue #18)
@@ -1174,11 +1122,7 @@ get_constraint(
     meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ConstraintType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
 function read_duals(container::OptimizationContainer)
@@ -1355,11 +1299,7 @@ get_parameter(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
 function get_parameter_array(container::OptimizationContainer, key)
@@ -1371,11 +1311,7 @@ function get_parameter_array(
     key::ParameterKey{T, U},
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     return get_parameter_array(get_parameter(container, key))
 end
@@ -1385,11 +1321,7 @@ function get_parameter_multiplier_array(
     key::ParameterKey{T, U},
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     return get_multiplier_array(get_parameter(container, key))
 end
@@ -1399,11 +1331,7 @@ function get_parameter_attributes(
     key::ParameterKey{T, U},
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     return get_attributes(get_parameter(container, key))
 end
@@ -1415,11 +1343,7 @@ function get_parameter_array(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     return get_parameter_array(container, ParameterKey(T, U, meta))
 end
@@ -1430,11 +1354,7 @@ get_parameter_array(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = get_parameter_array(container, T, U, meta)
 
 function get_parameter_multiplier_array(
@@ -1444,11 +1364,7 @@ function get_parameter_multiplier_array(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     return get_multiplier_array(get_parameter(container, ParameterKey(T, U, meta)))
 end
@@ -1459,11 +1375,7 @@ get_parameter_multiplier_array(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = get_parameter_multiplier_array(container, T, U, meta)
 
 function get_parameter_attributes(
@@ -1473,11 +1385,7 @@ function get_parameter_attributes(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ParameterType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     return get_attributes(get_parameter(container, ParameterKey(T, U, meta)))
 end
@@ -1524,11 +1432,7 @@ function add_expression_container!(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ExpressionType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     expr_container =
@@ -1552,11 +1456,7 @@ get_expression(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: ExpressionType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
 function read_expressions(container::OptimizationContainer)
@@ -1575,11 +1475,7 @@ function _add_initial_condition_container!(
     length_devices::Int,
 ) where {
     T <: InitialConditionType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     if built_for_recurrent_solves(container) && !get_rebuild_model(get_settings(container))
         ini_conds = Vector{
@@ -1607,11 +1503,7 @@ function add_initial_condition_container!(
     meta = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: InitialConditionType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     ic_key = InitialConditionKey(T, U, meta)
     @debug "add_initial_condition_container" ic_key _group = LOG_GROUP_SERVICE_CONSTUCTORS
@@ -1669,11 +1561,7 @@ function get_initial_conditions_variable(
     type::VariableType,
     ::Type{T},
 ) where {
-    T <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    T <: InfrastructureSystemsType,
 }
     return get_initial_conditions_variable(get_initial_conditions_data(container), type, T)
 end
@@ -1683,11 +1571,7 @@ function get_initial_conditions_aux_variable(
     type::AuxVariableType,
     ::Type{T},
 ) where {
-    T <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    T <: InfrastructureSystemsType,
 }
     return get_initial_conditions_aux_variable(
         get_initial_conditions_data(container),
@@ -1701,11 +1585,7 @@ function get_initial_conditions_dual(
     type::ConstraintType,
     ::Type{T},
 ) where {
-    T <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    T <: InfrastructureSystemsType,
 }
     return get_initial_conditions_dual(get_initial_conditions_data(container), type, T)
 end
@@ -1715,11 +1595,7 @@ function get_initial_conditions_parameter(
     type::ParameterType,
     ::Type{T},
 ) where {
-    T <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    T <: InfrastructureSystemsType,
 }
     return get_initial_conditions_parameter(get_initial_conditions_data(container), type, T)
 end
@@ -1832,11 +1708,7 @@ function _calculate_dual_variable_value!(
     ::IS.InfrastructureSystemsContainer,
 ) where {
     T <: ConstraintType,
-    D <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    D <: InfrastructureSystemsType,
 }
     constraint_container = get_constraint(container, key)
     dual_variable_container = get_duals(container)[key]
@@ -1883,11 +1755,7 @@ end
     meta::String,
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 }
     K = key_for_type(T)
     return :($K(T, U, meta))
@@ -1903,11 +1771,7 @@ function lazy_container_addition!(
     kwargs...,
 ) where {
     T <: VariableType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     meta = get(kwargs, :meta, CONTAINER_KEY_EMPTY_META)
@@ -1927,11 +1791,7 @@ function lazy_container_addition!(
     kwargs...,
 ) where {
     T <: ConstraintType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     meta = get(kwargs, :meta, CONTAINER_KEY_EMPTY_META)
@@ -1952,11 +1812,7 @@ function lazy_container_addition!(
     kwargs...,
 ) where {
     T <: ExpressionType,
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
     N,
 }
     meta = get(kwargs, :meta, CONTAINER_KEY_EMPTY_META)
@@ -2114,9 +1970,5 @@ lookup_value(
     meta::String = CONTAINER_KEY_EMPTY_META,
 ) where {
     T <: Union{VariableType, ExpressionType, AuxVariableType, ParameterType},
-    U <: Union{
-        IS.InfrastructureSystemsComponent,
-        IS.InfrastructureSystemsContainer,
-        IS.SupplementalAttribute,
-    },
+    U <: InfrastructureSystemsType,
 } = lookup_value(container, key_for_type(T)(T, U, meta))
