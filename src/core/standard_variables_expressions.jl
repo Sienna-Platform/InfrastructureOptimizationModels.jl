@@ -149,6 +149,6 @@ function add_to_expression!(
     network_model::AbstractNetworkModel,
 )
     error(
-        "add_to_expression! not implemented for expression_type=$expression_type, variable_type=$variable_type, device_type=$(typeof(devices.values[1]))",
+        "add_to_expression! not implemented for expression_type=$expression_type, variable_type=$variable_type, device_type=$(get_component_type(model))",
     )
 end
