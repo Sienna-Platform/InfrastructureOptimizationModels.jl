@@ -96,7 +96,7 @@ end
     ::Type{U},
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 }
     field = QuoteNode(store_field_for_type(T))
     K = key_for_type(T)
@@ -108,7 +108,7 @@ get_dataset(
     container::DatasetContainer, ::T, ::Type{U},
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 } = get_dataset(container, T, U)
 
 function get_dataset_values(container::DatasetContainer, key::OptimizationContainerKey)
@@ -121,7 +121,7 @@ end
     ::Type{U},
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 }
     field = QuoteNode(store_field_for_type(T))
     K = key_for_type(T)
@@ -133,7 +133,7 @@ get_dataset_values(
     container::DatasetContainer, ::T, ::Type{U},
 ) where {
     T <: OptimizationKeyType,
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 } = get_dataset_values(container, T, U)
 
 function get_dataset_values(
