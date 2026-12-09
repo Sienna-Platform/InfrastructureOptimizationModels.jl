@@ -19,9 +19,9 @@ coefficients within that tolerance of 1 or -1 to exactly 1 or -1. Leave the othe
 coefficients and the constant unchanged. Call it once, after all additions into `expr` are
 complete.
 
-The function drops zero coefficients to keep dense PTDF rows sparse. Radial branches and island
-bridges must have a coefficient of exactly 1 or -1. The matrix inversion can return a value
-that differs from 1 or -1 by a rounding error, so the function rounds it.
+The function drops zero coefficients to keep dense matrix rows sparse. Some coefficients are
+exactly 1 or -1 by construction, but a matrix inversion can return a value that differs from
+1 or -1 by a rounding error, so the function rounds it.
 
 The tolerance is absolute and assumes per-unit coefficients of order 1. A NaN coefficient stays
 in `expr`, so JuMP rejects it when it builds a constraint.
