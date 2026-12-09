@@ -71,3 +71,20 @@ IOM.copy_template(t::SharedDataTemplate) = SharedDataTemplate(t.shared, copy(t.o
     @test copied.shared === template.shared
     @test copied.owned !== template.owned
 end
+
+@testset "Unimplemented add_to_expression! names the component type" begin
+    sys = MockSystem(100.0)
+    container = _make_dual_container(sys, 1:2)
+    model = IOM.DeviceModel(MockThermalGen, TestDeviceFormulation)
+    gen = MockThermalGen("A", true, MockBus("bus1", 1, :PV), (min = 0.0, max = 1.0))
+    for devices in (MockThermalGen[], [gen])
+        @test_throws r"add_to_expression! not implemented .*MockThermalGen" IOM.add_to_expression!(
+            container,
+            TestExpressionType,
+            TestVariableType,
+            devices,
+            model,
+            MockNetworkModel(TestNetwork),
+        )
+    end
+end
