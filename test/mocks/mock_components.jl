@@ -145,6 +145,9 @@ get_rate(b::MockBranch) = b.rating
 # attributes, not components.
 struct MockOutageAttribute <: IS.SupplementalAttribute end
 
+# Mock attribute that groups components, used as the owner type of container keys.
+struct MockGroupAttribute <: IS.SupplementalAttribute end
+
 # Mock outage carrying an `IS.get_id`-readable id, for `DeviceModel` outage selection.
 struct MockIdentifiedOutage <: IS.SupplementalAttribute
     internal::IS.InfrastructureSystemsInternal
