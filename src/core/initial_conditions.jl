@@ -5,13 +5,13 @@ mutable struct InitialCondition{
     T <: InitialConditionType,
     U <: Union{JuMP.VariableRef, Float64, Nothing},
 }
-    component::IS.InfrastructureSystemsComponent
+    component::InfrastructureSystemsType
     value::U
 end
 
 function InitialCondition(
     ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
+    component::InfrastructureSystemsType,
     value::U,
 ) where {T <: InitialConditionType, U <: Union{JuMP.VariableRef, Float64}}
     return InitialCondition{T, U}(component, value)
@@ -23,7 +23,7 @@ function InitialCondition(
     value::V,
 ) where {
     T <: InitialConditionType,
-    U <: IS.InfrastructureSystemsComponent,
+    U <: InfrastructureSystemsType,
     V <: Union{JuMP.VariableRef, Float64},
 }
     return InitialCondition{T, V}(component, value)
