@@ -81,7 +81,7 @@ end
     ::Type{U},
 ) where {
     T <: Union{VariableType, AuxVariableType, ConstraintType, ParameterType},
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 }
     field = QuoteNode(store_field_for_type(T))
     K = key_for_type(T)
@@ -93,7 +93,7 @@ get_initial_condition_value(
     ic_data::InitialConditionsData, ::T, ::Type{U},
 ) where {
     T <: Union{VariableType, AuxVariableType, ConstraintType, ParameterType},
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 } =
     get_initial_condition_value(ic_data, T, U)
 
@@ -103,7 +103,7 @@ get_initial_condition_value(
     ::Type{U},
 ) where {
     T <: Union{VariableType, AuxVariableType, ConstraintType, ParameterType},
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 }
     field = QuoteNode(store_field_for_type(T))
     K = key_for_type(T)
@@ -115,6 +115,6 @@ has_initial_condition_value(
     ic_data::InitialConditionsData, ::T, ::Type{U},
 ) where {
     T <: Union{VariableType, AuxVariableType, ConstraintType, ParameterType},
-    U <: Union{IS.InfrastructureSystemsComponent, IS.InfrastructureSystemsContainer},
+    U <: InfrastructureSystemsType,
 } =
     has_initial_condition_value(ic_data, T, U)
