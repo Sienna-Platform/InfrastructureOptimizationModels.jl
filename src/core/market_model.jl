@@ -4,7 +4,7 @@ const MarketModelContainer = Dict{Symbol, DeviceModel}
 Abstract supertype of market-model formulations. Concrete formulations are defined by consumer
 packages and select how market components clear against settlement balances.
 """
-abstract type AbstractMarketModel <: IS.Optimization.AbstractInfrastructureModel end
+abstract type AbstractMarketModel end
 
 function _check_market_formulation(::Type{T}) where {T <: AbstractMarketModel}
     if !isconcretetype(T)
