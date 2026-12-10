@@ -113,7 +113,8 @@ Name of the serialized-system bundle written beside an outputs directory. A bund
 directory (document plus time-series sidecar), not a single file, so this carries no
 extension.
 """
-make_system_dirname(sys_uuid::Union{Base.UUID, AbstractString}) = "system-$(sys_uuid)"
+make_system_dirname(sys_uuid::Union{Base.UUID, AbstractString}) =
+    IS.system_bundle_dirname(sys_uuid)
 
 "Forecast horizon, as a number of time steps, of the results."
 function get_forecast_horizon end

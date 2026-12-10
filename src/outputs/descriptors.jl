@@ -1,15 +1,3 @@
-"""
-Return the ids and the component names of the `labels` of type `U` in `sys`, in the order of
-`labels`. An empty id vector gives a label-only axis. A system type extends this.
-"""
-function resolve_component_axis(sys, ::Type{U}, labels::Vector{String}) where {U}
-    throw(
-        ArgumentError(
-            "resolve_component_axis is not implemented for system type $(typeof(sys)).",
-        ),
-    )
-end
-
 _param_name(p::Type) = string(nameof(p))
 _param_name(p) = string(p)
 
@@ -138,6 +126,62 @@ function settings_dict(settings::Settings, base_power::Float64)
     )
     _add_optimizer!(dict, get_optimizer(settings))
     return dict
+end
+
+"""
+Return the extra scalar settings that the outputs metadata of `model` stores. The default
+is empty. A domain package adds a method for its model type. Each value must be a string,
+a number, or a `Bool`. A key in `RESERVED_OUTPUT_SETTINGS` is an error.
+"""
+function output_settings(::AbstractOptimizationModel)
+    return Dict{String, Any}()
+end
+
+"The setting keys that IOM writes. `output_settings` must not use them."
+const RESERVED_OUTPUT_SETTINGS =
+    ("horizon", "interval", "resolution", "base_power", "optimizer")
+
+"""
+Return the attachments that the outputs artifact of `model` declares, as a
+`Vector{IS.OutputsAttachment}`. The default is empty. A domain package adds a method for
+its model type.
+"""
+function output_attachments(::AbstractOptimizationModel)
+    return IS.OutputsAttachment[]
+end
+
+"""
+Write the declared `attachment` of `model` into `group`. A domain package must add a method
+for each attachment that its `output_attachments` method declares.
+"""
+function write_output_attachment!(
+    group::HDF5.Group,
+    model::AbstractOptimizationModel,
+    attachment::IS.OutputsAttachment,
+)
+    throw(
+        ArgumentError(
+            "No write_output_attachment! method for attachment \"$(IS.get_name(attachment))\" of model type $(nameof(typeof(model))).",
+        ),
+    )
+end
+
+"""
+Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
+`RESERVED_OUTPUT_SETTINGS` or is already in `dict`.
+"""
+function add_output_settings!(dict::Dict{String, Any}, model::AbstractOptimizationModel)
+    for (key, value) in output_settings(model)::Dict{String, Any}
+        if key in RESERVED_OUTPUT_SETTINGS || haskey(dict, key)
+            throw(
+                ArgumentError(
+                    "output_settings of model type $(nameof(typeof(model))) sets the key \"$key\", which IOM writes. Use a different key.",
+                ),
+            )
+        end
+        dict[key] = value
+    end
+    return
 end
 
 "Return `name` in lower snake case. Each character outside `[a-z0-9]` becomes `_`."

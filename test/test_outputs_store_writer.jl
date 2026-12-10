@@ -49,11 +49,27 @@ function _test_emulation_store()
     return store
 end
 
+struct NoHookTestModel <: IOM.AbstractOptimizationModel end
+
+struct SettingsHookTestModel <: IOM.AbstractOptimizationModel
+    settings::Dict{String, Any}
+end
+
+IOM.output_settings(m::SettingsHookTestModel) = m.settings
+
 const _TEST_PRODUCER = IS.ProducerInfo("Test", "0.0.0", string(VERSION))
 
-function _test_write(dir, store, num_executions; horizon::Int = 3, interval::Int = 1)
+function _test_write(
+    dir,
+    store,
+    num_executions;
+    horizon::Int = 3,
+    interval::Int = 1,
+    model::IOM.AbstractOptimizationModel = NoHookTestModel(),
+)
     mkpath(joinpath(dir, IOM.make_system_dirname(Base.UUID(UInt128(1)))))
     return IOM.write_store_outputs!(
+        model,
         dir,
         "m",
         store,
@@ -94,6 +110,15 @@ function _test_executions(first_labels, second_labels, steps::Int)
     )
 end
 
+function _write_error_message(model::IOM.AbstractOptimizationModel)
+    try
+        _test_write(mktempdir(), _test_decision_store(), 2; model = model)
+    catch e
+        return sprint(showerror, e)
+    end
+    return ""
+end
+
 function _trait_error_message(store)
     try
         _test_write(mktempdir(), store, 2)
@@ -103,7 +128,96 @@ function _trait_error_message(store)
     return ""
 end
 
+struct AttachmentHookTestModel <: IOM.AbstractOptimizationModel
+    fail::Bool
+    payload::Vector{Float64}
+end
+
+AttachmentHookTestModel(fail::Bool) = AttachmentHookTestModel(fail, [1.0, 2.0, 3.0])
+
+struct NoWriterAttachmentTestModel <: IOM.AbstractOptimizationModel end
+
+const _TEST_ATTACHMENT = IS.OutputsAttachment(;
+    name = "test_blob",
+    format = "test_format",
+    format_version = 1,
+)
+
+IOM.output_attachments(::AttachmentHookTestModel) = [_TEST_ATTACHMENT]
+IOM.output_attachments(::NoWriterAttachmentTestModel) = [_TEST_ATTACHMENT]
+
+function IOM.write_output_attachment!(
+    group::IOM.HDF5.Group,
+    m::AttachmentHookTestModel,
+    ::IS.OutputsAttachment,
+)
+    if m.fail
+        error("test attachment write failed")
+    end
+    group["values"] = m.payload
+    IOM.HDF5.attributes(group)["answer"] = 42
+    return
+end
+
+function _read_test_blob(group::IOM.HDF5.Group)
+    return (read(group["values"]), read(IOM.HDF5.attributes(group)["answer"]))
+end
+
+function _written_status(dir)
+    return IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json")))
+end
+
 @testset "Outputs store writer" begin
+    @testset "default hooks keep the IOM settings" begin
+        dir = _test_write(mktempdir(), _test_decision_store(), 2)
+        entry = IS.get_models(IS.read_outputs_document(joinpath(dir, "outputs.json")))[1]
+        @test sort!(collect(keys(IS.get_settings(entry)))) ==
+              ["base_power", "horizon", "interval", "resolution"]
+        @test IS.get_settings(entry)["base_power"] == 100.0
+    end
+
+    @testset "output_settings adds scalar settings" begin
+        model = SettingsHookTestModel(
+            Dict{String, Any}("test_flag" => "on", "test_count" => 3),
+        )
+        dir = _test_write(mktempdir(), _test_decision_store(), 2; model = model)
+        settings = IS.get_settings(
+            IS.get_models(IS.read_outputs_document(joinpath(dir, "outputs.json")))[1],
+        )
+        @test settings["test_flag"] == "on"
+        @test settings["test_count"] == 3
+        @test settings["base_power"] == 100.0
+    end
+
+    @testset "settings key collision fails before writing" begin
+        for key in ("base_power", "optimizer")
+            dir = mktempdir()
+            model = SettingsHookTestModel(Dict{String, Any}(key => 1.0))
+            @test_throws ArgumentError _test_write(
+                dir, _test_decision_store(), 2; model = model,
+            )
+            msg = _write_error_message(model)
+            @test occursin(key, msg)
+            @test occursin("SettingsHookTestModel", msg)
+            @test !isfile(joinpath(dir, "outputs.json"))
+            @test !isfile(joinpath(dir, "outputs.h5"))
+        end
+    end
+
+    @testset "non-scalar setting fails before writing" begin
+        dir = mktempdir()
+        model = SettingsHookTestModel(Dict{String, Any}("test_list" => [1, 2]))
+        thrown = try
+            _test_write(dir, _test_decision_store(), 2; model = model)
+            nothing
+        catch err
+            nameof(typeof(err))
+        end
+        @test thrown === :SchemaValidationError
+        @test !isfile(joinpath(dir, "outputs.json"))
+        @test !isfile(joinpath(dir, "outputs.h5"))
+    end
+
     @testset "stats table" begin
         (table, columns) = IOM.optimizer_stats_table(
             _test_decision_store().optimizer_stats,
@@ -343,7 +457,7 @@ end
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         (metadata, _, datasets) = IOM.outputs_metadata(
-            "m", store, _test_params(2), MockSystem(),
+            NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
             IOM.Settings(
                 MockSystem(); horizon = Hour(3), interval = Hour(1),
                 resolution = Hour(1),
@@ -368,7 +482,7 @@ end
             store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
             (metadata, _, datasets) = IOM.outputs_metadata(
-                "m", store, _test_params(2), MockSystem(),
+                NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
                 IOM.Settings(
                     MockSystem(); horizon = Hour(3), interval = Hour(1),
                     resolution = Hour(1),
@@ -466,7 +580,7 @@ end
             store = _test_decision_store()
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
             (metadata, _, _) = IOM.outputs_metadata(
-                "m", store, _test_params(2), MockSystem(),
+                NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
                 IOM.Settings(
                     MockSystem(); horizon = Hour(3), interval = Hour(1),
                     resolution = Hour(1), system_to_file = system_to_file,
@@ -496,5 +610,59 @@ end
             store.variables[IOM.VariableKey(TestVariableType, MockComponentType)]
         @test_throws ArgumentError _test_write(mktempdir(), store, 2)
         @test occursin("TestCostVariable", _trait_error_message(store))
+    end
+
+    @testset "default hooks declare no attachment" begin
+        dir = _test_write(mktempdir(), _test_decision_store(), 2)
+        entry = IS.get_models(IS.read_outputs_document(joinpath(dir, "outputs.json")))[1]
+        @test isempty(IS.get_attachments(entry))
+    end
+
+    @testset "attachment round trip" begin
+        for (store, n) in ((_test_decision_store(), 2), (_test_emulation_store(), 4))
+            dir = _test_write(mktempdir(), store, n; model = AttachmentHookTestModel(false))
+            a = IS.open_outputs_reader(dir)
+            entry = IS.get_models(IS.get_document(a))[1]
+            @test [IS.get_name(x) for x in IS.get_attachments(entry)] == ["test_blob"]
+            @test IS.get_format(only(IS.get_attachments(entry))) == "test_format"
+            @test IS.open_attachment(_read_test_blob, a, "m", "test_blob") ==
+                  ([1.0, 2.0, 3.0], 42)
+            @test _written_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+        end
+    end
+
+    @testset "attachment write error marks the run FAILED" begin
+        dir = mktempdir()
+        @test_throws ErrorException _test_write(
+            dir, _test_decision_store(), 2; model = AttachmentHookTestModel(true),
+        )
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+
+    @testset "declared attachment without a writer fails" begin
+        dir = mktempdir()
+        model = NoWriterAttachmentTestModel()
+        @test_throws ArgumentError _test_write(
+            dir,
+            _test_decision_store(),
+            2;
+            model = model,
+        )
+        msg = _write_error_message(model)
+        @test occursin("test_blob", msg)
+        @test occursin("NoWriterAttachmentTestModel", msg)
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+
+    @testset "rerun with attachment overwrites" begin
+        dir = mktempdir()
+        model = AttachmentHookTestModel(false)
+        _test_write(dir, _test_decision_store(), 2; model = model)
+        second = AttachmentHookTestModel(false, [4.0, 5.0])
+        _test_write(dir, _test_decision_store(), 2; model = second)
+        a = IS.open_outputs_reader(dir)
+        @test IS.open_attachment(_read_test_blob, a, "m", "test_blob") ==
+              ([4.0, 5.0], 42)
+        @test _written_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     end
 end
