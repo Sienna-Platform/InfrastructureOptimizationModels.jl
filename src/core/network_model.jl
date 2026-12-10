@@ -61,7 +61,7 @@ Establishes the NetworkModel for a given AC network formulation type.
     builds it from the system with no reductions. Concrete sources (a reduction
     specification, a prebuilt matrix, a prebuilt factorization core) live in the
     matrix-aware downstream package.
-- `irreducible_buses::IS.ComponentSelector` = `IS.make_selector()`
+- `irreducible_components::IS.ComponentSelector` = `IS.make_selector()`
     Selects the components whose buses the network reduction must keep, in addition to
     the buses that the template keeps. The matrix-aware downstream package resolves the
     selector to bus numbers. The default selects no component.
@@ -87,7 +87,7 @@ mutable struct NetworkModel{T <: AbstractNetworkModel}
     use_slacks::Bool
     slack_penalty::Float64
     network_source::AbstractNetworkSource
-    irreducible_buses::IS.ComponentSelector
+    irreducible_components::IS.ComponentSelector
     subnetworks::Dict{Int, Set{Int}}
     bus_area_map::Dict{IS.InfrastructureSystemsComponent, Int}
     duals::Vector{DataType}
@@ -103,7 +103,7 @@ mutable struct NetworkModel{T <: AbstractNetworkModel}
         use_slacks = false,
         slack_penalty::Real = BALANCE_SLACK_COST,
         network_source = DefaultNetworkSource(),
-        irreducible_buses::IS.ComponentSelector = IS.make_selector(),
+        irreducible_components::IS.ComponentSelector = IS.make_selector(),
         duals = Vector{DataType}(),
         hvdc_network_model = nothing,
         attributes = Dict{String, Any}(),
@@ -114,7 +114,7 @@ mutable struct NetworkModel{T <: AbstractNetworkModel}
             use_slacks,
             slack_penalty,
             network_source,
-            irreducible_buses,
+            irreducible_components,
             Dict{Int, Set{Int}}(),
             Dict{IS.InfrastructureSystemsComponent, Int}(),
             duals,
@@ -133,7 +133,7 @@ end
 get_use_slacks(m::NetworkModel) = m.use_slacks
 get_slack_penalty(m::NetworkModel) = m.slack_penalty
 get_network_source(m::NetworkModel) = m.network_source
-get_irreducible_buses(m::NetworkModel) = m.irreducible_buses
+get_irreducible_components(m::NetworkModel) = m.irreducible_components
 get_network_data(m::NetworkModel) = m.network_data
 get_duals(m::NetworkModel) = m.duals
 get_attributes(m::NetworkModel) = m.attributes

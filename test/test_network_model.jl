@@ -17,10 +17,10 @@ struct MockReductionTracker <: IOM.AbstractBranchReductionTracker end
     nw = IOM.NetworkModel(
         TestPowerModel;
         network_source = source,
-        irreducible_buses = selector,
+        irreducible_components = selector,
     )
     @test IOM.get_network_source(nw) === source
-    @test IOM.get_irreducible_buses(nw) == selector
+    @test IOM.get_irreducible_components(nw) == selector
     # Network data and tracker are populated by the matrix-aware downstream package.
     @test IOM.get_network_data(nw) === nothing
     @test IOM.get_reduced_branch_tracker(nw) === nothing
@@ -50,7 +50,7 @@ end
 @testset "NetworkModel defaults to the neutral source" begin
     nw = IOM.NetworkModel(TestPowerModel)
     @test IOM.get_network_source(nw) === IOM.DefaultNetworkSource()
-    @test IOM.get_irreducible_buses(nw) == IS.make_selector()
+    @test IOM.get_irreducible_components(nw) == IS.make_selector()
     @test isempty(IOM.get_subnetworks(nw))
 end
 

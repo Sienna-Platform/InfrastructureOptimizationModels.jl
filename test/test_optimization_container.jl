@@ -286,6 +286,41 @@ end
         @test haskey(IOM.get_expressions(container), expr_key)
     end
 
+    @testset "Containers keyed on a supplemental attribute" begin
+        container = make_test_container(1:3)
+        names = ["group1", "group2"]
+        time_steps = IOM.get_time_steps(container)
+        var = IOM.lazy_container_addition!(
+            container, TestVariableType, MockGroupAttribute, names, time_steps;
+            meta = "a")
+        cons = IOM.lazy_container_addition!(
+            container, MockConstraintType, MockGroupAttribute, names, time_steps)
+        expr = IOM.lazy_container_addition!(
+            container, MockExpressionType, MockGroupAttribute, names, time_steps)
+
+        @test IOM.get_variable(container, TestVariableType, MockGroupAttribute, "a") === var
+        @test IOM.get_constraint(container, MockConstraintType, MockGroupAttribute) === cons
+        @test IOM.get_expression(container, MockExpressionType, MockGroupAttribute) === expr
+        @test !IOM.has_container_key(container, TestVariableType, MockGroupAttribute)
+        @test IOM.lazy_container_addition!(
+            container, TestVariableType, MockGroupAttribute, names, time_steps;
+            meta = "a") === var
+        @test axes(var) == (names, time_steps)
+    end
+
+    @testset "Initial conditions keyed on a supplemental attribute" begin
+        container = make_test_container(1:3)
+        ics = IOM.add_initial_condition_container!(
+            container, MockInitialCondition(), MockGroupAttribute, ["group1"])
+        ics[1] = IOM.InitialCondition(MockInitialCondition, MockGroupAttribute(), 2.0)
+
+        stored =
+            IOM.get_initial_condition(container, MockInitialCondition, MockGroupAttribute)
+        @test stored === ics
+        @test IOM.get_condition(only(stored)) == 2.0
+        @test IOM.get_component_type(only(stored)) === MockGroupAttribute
+    end
+
     @testset "add_variable_container! - sparse starts empty, filled by assignment" begin
         mock_sys = MockSystem(100.0)
         settings = IOM.Settings(

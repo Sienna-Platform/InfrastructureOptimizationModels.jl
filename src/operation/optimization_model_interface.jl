@@ -186,7 +186,7 @@ function get_initial_conditions(
     model::AbstractOptimizationModel,
     ::T,
     ::U,
-) where {T <: InitialConditionType, U <: IS.InfrastructureSystemsComponent}
+) where {T <: InitialConditionType, U <: InfrastructureSystemsType}
     return get_initial_conditions(get_optimization_container(model), T, U)
 end
 
