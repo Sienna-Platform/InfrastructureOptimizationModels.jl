@@ -52,9 +52,15 @@ function store_arrays(store::EmulationModelStore, key::OptimizationContainerKey)
     return [container[key].values]
 end
 
-"Return the values of one execution in Julia order of the dataset axes, without `execution`."
-function execution_slice(array::DenseAxisArray)
-    return permutedims(array.data, reverse(1:ndims(array)))
+_rows_view(data::AbstractArray, ::Colon) = data
+_rows_view(data::AbstractArray, rows::Vector{Int}) = selectdim(data, 1, rows)
+
+"""
+Return the values of one execution in Julia order of the dataset axes, without `execution`.
+`rows` selects rows of the first component axis: `:` or a `Vector{Int}`.
+"""
+function execution_slice(array::DenseAxisArray, rows = :)
+    return permutedims(_rows_view(array.data, rows), reverse(1:ndims(array)))
 end
 
 function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
@@ -150,6 +156,16 @@ _data_axes(::DecisionModelStore, components::Vector{String}, trailing::Vector{St
 _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) =
     vcat([IS.axis_name(IS.TimeAxis)], components)
 
+"""
+A dataset of `key` and the rows of the first component axis of the key arrays that it holds.
+`rows` is `:` for every row, or a `Vector{Int}`.
+"""
+struct KeyDataset{R <: Union{Colon, Vector{Int}}}
+    key::OptimizationContainerKey
+    dataset::IS.OutputDataset
+    rows::R
+end
+
 function _key_dataset!(
     reg::AxisRegistry,
     store::AbstractModelStore,
@@ -157,23 +173,120 @@ function _key_dataset!(
     key::OptimizationContainerKey,
     params::ModelStoreParams,
 )
-    array = first(store_arrays(store, key))
-    labels = column_labels(key, array)
-    trailing = _trailing_axes(store, key, array, params)
-    componentless = is_componentless(key, labels)
-    components = String[]
-    if !componentless
-        components = dataset_axes!(reg, sys, key, labels, encode_key_as_string(key))
+    return _key_dataset!(reg, store, sys, key, params, nothing)
+end
+
+function _data_axes_of(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    components::Vector{String},
+    trailing::Vector{String},
+)
+    return IS.OutputAxis[reg.axes[name] for name in _data_axes(store, components, trailing)]
+end
+
+"Return the rows of `labels` that are not in `groups` and the rows that are, in order."
+function _partition_rows(groups::Set{String}, labels::Vector{String})
+    component_rows = Int[]
+    group_rows = Int[]
+    for (i, label) in enumerate(labels)
+        if label in groups
+            push!(group_rows, i)
+        else
+            push!(component_rows, i)
+        end
     end
-    axes = IS.OutputAxis[reg.axes[name] for name in _data_axes(store, components, trailing)]
-    if componentless
-        return dataset_descriptor_componentless(key; axes = axes)
-    end
-    return dataset_descriptor(key; axes = axes)
+    return (component_rows, group_rows)
+end
+
+_check_splittable(::OptimizationContainerKey{T, U}) where {T, U} = nothing
+
+function _check_splittable(key::OptimizationContainerKey{T, <:ComponentPairKey}) where {T}
+    throw(
+        ArgumentError(
+            "non_component_labels returned labels of the first component axis of the pair key " *
+            "$(encode_key_as_string(key)). Only keys of one component type can split.",
+        ),
+    )
 end
 
 """
-Return the outputs metadata, the axis data, and the `(key, dataset)` pairs of `store`.
+Return the datasets of `key` for the rows of `labels[1]` that `groups` selects and the others.
+Registers the axes in `reg`. The component dataset holds the other rows; the groups dataset
+holds the selected rows. A dataset with no rows is omitted.
+"""
+function _split_key_datasets!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    sys,
+    key::OptimizationContainerKey,
+    model,
+    labels::Vector{Vector{String}},
+    trailing::Vector{String},
+    component_rows::Vector{Int},
+    group_rows::Vector{Int},
+)
+    name = encode_key_as_string(key)
+    datasets = KeyDataset[]
+    if !isempty(component_rows)
+        component_labels = copy(labels)
+        component_labels[1] = labels[1][component_rows]
+        components = dataset_axes!(reg, sys, key, component_labels, name)
+        axes = _data_axes_of(reg, store, components, trailing)
+        push!(
+            datasets,
+            KeyDataset(key, dataset_descriptor(key, model; axes = axes), component_rows),
+        )
+    end
+    group_labels = copy(labels)
+    group_labels[1] = labels[1][group_rows]
+    groups = group_axes!(reg, key, group_labels, name)
+    axes = _data_axes_of(reg, store, groups, trailing)
+    push!(
+        datasets,
+        KeyDataset(key, dataset_descriptor_groups(key, model; axes = axes), group_rows),
+    )
+    return datasets
+end
+
+"""
+Return the `KeyDataset`s of `key`: one, or two when `non_component_labels(model, key)` meets
+the labels of the first component axis.
+"""
+function _key_dataset!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    sys,
+    key::OptimizationContainerKey,
+    params::ModelStoreParams,
+    model,
+)
+    array = first(store_arrays(store, key))
+    labels = column_labels(key, array)
+    trailing = _trailing_axes(store, key, array, params)
+    if is_componentless(key, labels)
+        axes = _data_axes_of(reg, store, String[], trailing)
+        return KeyDataset[KeyDataset(
+            key,
+            dataset_descriptor_componentless(key, model; axes = axes),
+            :,
+        )]
+    end
+    (component_rows, group_rows) =
+        _partition_rows(non_component_labels(model, key), first(labels))
+    if isempty(group_rows)
+        components = dataset_axes!(reg, sys, key, labels, encode_key_as_string(key))
+        axes = _data_axes_of(reg, store, components, trailing)
+        return KeyDataset[KeyDataset(key, dataset_descriptor(key, model; axes = axes), :)]
+    end
+    _check_splittable(key)
+    return _split_key_datasets!(
+        reg, store, sys, key, model, labels, trailing, component_rows, group_rows,
+    )
+end
+
+"""
+Return the outputs metadata, the axis data, and the `KeyDataset`s of `store`.
 `table` is the `optimizer_stats` table description.
 """
 function outputs_metadata(
@@ -188,9 +301,9 @@ function outputs_metadata(
     table::IS.OutputTable,
 )
     reg = AxisRegistry(model_name, model_axes(store, params, initial_time))
-    datasets = Tuple{OptimizationContainerKey, IS.OutputDataset}[]
+    datasets = KeyDataset[]
     for key in _store_keys(store)
-        push!(datasets, (key, _key_dataset!(reg, store, sys, key, params)))
+        append!(datasets, _key_dataset!(reg, store, sys, key, params, model))
     end
     uuid = get_system_uuid(params)
     settings_values = settings_dict(settings, get_global_normalization_constant(params))
@@ -205,7 +318,7 @@ function outputs_metadata(
         ),
         settings = settings_values,
         axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
-        datasets = IS.OutputDataset[d for (_, d) in datasets],
+        datasets = IS.OutputDataset[kd.dataset for kd in datasets],
         tables = [table],
         attachments = output_attachments(model),
     )
@@ -231,21 +344,32 @@ function write_executions!(
     store::DecisionModelStore,
     datasets,
 )
-    for (key, d) in datasets
-        dkey = IS.dataset_key(d)
-        has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
-        flat = isempty(IS.get_component_type(d))
-        for (i, array) in enumerate(store_arrays(store, key))
-            IS.write_execution!(
-                w,
-                model,
-                dkey,
-                _decision_values(execution_slice(array), has_horizon, flat),
-                i,
-            )
-        end
+    for kd in datasets
+        _write_executions!(w, model, store, kd)
     end
     flush(w)
+    return
+end
+
+function _write_executions!(
+    w::IS.OutputsWriter,
+    model::String,
+    store::DecisionModelStore,
+    kd::KeyDataset,
+)
+    d = kd.dataset
+    dkey = IS.dataset_key(d)
+    has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
+    flat = isempty(IS.get_component_type(d))
+    for (i, array) in enumerate(store_arrays(store, kd.key))
+        IS.write_execution!(
+            w,
+            model,
+            dkey,
+            _decision_values(execution_slice(array, kd.rows), has_horizon, flat),
+            i,
+        )
+    end
     return
 end
 
@@ -255,13 +379,13 @@ function write_executions!(
     store::EmulationModelStore,
     datasets,
 )
-    for (key, d) in datasets
-        array = only(store_arrays(store, key))
+    for kd in datasets
+        array = only(store_arrays(store, kd.key))
         IS.write_values!(
             w,
             model,
-            IS.dataset_key(d),
-            _dataset_values(d, _time_last(array.data)),
+            IS.dataset_key(kd.dataset),
+            _dataset_values(kd.dataset, _time_last(_rows_view(array.data, kd.rows))),
         )
     end
     flush(w)
@@ -271,7 +395,7 @@ end
 "Write one declared attachment of `model` into an HDF5 group. `IS.write_attachment!` calls it."
 struct OutputAttachmentWriter{M <: AbstractOptimizationModel} <: Function
     model::M
-    attachment::IS.OutputsAttachment
+    attachment::IS.OutputAttachment
 end
 
 function (w::OutputAttachmentWriter)(group::HDF5.Group)
@@ -311,13 +435,19 @@ function write_store_outputs!(
     producer::IS.ProducerInfo,
     initial_time::Dates.DateTime,
 )
+    check = output_document_check(model)
     rm(joinpath(dir, "outputs.json"); force = true)
     rm(joinpath(dir, "outputs.h5"); force = true)
     (table, columns) = optimizer_stats_table(store.optimizer_stats)
     (metadata, axis_data, datasets) = outputs_metadata(
         model, model_name, store, params, sys, settings, producer, initial_time, table,
     )
-    w = IS.open_outputs_writer(dir, metadata; axis_data = axis_data)
+    w = IS.open_outputs_writer(
+        dir,
+        metadata;
+        axis_data = axis_data,
+        check = check,
+    )
     try
         write_executions!(w, model_name, store, datasets)
         IS.write_table!(w, model_name, "optimizer_stats", columns)

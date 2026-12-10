@@ -23,6 +23,31 @@ function natural_units(::Type{T}) where {T <: OptimizationKeyType}
 end
 
 """
+Return `output_unit_system(T)` for the key types `T` and `U` and the model `model`. A domain
+package adds a method to change the unit system with the model, for example with the
+formulation of a device.
+"""
+function output_unit_system(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+    return output_unit_system(T)
+end
+
+"""
+Return `quantity_kind(T)` for the key types `T` and `U` and the model `model`. See
+`output_unit_system(T, U, model)`.
+"""
+function quantity_kind(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+    return quantity_kind(T)
+end
+
+"""
+Return `natural_units(T)` for the key types `T` and `U` and the model `model`. See
+`output_unit_system(T, U, model)`. The descriptor calls it only when the unit system is `IS.NU`.
+"""
+function natural_units(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+    return natural_units(T)
+end
+
+"""
 Return the name of the output container that stores values of an output key type.
 """
 function container_name end
@@ -36,8 +61,10 @@ function container_name(::Type{T}) where {T <: InitialConditionType}
     throw(ArgumentError("$T is an initial condition: it has no output container."))
 end
 
-_natural_units(::IS.NaturalUnit, ::Type{T}) where {T} = natural_units(T)
-_natural_units(::Any, ::Type) = ""
+function _natural_units(::IS.NaturalUnit, ::Type{T}, ::Type{U}, model) where {T, U}
+    return natural_units(T, U, model)
+end
+_natural_units(::Any, ::Type, ::Type, ::Any) = ""
 
 # Output unit traits of the key types that IOM defines.
 # Allowed natural units: SiennaSchemas/Core/units.json.

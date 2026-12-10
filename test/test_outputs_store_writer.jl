@@ -57,6 +57,33 @@ end
 
 IOM.output_settings(m::SettingsHookTestModel) = m.settings
 
+struct NoCheckTestModel <: IOM.AbstractOptimizationModel end
+
+_noop_check(::Dict{String, Any}) = nothing
+const _CHECK_CALLS = Ref(0)
+function _counting_check(::Dict{String, Any})
+    _CHECK_CALLS[] += 1
+    return
+end
+_failing_check(::Dict{String, Any}) = error("test convention check failed")
+
+struct CheckHookTestModel <: IOM.AbstractOptimizationModel
+    check::Function
+end
+
+IOM.output_document_check(::NoHookTestModel) = _noop_check
+IOM.output_document_check(::SettingsHookTestModel) = _noop_check
+IOM.output_document_check(m::CheckHookTestModel) = m.check
+
+const GROUP_AXIS = "MockComponentType__testvariabletype__mockcomponenttype_groups"
+
+struct GroupsTestModel <: IOM.AbstractOptimizationModel
+    groups::Set{String}
+end
+
+IOM.output_document_check(::GroupsTestModel) = _noop_check
+IOM.non_component_labels(m::GroupsTestModel, ::IOM.OptimizationContainerKey) = m.groups
+
 const _TEST_PRODUCER = IS.ProducerInfo("Test", "0.0.0", string(VERSION))
 
 function _test_write(
@@ -137,7 +164,10 @@ AttachmentHookTestModel(fail::Bool) = AttachmentHookTestModel(fail, [1.0, 2.0, 3
 
 struct NoWriterAttachmentTestModel <: IOM.AbstractOptimizationModel end
 
-const _TEST_ATTACHMENT = IS.OutputsAttachment(;
+IOM.output_document_check(::AttachmentHookTestModel) = _noop_check
+IOM.output_document_check(::NoWriterAttachmentTestModel) = _noop_check
+
+const _TEST_ATTACHMENT = IS.OutputAttachment(;
     name = "test_blob",
     format = "test_format",
     format_version = 1,
@@ -149,7 +179,7 @@ IOM.output_attachments(::NoWriterAttachmentTestModel) = [_TEST_ATTACHMENT]
 function IOM.write_output_attachment!(
     group::IOM.HDF5.Group,
     m::AttachmentHookTestModel,
-    ::IS.OutputsAttachment,
+    ::IS.OutputAttachment,
 )
     if m.fail
         error("test attachment write failed")
@@ -174,6 +204,23 @@ end
         @test sort!(collect(keys(IS.get_settings(entry)))) ==
               ["base_power", "horizon", "interval", "resolution"]
         @test IS.get_settings(entry)["base_power"] == 100.0
+    end
+
+    @testset "output_document_check default throws and names the model" begin
+        err = _write_error_message(NoCheckTestModel())
+        @test occursin("NoCheckTestModel", err)
+        @test occursin("output_document_check", err)
+    end
+
+    @testset "output_document_check runs on the written document" begin
+        _CHECK_CALLS[] = 0
+        _test_write(
+            mktempdir(), _test_decision_store(), 2;
+            model = CheckHookTestModel(_counting_check),
+        )
+        @test _CHECK_CALLS[] > 0
+        err = _write_error_message(CheckHookTestModel(_failing_check))
+        @test occursin("test convention check failed", err)
     end
 
     @testset "output_settings adds scalar settings" begin
@@ -465,7 +512,7 @@ end
             _TEST_PRODUCER, DateTime(2024, 1, 1),
             first(IOM.optimizer_stats_table(store.optimizer_stats)),
         )
-        @test IS.get_meta(only(datasets)[2]) == "MockComponentType2_x"
+        @test IS.get_meta(only(datasets).dataset) == "MockComponentType2_x"
         model = only(IS.get_models(metadata))
         @test IS.get_settings(model)["base_power"] == 100.0
         @test IS.get_source_data_uuid(model) == string(Base.UUID(UInt128(1)))
@@ -489,7 +536,7 @@ end
                 ),
                 _TEST_PRODUCER, DateTime(2024, 1, 1), table,
             )
-            return sort!([IS.get_meta(d) for (_, d) in datasets])
+            return sort!([IS.get_meta(kd.dataset) for kd in datasets])
         end
         @test metas(
             IOM.VariableKey(ParamVar{ParamMarkerA}, MockComponentType),
@@ -664,5 +711,181 @@ end
         @test IS.open_attachment(_read_test_blob, a, "m", "test_blob") ==
               ([4.0, 5.0], 42)
         @test _written_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    end
+
+    @testset "non_component_labels default is empty" begin
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        @test IOM.non_component_labels(NoHookTestModel(), key) == Set{String}()
+        @test IOM.non_component_labels(nothing, key) == Set{String}()
+    end
+
+    @testset "a model with no matching labels keeps one dataset" begin
+        for groups in (Set{String}(), Set(["other"]))
+            store = _test_decision_store()
+            dir = _test_write(
+                mktempdir(), store, 2; model = GroupsTestModel(groups),
+            )
+            datasets = IS.get_datasets(
+                only(IS.get_models(IS.get_document(IS.open_outputs_reader(dir)))),
+            )
+            @test length(datasets) == 2
+            @test !any(endswith(IS.get_meta(d), "groups") for d in datasets)
+        end
+    end
+
+    @testset "non-component rows go to a groups dataset" begin
+        labels = ["g1", "grpA", "g2", "grpB"]
+        model = GroupsTestModel(Set(["grpA", "grpB"]))
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.DecisionModelStore()
+        executions = _test_executions(labels, 3)
+        store.variables[key] = executions
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        entry = only(IS.get_models(IS.get_document(a)))
+        @test length(IS.get_datasets(entry)) == 2
+        arrays = collect(values(executions))
+        (vals, axes) = IS.read_dataset(a, "m", "TestVariableType", "MockComponentType")
+        @test axes == ["horizon", "MockComponentType", "execution"]
+        @test size(vals) == (3, 2, 2)
+        (gvals, gaxes) = IS.read_dataset(
+            a, "m", "TestVariableType", "MockComponentType"; meta = "groups",
+        )
+        @test gaxes == ["horizon", GROUP_AXIS, "execution"]
+        @test size(gvals) == (3, 2, 2)
+        for (e, array) in enumerate(arrays)
+            @test vals[:, :, e] == permutedims(array.data[[1, 3], :])
+            @test gvals[:, :, e] == permutedims(array.data[[2, 4], :])
+        end
+        component_data = IS.read_axis_data(a, "m", "MockComponentType")
+        @test IS.get_labels(component_data) == ["g1" "g2"]
+        @test IS.get_ids(component_data) == [1 2]
+        group_data = IS.read_axis_data(a, "m", GROUP_AXIS)
+        @test IS.get_labels(group_data) == ["grpA" "grpB"]
+        @test isempty(IS.get_ids(group_data))
+        group_axis = IS.get_axis(a, "m", GROUP_AXIS)
+        @test typeof(group_axis) == IS.ComponentAxis
+        @test !IS.get_has_ids(only(IS.get_columns(group_axis)))
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "groups meta joins with the key meta" begin
+        labels = ["g1", "grpA"]
+        model = GroupsTestModel(Set(["grpA"]))
+        key = IOM.VariableKey(TestVariableType, MockComponentType, "x")
+        store = IOM.DecisionModelStore()
+        store.variables[key] = _test_executions(labels, 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        metas = sort!([
+            IS.get_meta(d) for
+            d in IS.get_datasets(only(IS.get_models(IS.get_document(a))))
+        ])
+        @test metas == ["x", "x_groups"]
+    end
+
+    @testset "groups dataset with a tranche axis" begin
+        labels = ["g1", "grpA", "g2"]
+        model = GroupsTestModel(Set(["grpA"]))
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.DecisionModelStore()
+        executions = _test_executions(labels, ["t1", "t2"], 3)
+        store.variables[key] = executions
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        snake = "testvariabletype__mockcomponenttype"
+        (vals, axes) = IS.read_dataset(a, "m", "TestVariableType", "MockComponentType")
+        @test axes == ["horizon", snake, "MockComponentType", "execution"]
+        (gvals, gaxes) = IS.read_dataset(
+            a, "m", "TestVariableType", "MockComponentType"; meta = "groups",
+        )
+        @test gaxes == ["horizon", snake, GROUP_AXIS, "execution"]
+        last_data = last(collect(values(executions))).data
+        @test vals[:, :, :, 2] == permutedims(last_data[[1, 3], :, :], (3, 2, 1))
+        @test gvals[:, :, :, 2] == permutedims(last_data[[2], :, :], (3, 2, 1))
+    end
+
+    @testset "emulation store splits the same way" begin
+        labels = ["g1", "grpA", "g2"]
+        model = GroupsTestModel(Set(["grpA"]))
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.EmulationModelStore()
+        data = reshape(collect(1.0:12.0), 3, 4)
+        IOM.set_dataset!(
+            store.data_container, key,
+            IOM.InMemoryDataset(DenseAxisArray(data, labels, 1:4)),
+        )
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
+        (vals, axes) = IS.read_dataset(a, "m", "TestVariableType", "MockComponentType")
+        @test axes == ["MockComponentType", "time"]
+        @test vals == data[[1, 3], :]
+        (gvals, gaxes) = IS.read_dataset(
+            a, "m", "TestVariableType", "MockComponentType"; meta = "groups",
+        )
+        @test gaxes == [GROUP_AXIS, "time"]
+        @test gvals == data[[2], :]
+    end
+
+    @testset "emulation 3-D slices the first component axis" begin
+        model = GroupsTestModel(Set(["grpA"]))
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.EmulationModelStore()
+        data = reshape(collect(1.0:36.0), 3, 3, 4)
+        IOM.set_dataset!(
+            store.data_container,
+            key,
+            IOM.InMemoryDataset(
+                DenseAxisArray(data, ["g1", "grpA", "g2"], ["t1", "t2", "t3"], 1:4),
+            ),
+        )
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
+        (vals, _) = IS.read_dataset(a, "m", "TestVariableType", "MockComponentType")
+        @test vals == permutedims(data[[1, 3], :, :], (2, 1, 3))
+        (gvals, _) = IS.read_dataset(
+            a, "m", "TestVariableType", "MockComponentType"; meta = "groups",
+        )
+        @test gvals == permutedims(data[[2], :, :], (2, 1, 3))
+    end
+
+    @testset "only group rows leaves the groups dataset" begin
+        model = GroupsTestModel(Set(["grpA", "grpB"]))
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.DecisionModelStore()
+        store.variables[key] = _test_executions(["grpA", "grpB"], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        datasets = IS.get_datasets(only(IS.get_models(IS.get_document(a))))
+        @test [IS.get_meta(d) for d in datasets] == ["groups"]
+    end
+
+    @testset "pair key with non-component labels throws" begin
+        model = GroupsTestModel(Set(["grpA"]))
+        key = IOM.VariableKey(
+            TestVariableType,
+            IOM.ComponentPairKey{MockComponentType, MockComponentType2},
+        )
+        store = IOM.DecisionModelStore()
+        store.variables[key] =
+            _test_executions(["g1", "grpA"], ["h1", "h2", "h3"], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        err = try
+            _test_write(mktempdir(), store, 2; model = model)
+            ""
+        catch e
+            sprint(showerror, e)
+        end
+        @test occursin("pair key", err)
+        @test occursin("TestVariableType", err)
     end
 end
