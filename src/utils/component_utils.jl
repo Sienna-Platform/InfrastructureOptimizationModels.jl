@@ -20,7 +20,7 @@ function get_available_components(
     sys::IS.InfrastructureSystemsContainer,
 ) where {T <: IS.InfrastructureSystemsComponent}
     subsystem = get_subsystem(model)
-    return get_subsystem_components(T, sys; subsystem_name = subsystem)
+    return IS.get_components(T, sys; subsystem_name = subsystem)
 end
 
 # Error defaults. A downstream package implements these methods for its system type.
@@ -123,7 +123,7 @@ end
 is_time_variant(x) = IS.is_time_series_backed(x)
 
 function get_forecast_intervals(sys::IS.InfrastructureSystemsContainer)
-    table = get_forecast_summary_table(sys)
+    table = IS.get_forecast_summary_table(sys)
     return Set(row.interval for row in eachrow(table) if row.interval !== nothing)
 end
 
@@ -137,7 +137,7 @@ function auto_transform_time_series!(
         return
     end
 
-    counts = get_time_series_counts(sys)
+    counts = IS.get_time_series_counts(sys)
     if counts.static_time_series_count < 1
         return
     end
@@ -151,8 +151,9 @@ function auto_transform_time_series!(
 
     @info "Auto-transforming SingleTimeSeries to DeterministicSingleTimeSeries" horizon =
         Dates.canonicalize(model_horizon) interval = Dates.canonicalize(model_interval)
-    transform_single_time_series!(
+    IS.transform_single_time_series!(
         sys,
+        IS.DeterministicSingleTimeSeries,
         model_horizon,
         model_interval;
         delete_existing = false,

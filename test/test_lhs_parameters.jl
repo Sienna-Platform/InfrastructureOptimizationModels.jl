@@ -15,7 +15,6 @@ function _make_lhs_container(time_steps; rebuild_model = false)
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
         rebuild_model = rebuild_model,
     )
     container = IOM.OptimizationContainer(
@@ -164,20 +163,22 @@ function _axes_fixture()
     )
     IS.add_time_series!(data, component,
         IS.Deterministic("plain", Dict(t0 => collect(1.0:24.0)), Hour(1), Hour(24)))
-    return component, t0, links, shares
+    return data, component, t0, links, shares
 end
 
-function _axes_container(t0; steps = 24)
+# A container whose readers read `data`, as `init_optimization_container!` binds a system.
+function _axes_container(data, t0; steps = 24)
     container = _make_lhs_container(1:steps)
     IOM.set_initial_time!(IOM.get_settings(container), t0)
+    IOM.set_system!(IOM.get_time_series_reader_cache(container), data)
     return container
 end
 
 @testset "Series with value axes read as flattened steps" begin
-    component, t0, links, shares = _axes_fixture()
+    data, component, t0, links, shares = _axes_fixture()
 
     @testset "a Deterministic matrix gives one vector per step" begin
-        container = _axes_container(t0)
+        container = _axes_container(data, t0)
         got = IOM.get_time_series_initial_values!(
             container, IS.Deterministic, component, "shares")
         @test length(got) == 24
@@ -185,7 +186,7 @@ end
     end
 
     @testset "a rank-3 SingleTimeSeries is flattened column-major and keeps Int64" begin
-        container = _axes_container(t0 + Hour(24))
+        container = _axes_container(data, t0 + Hour(24))
         got = IOM.get_time_series_initial_values!(
             container, IS.SingleTimeSeries, component, "links")
         @test length(got) == 24
@@ -208,7 +209,7 @@ end
         )
         IS.transform_single_time_series!(
             sd, IS.DeterministicSingleTimeSeries, Hour(24), Hour(24))
-        container = _axes_container(t0 + Hour(24))
+        container = _axes_container(sd, t0 + Hour(24))
         got = IOM.get_time_series_initial_values!(
             container, IS.Deterministic, owner, "links")
         @test length(got) == 24
@@ -218,7 +219,7 @@ end
     end
 
     @testset "unaxed series are unchanged" begin
-        container = _axes_container(t0)
+        container = _axes_container(data, t0)
         got = IOM.get_time_series_initial_values!(
             container, IS.Deterministic, component, "plain")
         @test collect(got) == collect(1.0:24.0)
