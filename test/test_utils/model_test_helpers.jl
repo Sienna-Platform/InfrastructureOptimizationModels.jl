@@ -22,7 +22,6 @@ function mock_output_container(time_steps::UnitRange{Int})
         sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings,

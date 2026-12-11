@@ -10,14 +10,6 @@ mutable struct ModelInternal{T <: AbstractOptimizationContainer}
     executions::Int
     execution_count::Int
     output_dir::Union{Nothing, String}
-    # Concrete value type (not `<:TimeSeriesCache`, a UnionAll field) — matches what
-    # the constructor builds; reads happen per parameter per solve step.
-    time_series_cache::Dict{TimeSeriesCacheKey, TimeSeriesCache}
-    # One reader per (time series type, name, resolution, interval), built on first use.
-    time_series_readers::Dict{
-        Tuple{Type, String, Dates.Millisecond, Dates.Millisecond},
-        Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
-    }
     recorders::Vector{Symbol}
     console_level::Base.CoreLogging.LogLevel
     file_level::Base.CoreLogging.LogLevel
@@ -41,11 +33,6 @@ function ModelInternal(
         1, #Default executions is 1. The model will be run at least once
         0,
         nothing,
-        Dict{TimeSeriesCacheKey, TimeSeriesCache}(),
-        Dict{
-            Tuple{Type, String, Dates.Millisecond, Dates.Millisecond},
-            Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
-        }(),
         recorders,
         Logging.Warn,
         Logging.Info,
@@ -72,8 +59,6 @@ get_initial_conditions_model_container(internal::ModelInternal) =
     internal.initial_conditions_model_container
 get_optimization_container(internal::ModelInternal) = internal.container
 get_output_dir(internal::ModelInternal) = internal.output_dir
-get_time_series_cache(internal::ModelInternal) = internal.time_series_cache
-get_time_series_readers(internal::ModelInternal) = internal.time_series_readers
 get_schedule_catalog(internal::ModelInternal) = internal.schedule_catalog
 
 set_container!(internal::ModelInternal, val) = internal.container = val

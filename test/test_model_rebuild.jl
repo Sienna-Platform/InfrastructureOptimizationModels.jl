@@ -24,7 +24,6 @@ function _rebuild_container(; recurrent = true, rebuild_model = false, time_step
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
         rebuild_model = rebuild_model,
         initial_time = DateTime("2024-01-01T00:00:00"),
     )

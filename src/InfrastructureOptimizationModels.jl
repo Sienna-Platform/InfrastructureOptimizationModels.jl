@@ -52,8 +52,6 @@ import InfrastructureSystems:
     InfrastructureSystemsType,
     InfrastructureSystemsComponent,
     Outputs,
-    TimeSeriesCacheKey,
-    TimeSeriesCache,
     InvalidValue,
     ConflictingInputsError
 
@@ -64,16 +62,7 @@ import InfrastructureSystems:
     get_available_components,
     get_available_component,
     get_groups,
-    get_available_groups,
-    stores_time_series_in_memory
-
-# Timestamp-oriented time series readers over a whole system. Not exported: PSY exports
-# its own functions of these names, and a package re-exporting both would leave them
-# ambiguous.
-# TODO TS refactor:
-function build_forecast_reader end
-# TODO TS refactor:
-function build_static_time_series_reader end
+    get_available_groups
 
 # Operation-model lifecycle extension points — downstream (e.g. POM) supplies methods
 # dispatched on concrete problem types.
@@ -544,7 +533,6 @@ export get_optimizer_solve_log_print, get_calculate_conflict
 export get_detailed_optimizer_stats, get_direct_mode_optimizer
 export get_store_variable_names, get_export_optimization_model
 export get_system_to_file
-export use_time_series_cache
 export set_horizon!, set_initial_time!, set_warm_start!
 export log_values
 export InitialConditionsData
@@ -619,6 +607,7 @@ include("core/outputs_by_time.jl")
 # Order Required
 include("operation/problem_template.jl")
 include("core/time_mapping.jl")
+include("core/time_series_reader_cache.jl")
 include("core/optimization_container.jl")
 include("core/component_status.jl")
 include("core/lhs_parameters.jl")

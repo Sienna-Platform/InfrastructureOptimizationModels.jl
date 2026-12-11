@@ -105,33 +105,6 @@ IOM.validate_time_series!(::IOM.EmulationModel{SettingsTestProblem}) = nothing
         @test IOM.get_optimizer(settings_dt) isa JuMP.MOI.OptimizerWithAttributes
     end
 
-    @testset "Time series cache override for in-memory storage" begin
-        # When system stores time series in memory, cache size should be overridden to 0
-        sys_in_memory = MockSystem(100.0, true)
-
-        settings = IOM.Settings(
-            sys_in_memory;
-            horizon = Hour(24),
-            resolution = Hour(1),
-            time_series_cache_size = 1000,
-        )
-
-        @test !IOM.use_time_series_cache(settings)
-    end
-
-    @testset "Time series cache preserved for non-memory storage" begin
-        sys_not_in_memory = MockSystem(100.0, false)
-
-        settings = IOM.Settings(
-            sys_not_in_memory;
-            horizon = Hour(24),
-            resolution = Hour(1),
-            time_series_cache_size = 1000,
-        )
-
-        @test IOM.use_time_series_cache(settings)
-    end
-
     @testset "Setters" begin
         sys = MockSystem(100.0, false)
         settings = IOM.Settings(sys; horizon = Hour(24), resolution = Hour(1))

@@ -174,7 +174,6 @@ Unit tests for the time mapping abstraction (core/time_mapping.jl): the generic 
             sys;
             horizon = Dates.Hour(24),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
             settings,

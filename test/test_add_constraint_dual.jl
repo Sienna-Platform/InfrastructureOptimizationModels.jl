@@ -10,7 +10,6 @@ function _make_dual_container(sys, time_steps)
         sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings,

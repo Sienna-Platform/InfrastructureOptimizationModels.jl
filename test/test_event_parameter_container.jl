@@ -15,7 +15,6 @@ function _make_event_parameter_container(time_steps)
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings,

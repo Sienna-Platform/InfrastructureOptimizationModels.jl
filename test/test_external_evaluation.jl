@@ -69,7 +69,6 @@ function _mock_evaluation_container()
         mock_sys;
         horizon = Dates.Hour(1),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     return IOM.OptimizationContainer(
         settings,

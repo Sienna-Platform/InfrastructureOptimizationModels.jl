@@ -61,7 +61,6 @@ function _build_milp_with_duals_container(dual_optimizer)
         mock_sys;
         horizon = Dates.Hour(1),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
         optimizer = dual_optimizer,
     )
     container = IOM.OptimizationContainer(
@@ -112,7 +111,6 @@ end
             mock_sys;
             horizon = Dates.Hour(24),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
 
         # Create container - uses duck-typed system and mock time series type
@@ -134,7 +132,6 @@ end
             mock_sys;
             horizon = Dates.Hour(1),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         u = Base.UUID("6b0e7a46-3d0c-4a43-9a8e-2b4f6e3c1d11")
         container = IOM.OptimizationContainer(
@@ -154,7 +151,6 @@ end
             mock_sys;
             horizon = Dates.Hour(24),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -185,7 +181,6 @@ end
             mock_sys;
             horizon = Dates.Hour(24),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -228,7 +223,6 @@ end
             mock_sys;
             horizon = Dates.Hour(24),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -260,7 +254,6 @@ end
             mock_sys;
             horizon = Dates.Hour(24),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,  # Bypass stores_time_series_in_memory check
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -327,7 +320,6 @@ end
             mock_sys;
             horizon = Dates.Hour(1),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -363,7 +355,6 @@ end
             mock_sys;
             horizon = Dates.Hour(1),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -398,7 +389,6 @@ end
             mock_sys;
             horizon = Dates.Hour(1),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         container = IOM.OptimizationContainer(
             settings,
@@ -451,7 +441,6 @@ end
             mock_sys;
             horizon = Dates.Hour(1),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         jump_model = JuMP.Model(HiGHS_optimizer)
         container = IOM.OptimizationContainer(
@@ -513,7 +502,6 @@ end
             mock_sys;
             horizon = Dates.Hour(1),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         jump_model = JuMP.Model(HiGHS_optimizer)
         container =
@@ -655,7 +643,6 @@ function _make_init_container()
         sys;
         horizon = Dates.Hour(1),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings,

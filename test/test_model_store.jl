@@ -22,7 +22,6 @@ function _build_store_test_model(::Type{M}) where {M}
         sys;
         horizon = Dates.Hour(1),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     IOM.set_initial_time!(settings, Dates.DateTime(2030, 1, 1))
     model = IOM.DecisionModel{M}(

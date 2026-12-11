@@ -1,5 +1,5 @@
 function get_deterministic_time_series_type(sys::IS.InfrastructureSystemsContainer)
-    time_series_types = get_time_series_counts_by_type(sys)
+    time_series_types = IS.get_time_series_counts_by_type(sys)
     existing_types = Set(d["type"] for d in time_series_types)
     if ("Deterministic" in existing_types) &&
        ("DeterministicSingleTimeSeries" in existing_types)
@@ -148,7 +148,6 @@ function DecisionModel{M}(
     export_optimization_model = OptimizationModelExportFormat.NONE,
     check_numerical_bounds = true,
     initial_time = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
@@ -157,7 +156,6 @@ function DecisionModel{M}(
         interval = interval,
         initial_time = initial_time,
         optimizer = optimizer,
-        time_series_cache_size = time_series_cache_size,
         warm_start = warm_start,
         check_components = check_components,
         initialize_model = initialize_model,
@@ -226,7 +224,7 @@ function init_model_store_params!(model::DecisionModel)
     if model_interval != UNSET_INTERVAL
         interval = model_interval
     else
-        interval = get_forecast_interval(system)
+        interval = IS.get_forecast_interval(system)
     end
     resolution = get_resolution(model)
     container = get_optimization_container(model)

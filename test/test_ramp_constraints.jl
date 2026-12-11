@@ -33,7 +33,6 @@ IOM.get_min_max_bounds(
             mock_sys;
             horizon = Dates.Hour(length(time_steps)),
             resolution = Dates.Hour(1),
-            time_series_cache_size = 0,
         )
         container =
             IOM.OptimizationContainer(
@@ -100,7 +99,6 @@ function _semicontinuous_ramp_rows(
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings,
@@ -258,7 +256,6 @@ function _make_ramp_container(devices::Vector, time_steps)
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings,
@@ -395,7 +392,6 @@ IOM.get_min_max_bounds(
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     container = IOM.OptimizationContainer(
         settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
@@ -442,7 +438,6 @@ function _recurrent_ramp_container(; rebuild_model)
         mock_sys;
         horizon = Dates.Hour(length(time_steps)),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
         rebuild_model = rebuild_model,
     )
     container = IOM.OptimizationContainer(
@@ -488,7 +483,6 @@ end
             mock_sys;
             horizon = Dates.Hour(2),
             resolution = resolution,
-            time_series_cache_size = 0,
         )
         return IOM.OptimizationContainer(
             settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
