@@ -66,6 +66,44 @@ function _natural_units(::IS.NaturalUnit, ::Type{T}, ::Type{U}, model) where {T,
 end
 _natural_units(::Any, ::Type, ::Type, ::Any) = ""
 
+"""
+Check the output traits of every key in `keys` that writes a dataset, for the model `model`.
+Return `nothing` when none is missing. Otherwise throw one `ArgumentError` that lists each key
+type with each trait it lacks. `natural_units` is checked only for keys whose unit system is
+`IS.NU`.
+"""
+function check_output_traits(keys, model)
+    missing_traits = Dict{String, Vector{String}}()
+    for key in keys
+        writes_output_dataset(key) || continue
+        T = get_entry_type(key)
+        U = get_component_type(key)
+        unit_system = nothing
+        for (trait, check) in (
+            ("output_unit_system", () -> (unit_system = output_unit_system(T, U, model))),
+            ("quantity_kind", () -> quantity_kind(T, U, model)),
+            ("natural_units", () -> unit_system == IS.NU && natural_units(T, U, model)),
+        )
+            try
+                check()
+            catch e
+                e isa ArgumentError || rethrow()
+                traits = get!(missing_traits, string(nameof(T)), String[])
+                trait in traits || push!(traits, trait)
+            end
+        end
+    end
+    isempty(missing_traits) && return nothing
+    lines = [
+        "  $type: $(join(traits, ", "))" for (type, traits) in sort!(collect(missing_traits))
+    ]
+    throw(
+        ArgumentError(
+            "These output key types lack output traits:\n" * join(lines, "\n"),
+        ),
+    )
+end
+
 # Output unit traits of the key types that IOM defines.
 # Allowed natural units: SiennaSchemas/Core/units.json.
 

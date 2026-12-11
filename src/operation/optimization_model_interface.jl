@@ -338,6 +338,7 @@ function _pre_solve_model_checks(model::AbstractOptimizationModel, optimizer = n
 
     optimizer_name = JuMP.solver_name(jump_model)
     @info "$(get_name(model)) optimizer set to: $optimizer_name"
+    check_output_traits(get_container_keys(get_optimization_container(model)), model)
     settings = get_settings(model)
     if get_check_numerical_bounds(settings)
         @info "Checking Numerical Bounds"
