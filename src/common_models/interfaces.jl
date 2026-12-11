@@ -179,36 +179,6 @@ cost_scales_with_resolution(
 ) = false
 
 ###############################
-#### System query stubs #######
-###############################
-# Extension points for querying a system object. POM provides methods for
-# PSY.System; tests provide methods for MockSystem. IOM reads sys.data only in
-# code marked "TODO TS refactor".
-
-# TODO TS refactor:
-"Extension point: counts summary of time series on the system."
-function get_time_series_counts end
-
-# TODO TS refactor:
-"Extension point: counts by component type of time series on the system."
-function get_time_series_counts_by_type end
-
-# TODO TS refactor:
-"Extension point: forecast interval configured on the system."
-function get_forecast_interval end
-
-# TODO TS refactor:
-"Extension point: summary table of forecasts on the system."
-function get_forecast_summary_table end
-
-# TODO TS refactor:
-"Extension point: transform single time series into deterministic forecasts on the system."
-function transform_single_time_series! end
-
-"Extension point: get components of type `T` in a subsystem of the system."
-function get_subsystem_components end
-
-###############################
 ###### Start-up Cost ##########
 ###############################
 

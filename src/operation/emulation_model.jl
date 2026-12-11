@@ -98,13 +98,11 @@ function EmulationModel{M}(
     rebuild_model = false,
     release_model = false,
     initial_time = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
         initial_time = initial_time,
         optimizer = optimizer,
-        time_series_cache_size = time_series_cache_size,
         warm_start = warm_start,
         initialize_model = initialize_model,
         initialization_file = initialization_file,

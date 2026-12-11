@@ -2,7 +2,6 @@ struct Settings
     horizon::Base.RefValue{Dates.Millisecond}
     resolution::Base.RefValue{Dates.Millisecond}
     interval::Base.RefValue{Dates.Millisecond}
-    time_series_cache_size::Int
     warm_start::Base.RefValue{Bool}
     initial_time::Base.RefValue{Dates.DateTime}
     optimizer::Union{Nothing, MOI.OptimizerWithAttributes}
@@ -65,7 +64,6 @@ end
 function Settings(
     sys;
     initial_time::Dates.DateTime = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
     warm_start::Bool = true,
     horizon::Dates.Period = UNSET_HORIZON,
     resolution::Dates.Period = UNSET_RESOLUTION,
@@ -89,11 +87,6 @@ function Settings(
     system_to_file = true,
     ext = Dict{String, Any}(),
 )
-    if time_series_cache_size > 0 && stores_time_series_in_memory(sys)
-        @info "Overriding time_series_cache_size because time series is stored in memory"
-        time_series_cache_size = 0
-    end
-
     optimizer_ = _wrap_optimizer(optimizer)
     export_optimization_model_ =
         _validate_export_optimization_model(export_optimization_model)
@@ -102,7 +95,6 @@ function Settings(
         Ref(IS.time_period_conversion(horizon)),
         Ref(IS.time_period_conversion(resolution)),
         Ref(IS.time_period_conversion(interval)),
-        time_series_cache_size,
         Ref(warm_start),
         Ref(initial_time),
         optimizer_,
@@ -169,7 +161,6 @@ end
 get_export_optimization_model(settings::Settings) = settings.export_optimization_model
 get_system_to_file(settings::Settings) = settings.system_to_file
 get_portfolio_to_file(settings::Settings) = get_system_to_file(settings)
-use_time_series_cache(settings::Settings) = settings.time_series_cache_size > 0
 
 function set_horizon!(settings::Settings, horizon::Dates.TimePeriod)
     settings.horizon[] = IS.time_period_conversion(horizon)

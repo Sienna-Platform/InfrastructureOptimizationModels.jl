@@ -11,7 +11,6 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
         portfolio;
         horizon = Dates.Hour(24),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     model = IOM.DecisionModel{MockInvestProblem}(
         t,
@@ -89,7 +88,6 @@ end
         portfolio;
         horizon = Dates.Hour(24),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     model = IOM.DecisionModel{MockInvestProblem}(
         t,

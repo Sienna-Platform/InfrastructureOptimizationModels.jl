@@ -153,6 +153,7 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     # The key of each key string in the container. Output dataset names are key strings, so two
     # distinct keys with one string must not coexist, whichever family they belong to.
     key_strings::Dict{String, OptimizationContainerKey}
+    time_series_reader_cache::TimeSeriesReaderCache
 end
 
 function OptimizationContainer(
@@ -209,6 +210,7 @@ function OptimizationContainer(
         Set{Tuple{DataType, DataType}}(),
         Dict{ParameterKey, Any}(),
         Dict{String, OptimizationContainerKey}(),
+        TimeSeriesReaderCache(),
     )
 end
 
@@ -258,6 +260,10 @@ get_metadata(container::OptimizationContainer) = container.metadata
 get_optimizer_stats(container::OptimizationContainer) = container.optimizer_stats
 get_parameters(container::OptimizationContainer) = container.parameters
 get_resolution(container::OptimizationContainer) = get_resolution(container.settings)
+get_time_series_reader_cache(container::OptimizationContainer) =
+    container.time_series_reader_cache
+get_time_series_readers(container::OptimizationContainer) =
+    get_readers(get_time_series_reader_cache(container))
 """
 Step length in hours. Costs and penalties given per hour multiply by it, and the outputs
 writer divides a dual per model step by it (see `dual_scales_with_resolution`).
@@ -501,10 +507,6 @@ function finalize_jump_model!(container::OptimizationContainer, settings::Settin
     return
 end
 
-# TODO TS refactor:
-temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
-    UNSET_FORECAST_INI_TIME
-
 function init_optimization_container!(
     container::OptimizationContainer,
     network_model::AbstractNetworkModel,
@@ -515,14 +517,13 @@ function init_optimization_container!(
     # stateful unit system is being phased out; POM should no longer need this.
     # temp_set_units_base_system!(sys, "SYSTEM_BASE")
     settings = get_settings(container)
+    set_system!(get_time_series_reader_cache(container), sys)
 
     if get_initial_time(settings) == UNSET_INI_TIME
         if get_default_time_series_type(container) <: IS.AbstractDeterministic
-            # set_initial_time!(settings, IS.get_forecast_initial_timestamp(sys))
-            set_initial_time!(settings, temp_get_forecast_initial_timestamp(sys))
+            set_initial_time!(settings, IS.get_forecast_initial_timestamp(sys))
         elseif get_default_time_series_type(container) <: IS.SingleTimeSeries
-            # TODO TS refactor:
-            ini_time, _ = IS.check_time_series_consistency(sys.data, IS.SingleTimeSeries)
+            ini_time, _ = IS.check_time_series_consistency(sys, IS.SingleTimeSeries)
             set_initial_time!(settings, ini_time)
         end
     end
@@ -556,6 +557,7 @@ function init_optimization_container!(
     template::AbstractProblemTemplate,
     sys::IS.InfrastructureSystemsContainer,
 )
+    set_system!(get_time_series_reader_cache(container), sys)
     _finalize_optimization_container!(container)
     return
 end
@@ -1859,6 +1861,15 @@ function lazy_container_addition!(
     return expr_container
 end
 
+"""
+Read the first window of the time series `time_series_name` of `component`: one value per
+time step of the container, starting at its initial time. A series with value axes gives one
+flattened (column-major) vector per step. `interval` and `resolution` default to the model
+settings.
+
+The read goes through the container's reader for the series, which a simulation also
+refreshes the parameters from, so components whose series share stored data read it once.
+"""
 function get_time_series_initial_values!(
     container::OptimizationContainer,
     ::Type{T},
@@ -1867,16 +1878,73 @@ function get_time_series_initial_values!(
     interval::Dates.Millisecond = UNSET_INTERVAL,
     resolution::Dates.Millisecond = UNSET_RESOLUTION,
 ) where {T <: IS.TimeSeriesData}
-    return get_time_series_window(
+    reader = get_time_series_reader!(
+        container,
         T,
-        component,
-        time_series_name,
-        get_initial_time(container),
-        length(get_time_steps(container));
+        String(time_series_name);
         interval = interval,
         resolution = resolution,
     )
+    return _initial_values(
+        reader,
+        component,
+        get_initial_time(container),
+        length(get_time_steps(container)),
+    )
 end
+
+# The reader keeps the window it read, so a repeat read at the initial time is free.
+function _initial_values(
+    reader::IS.ForecastReader,
+    component::IS.InfrastructureSystemsComponent,
+    initial_time::Dates.DateTime,
+    len::Int,
+)
+    IS.read_forecast_window!(reader, initial_time)
+    window = IS.get_forecast_window(reader, IS.get_forecast_entry_index(reader, component))
+    return _copy_window_steps(reader, window, len)
+end
+
+# The reader reuses its buffers at the next read, so the build keeps copies.
+_copy_window_steps(::IS.ForecastReader, window::AbstractVector, len::Int) = window[1:len]
+_copy_window_steps(::IS.ForecastReader, window::AbstractArray, len::Int) =
+    [collect(step) for step in _window_steps(window, len)]
+# A member forecast's window is (time, member): one row of members per step.
+_copy_window_steps(
+    ::IS.ForecastReader{<:Union{IS.Probabilistic, IS.Scenarios}},
+    window::AbstractMatrix,
+    len::Int,
+) = window[1:len, :]
+
+"""
+One window's first `horizon` steps, one per time step. A window's first axis is time; a
+series with value axes holds a small array at each step (say, one value per block and
+product), given as one vector flattened column-major. Steps are views, so nothing is copied.
+"""
+_window_steps(window::AbstractVector, horizon::Int) = view(window, 1:horizon)
+_window_steps(window::AbstractArray, horizon::Int) =
+    (vec(selectdim(window, 1, t)) for t in 1:horizon)
+
+# ponytail: reads the whole reader once per step for each component, so a multi-step static
+# read is O(components × steps) reads; an emulator reads one step, which every component
+# shares. Keep each step's values for the build if a model ever reads many static steps.
+function _initial_values(
+    reader::IS.StaticTimeSeriesReader,
+    component::IS.InfrastructureSystemsComponent,
+    initial_time::Dates.DateTime,
+    len::Int,
+)
+    index = IS.get_static_time_series_entry_index(reader, component)
+    resolution = IS.get_static_time_series_reader_grid(reader).resolution
+    return map(0:(len - 1)) do step
+        IS.read_static_time_series_values!(reader, initial_time + step * resolution)
+        return _static_step_value(IS.get_static_time_series_value(reader, index))
+    end
+end
+
+# A series with value axes holds an array at each step, given flattened as one vector.
+_static_step_value(value) = value
+_static_step_value(value::AbstractArray) = vec(value)
 
 """
 Read `len` time steps of the time series `time_series_name` of `component`, starting at
