@@ -1,9 +1,12 @@
 _param_name(p::Type) = string(nameof(p))
 _param_name(p) = string(p)
 
-"Return the names of the type parameters of `T`. A type parameter that is not a type gives its `string`."
+"""
+Return the names of the type parameters of `T`, without the trailing ones that are a free type
+variable or a unit system, as the keys do. A type parameter that is not a type gives its `string`.
+"""
 function _type_params(::Type{T}) where {T}
-    return String[_param_name(p) for p in Base.unwrap_unionall(T).parameters]
+    return String[_param_name(p) for p in _canonical_params(T)]
 end
 
 _component_parts(::Type{U}) where {U} = _type_params(U)

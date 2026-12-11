@@ -2,6 +2,10 @@ struct LabelTestVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{LabelTestVariable}) = IS.SU
 IOM.quantity_kind(::Type{LabelTestVariable}) = "ActivePower"
 
+struct UnitParamTag end
+struct UnitParamComponent{T, U <: IS.AbstractUnitSystem} <: IS.InfrastructureSystemsComponent end
+struct TagOnlyComponent{T} <: IS.InfrastructureSystemsComponent end
+
 struct LabelTestModel <: IOM.AbstractOptimizationModel end
 struct NoLabelTestModel <: IOM.AbstractOptimizationModel end
 
@@ -64,6 +68,21 @@ IOM.natural_units(::Type{LabelTestVariable}, ::Type{MockComponentType}, ::LabelT
             axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)],
         )
         @test IS.get_quantity_kind(componentless) == "VolumeFlowRate"
+    end
+
+    @testset "dataset meta drops the unit-system parameter of a component type" begin
+        meta(U) = IOM.get_meta(IOM.VariableKey(TestVariableType, U))
+        @test meta(UnitParamComponent{UnitParamTag}) == "UnitParamTag"
+        @test meta(UnitParamComponent{UnitParamTag, IS.SystemBaseUnit}) == "UnitParamTag"
+        @test meta(TagOnlyComponent{UnitParamTag}) == "UnitParamTag"
+        @test meta(MockComponentType) == ""
+        @test !occursin("AbstractUnitSystem", meta(UnitParamComponent{UnitParamTag}))
+        pair = IOM.VariableKey(
+            TestVariableType,
+            IOM.ComponentPairKey{UnitParamComponent{UnitParamTag}, MockComponentType},
+        )
+        @test !occursin("AbstractUnitSystem", IOM.get_meta(pair))
+        @test startswith(IOM.get_meta(pair), "UnitParamTag")
     end
 
     @testset "pair key component type" begin
