@@ -261,6 +261,7 @@ _rebuild_with_value_curve(c::IS.EnergyInputCurve, vc) = IS.EnergyInputCurve(;
     power_units = IS.get_power_units(c),
     energy_input_units = IS.get_energy_input_units(c),
     energy_input_cost = IS.get_energy_input_cost(c),
+    energy_input_cost_units = IS.get_energy_input_cost_units(c),
     energy_input_cost_time_series = IS.get_energy_input_cost_time_series(c),
     energy_input_type = IS.get_energy_input_type(c),
 )

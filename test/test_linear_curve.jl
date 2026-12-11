@@ -384,7 +384,7 @@ end
             IS.LinearCurve(8.0),  # MMBTU/MWh
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            5.0,  # $/MMBTU
+            5.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU
         )
 
         InfrastructureOptimizationModels.add_variable_cost_to_objective!(
@@ -431,11 +431,10 @@ end
             IS.LinearCurve(8.0),
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            2.0,
+            2.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(0.0),
             IS.LinearCurve(0.0),
-            IS.EnergyInputType.HEAT,
-        )
+            IS.EnergyInputType.HEAT)
         @test IOM.energy_input_cost_expression(heat_curve) == IOM.HeatCostExpression
         @test IOM.energy_input_consumption_expression(heat_curve) ==
               IOM.HeatConsumptionExpression
@@ -472,10 +471,10 @@ end
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
             IS.TimeSeriesKey{IS.SingleTimeSeries{Float64}}(1),
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.LinearCurve(0.0),
             IS.LinearCurve(0.0),
-            IS.EnergyInputType.HEAT,
-        )
+            IS.EnergyInputType.HEAT)
         @test_throws r"only FUEL inputs take a time series price" InfrastructureOptimizationModels.add_variable_cost_to_objective!(
             container,
             TestActivePowerVariable,
@@ -547,6 +546,7 @@ end
             IS.SystemBaseUnit(),  # already normalized
             IS.CommodityUnits.MMBtu,
             ts_key,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
         )
 
         IOM.add_variable_cost_to_objective!(
