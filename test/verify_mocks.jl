@@ -36,7 +36,7 @@ get_available(gen)
 get_bus(gen)
 get_base_power(gen)
 get_operation_cost(gen)
-IS.get_fuel_cost(gen)
+IS.get_energy_input_cost(gen)
 
 # MockRenewableGen
 renewable = MockRenewableGen("wind1", true, bus, 50.0)

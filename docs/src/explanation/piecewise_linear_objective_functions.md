@@ -42,7 +42,7 @@ formulation.
 ```mermaid
 flowchart LR
     subgraph PSY ["PowerSystems (PSY)"]
-        CC["CostCurve / FuelCurve"]
+        CC["CostCurve / EnergyInputCurve"]
         MBC["MarketBidCost"]
         IEC["ImportExportCost"]
     end
@@ -77,7 +77,7 @@ flowchart LR
 
 ## Lambda Formulation (Convex Combination)
 
-Used by `CostCurve{PiecewisePointCurve}` and `FuelCurve{PiecewisePointCurve}`.
+Used by `CostCurve{PiecewisePointCurve}` and `EnergyInputCurve{PiecewisePointCurve}`.
 
 The lambda formulation assigns a weight ``\lambda_i`` to each **breakpoint**. The
 operating point and cost are expressed as a weighted average of the breakpoint values.
@@ -159,6 +159,7 @@ include a ``P_{\min}`` offset:
 | [`add_pwl_linking_constraint!`](@ref)       | Links power variable to weighted breakpoints                |
 | [`add_pwl_normalization_constraint!`](@ref) | Ensures ``\sum \lambda_i = u``                              |
 | [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves                   |
+| [`add_manual_sos2_constraint!`](@ref)       | Adds SOS2 adjacency with binaries, so MILP duals work       |
 | [`add_variable_cost_to_objective!`](@ref)   | Entry point — orchestrates variables, constraints, and cost |
 
 ## Delta Formulation (Incremental / Block)
@@ -306,7 +307,7 @@ it is not exported.
 | **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``   | ``C = \sum m_k \, \delta_k``                                   |
 | **Adjacency rule**   | Must be enforced explicitly (SOS2) | Often automatic (convex case)                                  |
 | **Binary variables** | Usually needed (non-convex)        | Often not needed (convex case)                                 |
-| **Used by**          | `CostCurve`, `FuelCurve`           | Static and time series incremental curves (market bids in POM) |
+| **Used by**          | `CostCurve`, `EnergyInputCurve`    | Static and time series incremental curves (market bids in POM) |
 
 ## When Does the Choice Matter?
 
@@ -326,7 +327,7 @@ The following table summarizes which cost data types route to which PWL formulat
 | Cost Data Type                                   | Formulation        | Notes                                                         |
 |:------------------------------------------------ |:------------------ |:------------------------------------------------------------- |
 | `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                                     |
-| `FuelCurve{PiecewisePointCurve}`                 | Lambda             | Fuel consumption curve x fuel price                           |
+| `EnergyInputCurve{PiecewisePointCurve}`          | Lambda             | Fuel consumption curve x fuel price                           |
 | `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first                      |
 | `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first                      |
 | `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying                          |

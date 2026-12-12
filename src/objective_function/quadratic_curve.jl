@@ -6,7 +6,8 @@ function _add_quadraticcurve_variable_term_to_model!(
     proportional_term_per_unit::Float64,
     quadratic_term_per_unit::Float64,
     time_period::Int,
-) where {T <: VariableType, V <: IS.InfrastructureSystemsComponent}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, V <: IS.InfrastructureSystemsComponent, E <: CostExpressions}
     dt = get_resolution_in_hours(container)
     name = get_name(component)
     var = get_variable(container, T, V)[name, time_period]
@@ -19,11 +20,11 @@ function _add_quadraticcurve_variable_term_to_model!(
         # add_cost_to_expression! handles ConstituentCostExpression -> ProductionCostExpression
         # propagation via _propagate_to_production_cost!.
         add_cost_to_expression!(
-            container, FuelCostExpression, q_cost, V, name, time_period)
+            container, E, q_cost, V, name, time_period)
     else
         add_cost_term_invariant!(
             container, var, proportional_term_per_unit * dt,
-            FuelCostExpression, V, name, time_period)
+            E, V, name, time_period)
     end
     return
 end
@@ -36,7 +37,8 @@ function _add_quadraticcurve_variable_cost!(
     component::IS.InfrastructureSystemsComponent,
     proportional_term_per_unit::Vector{Float64},
     quadratic_term_per_unit::Vector{Float64},
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     bounds = get_variable_cost_bounds(T, component, U)
     for t in get_time_steps(container)
         _check_quadratic_monotonicity(
@@ -53,6 +55,7 @@ function _add_quadraticcurve_variable_cost!(
             proportional_term_per_unit[t],
             quadratic_term_per_unit[t],
             t,
+            E,
         )
     end
     return
@@ -66,7 +69,8 @@ function _add_quadraticcurve_variable_cost!(
     component::IS.InfrastructureSystemsComponent,
     proportional_term_per_unit::Float64,
     quadratic_term_per_unit::Float64,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     bounds = get_variable_cost_bounds(T, component, U)
     _check_quadratic_monotonicity(get_name(component),
         quadratic_term_per_unit,
@@ -82,6 +86,7 @@ function _add_quadraticcurve_variable_cost!(
             proportional_term_per_unit,
             quadratic_term_per_unit,
             t,
+            E,
         )
     end
     return
@@ -161,7 +166,8 @@ function _add_fuel_quadratic_variable_cost!(
     proportional_fuel_curve::Float64,
     quadratic_fuel_curve::Float64,
     fuel_cost::Float64,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    ::Type{E} = FuelCostExpression,
+) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     _add_quadraticcurve_variable_cost!(
         container,
         T,
@@ -169,6 +175,7 @@ function _add_fuel_quadratic_variable_cost!(
         component,
         proportional_fuel_curve * fuel_cost,
         quadratic_fuel_curve * fuel_cost,
+        E,
     )
 end
 
@@ -180,6 +187,7 @@ function _add_fuel_quadratic_variable_cost!(
     proportional_fuel_curve::Float64,
     quadratic_fuel_curve::Float64,
     fuel_cost::IS.TimeSeriesKey,
+    ::Type{FuelCostExpression} = FuelCostExpression,
 ) where {T <: VariableType}
     _add_time_varying_fuel_variable_cost!(container, T, component, fuel_cost)
 end
@@ -203,16 +211,17 @@ linear cost term `sum(variable)*cost_data[2]`
 * container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
 * var_key::VariableKey: The variable name
 * component_name::String: The component_name of the variable container
-* cost_component::IS.FuelCurve{IS.QuadraticCurve} : container for quadratic factors
+* cost_component::IS.EnergyInputCurve{IS.QuadraticCurve} : container for quadratic factors
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
     ::Type{T},
     component::IS.InfrastructureSystemsComponent,
-    cost_function::IS.FuelCurve{IS.QuadraticCurve},
+    cost_function::IS.EnergyInputCurve{IS.QuadraticCurve},
     ::Type{U},
     units_scaling_multiplier::Float64,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    _check_time_varying_energy_input_cost(component, cost_function)
     value_curve = IS.get_value_curve(cost_function)
     cost_component = IS.get_function_data(value_curve)
     quadratic_term = IS.get_quadratic_term(cost_component)
@@ -221,11 +230,11 @@ function add_variable_cost_to_objective!(
         get_proportional_cost_per_system_unit(proportional_term, units_scaling_multiplier)
     quadratic_term_per_unit =
         get_quadratic_cost_per_system_unit(quadratic_term, units_scaling_multiplier)
-    # Exactly one of the FuelCurve's fixed/time-series fuel cost fields is set.
+    # Exactly one of the EnergyInputCurve's fixed/time-series fuel cost fields is set.
     fuel_cost = if IS.is_time_series_backed(cost_function)
-        IS.get_fuel_cost_time_series(cost_function)
+        IS.get_energy_input_cost_time_series(cost_function)
     else
-        IS.get_fuel_cost(cost_function)
+        IS.get_energy_input_cost(cost_function)
     end
     # No objective_function_multiplier: there is no negative cost for fuel curves
     # (matches the linear fuel path).
@@ -237,6 +246,7 @@ function add_variable_cost_to_objective!(
         proportional_term_per_unit,
         quadratic_term_per_unit,
         fuel_cost,
+        energy_input_cost_expression(cost_function),
     )
     return
 end
