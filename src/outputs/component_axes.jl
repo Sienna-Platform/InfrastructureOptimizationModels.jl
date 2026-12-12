@@ -40,7 +40,7 @@ function _resolve_labels!(
     labels::Vector{String},
 ) where {U}
     return get!(reg.resolved, (U, labels)) do
-        (resolved_ids, names) = resolve_component_axis(sys, U, labels)
+        (resolved_ids, names) = resolve_ids_and_names(sys, U, labels)
         _check_resolved(string(nameof(U)), resolved_ids, names, labels)
         return (Vector{Int64}(resolved_ids), names)
     end
@@ -50,7 +50,7 @@ function _check_resolved(axis::String, ids, names, labels::Vector{String})
     if length(names) != length(labels) || (!isempty(ids) && length(ids) != length(labels))
         throw(
             ArgumentError(
-                "resolve_component_axis for $axis returned $(length(ids)) ids and " *
+                "resolve_ids_and_names for $axis returned $(length(ids)) ids and " *
                 "$(length(names)) names for $(length(labels)) labels.",
             ),
         )
@@ -93,6 +93,18 @@ function register_component_axis!(
     if !is_encoded(labels)
         (ids, names) = _resolve_labels!(reg, sys, U, labels)
     end
+    return _register_axis!(reg, U, ids, names, dataset_name, position)
+end
+
+function _register_axis!(
+    reg::AxisRegistry,
+    ::Type{U},
+    ids::Vector{Int64},
+    names::Vector{String},
+    dataset_name::String,
+    position::Int,
+) where {U}
+    labels = names
     has_ids = !isempty(ids)
     id_matrix = _id_matrix(ids)
     label_matrix = reshape(names, 1, :)
@@ -172,11 +184,47 @@ function dataset_axes!(
             register_component_axis!(reg, sys, type, column, dataset_name, position),
         )
     end
-    extra = labels[(length(types) + 1):end]
+    append!(axis_names, _extra_axes!(reg, length(types), labels, dataset_name))
+    return axis_names
+end
+
+function _extra_axes!(
+    reg::AxisRegistry,
+    offset::Int,
+    labels::Vector{Vector{String}},
+    dataset_name::String,
+)
+    extra = labels[(offset + 1):end]
+    axis_names = String[]
     for (j, column) in enumerate(extra)
-        i = length(types) + j
-        label_axis_name = _label_axis_name(dataset_name, i, length(extra))
+        label_axis_name = _label_axis_name(dataset_name, offset + j, length(extra))
         push!(axis_names, register_label_axis!(reg, column, label_axis_name, dataset_name))
     end
+    return axis_names
+end
+
+"""
+Add the axes of a groups dataset to `reg`: a component axis of the first type of `key` with no
+ids for the first label vector, then the label axes of `dataset_axes!` for the others. IS
+requires a component axis for a dataset with a component type. Return the axis names.
+"""
+function group_axes!(
+    reg::AxisRegistry,
+    key::OptimizationContainerKey{T, U},
+    labels::Vector{Vector{String}},
+    dataset_name::String,
+) where {T, U}
+    type = first(_axis_types(U))
+    axis_names = String[
+        _register_axis!(
+        reg,
+        type,
+        Int64[],
+        first(labels),
+        dataset_name * "_" * GROUPS_META,
+        1,
+    ),
+    ]
+    append!(axis_names, _extra_axes!(reg, 1, labels, dataset_name))
     return axis_names
 end

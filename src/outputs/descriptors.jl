@@ -1,21 +1,12 @@
-"""
-Return the ids and the component names of the `labels` of type `U` in `sys`, in the order of
-`labels`. An empty id vector gives a label-only axis. A system type extends this.
-"""
-function resolve_component_axis(sys, ::Type{U}, labels::Vector{String}) where {U}
-    throw(
-        ArgumentError(
-            "resolve_component_axis is not implemented for system type $(typeof(sys)).",
-        ),
-    )
-end
-
 _param_name(p::Type) = string(nameof(p))
 _param_name(p) = string(p)
 
-"Return the names of the type parameters of `T`. A type parameter that is not a type gives its `string`."
+"""
+Return the names of the type parameters of `T`, without the trailing ones that are a free type
+variable or a unit system, as the keys do. A type parameter that is not a type gives its `string`.
+"""
 function _type_params(::Type{T}) where {T}
-    return String[_param_name(p) for p in Base.unwrap_unionall(T).parameters]
+    return String[_param_name(p) for p in _canonical_params(T)]
 end
 
 _component_parts(::Type{U}) where {U} = _type_params(U)
@@ -40,29 +31,100 @@ function get_meta(key::OptimizationContainerKey{T, U}) where {T, U}
     return _dataset_meta(T, U, key.meta)
 end
 
+"The meta suffix of the dataset that holds the rows of `non_component_labels`."
+const GROUPS_META = "groups"
+
 "Return the tuple of component types that form the axes of component type `U`."
 _axis_types(::Type{U}) where {U} = (U,)
 _axis_types(::Type{ComponentPairKey{A, B}}) where {A, B} = (A, B)
 
-"Return the `IS.OutputDataset` of `key`. The first axis type of `U` gives the component type."
+"""
+Return the `IS.OutputDataset` of `key`. The first axis type of `U` gives the component type.
+`model` selects the output traits through the 3-argument trait methods. The method with no
+`model` uses the 1-argument traits.
+"""
 function dataset_descriptor(
-    key::OptimizationContainerKey{T, U};
+    key::OptimizationContainerKey{T, U},
+    model;
     axes::Vector{<:IS.OutputAxis},
 ) where {T, U}
     return _dataset_descriptor(
         T,
+        U,
         string(nameof(first(_axis_types(U)))),
         get_meta(key),
         axes,
+        model,
     )
+end
+
+function dataset_descriptor(
+    key::OptimizationContainerKey;
+    axes::Vector{<:IS.OutputAxis},
+)
+    return dataset_descriptor(key, nothing; axes = axes)
 end
 
 "Return the `IS.OutputDataset` of `key` for a dataset that has no component."
 function dataset_descriptor_componentless(
-    key::OptimizationContainerKey{T, U};
+    key::OptimizationContainerKey{T, U},
+    model;
     axes::Vector{<:IS.OutputAxis},
 ) where {T, U}
-    return _dataset_descriptor(T, "", get_meta(key), axes)
+    return _dataset_descriptor(T, U, "", get_meta(key), axes, model)
+end
+
+function dataset_descriptor_componentless(
+    key::OptimizationContainerKey;
+    axes::Vector{<:IS.OutputAxis},
+)
+    return dataset_descriptor_componentless(key, nothing; axes = axes)
+end
+
+"""
+Return the `IS.OutputDataset` of the rows of `key` that `non_component_labels` selects. It has
+the component type of `dataset_descriptor(key, model; axes)` and the meta of `key` joined
+with `groups`.
+"""
+function dataset_descriptor_groups(
+    key::OptimizationContainerKey{T, U},
+    model;
+    axes::Vector{<:IS.OutputAxis},
+) where {T, U}
+    meta = join(filter(!isempty, [get_meta(key), GROUPS_META]), "_")
+    return _dataset_descriptor(
+        T,
+        U,
+        string(nameof(first(_axis_types(U)))),
+        meta,
+        axes,
+        model,
+    )
+end
+
+"""
+Return the `IS.OutputDataset` of the key types `T` and `U`. The traits of `T`, `U`, and
+`model` give the container, quantity kind, and units.
+"""
+function _dataset_descriptor(
+    ::Type{T},
+    ::Type{U},
+    component_type::String,
+    meta::String,
+    axes::Vector{<:IS.OutputAxis},
+    model,
+) where {T <: OptimizationKeyType, U}
+    unit_system = output_unit_system(T, U, model)
+    return IS.dataset_descriptor(
+        container_name(T),
+        string(nameof(T)),
+        component_type,
+        meta,
+        axes;
+        quantity_kind = quantity_kind(T, U, model),
+        unit_system = unit_system,
+        natural_units = _natural_units(unit_system, T, U, model),
+    )
 end
 
 "Return the `IS.OutputDataset` of the key type `T`. The key type traits give the container, quantity kind, and units."
@@ -72,17 +134,7 @@ function _dataset_descriptor(
     meta::String,
     axes::Vector{<:IS.OutputAxis},
 ) where {T <: OptimizationKeyType}
-    unit_system = output_unit_system(T)
-    return IS.dataset_descriptor(
-        container_name(T),
-        string(nameof(T)),
-        component_type,
-        meta,
-        axes;
-        quantity_kind = quantity_kind(T),
-        unit_system = unit_system,
-        natural_units = _natural_units(unit_system, T),
-    )
+    return _dataset_descriptor(T, Nothing, component_type, meta, axes, nothing)
 end
 
 "Return the model type name that the outputs metadata stores for a store."
@@ -138,6 +190,85 @@ function settings_dict(settings::Settings, base_power::Float64)
     )
     _add_optimizer!(dict, get_optimizer(settings))
     return dict
+end
+
+"""
+Return the extra scalar settings that the outputs metadata of `model` stores. The default
+is empty. A domain package adds a method for its model type. Each value must be a string,
+a number, or a `Bool`. A key in `RESERVED_OUTPUT_SETTINGS` is an error.
+"""
+function output_settings(::AbstractOptimizationModel)
+    return Dict{String, Any}()
+end
+
+"The setting keys that IOM writes. `output_settings` must not use them."
+const RESERVED_OUTPUT_SETTINGS =
+    ("horizon", "interval", "resolution", "base_power", "optimizer")
+
+"""
+Return the attachments that the outputs artifact of `model` declares, as a
+`Vector{IS.OutputAttachment}`. The default is empty. A domain package adds a method for
+its model type.
+"""
+function output_attachments(::AbstractOptimizationModel)
+    return IS.OutputAttachment[]
+end
+
+"""
+Write the declared `attachment` of `model` into `group`. A domain package must add a method
+for each attachment that its `output_attachments` method declares.
+"""
+function write_output_attachment!(
+    group::HDF5.Group,
+    model::AbstractOptimizationModel,
+    attachment::IS.OutputAttachment,
+)
+    throw(
+        ArgumentError(
+            "No write_output_attachment! method for attachment \"$(IS.get_name(attachment))\" of model type $(nameof(typeof(model))).",
+        ),
+    )
+end
+
+"""
+Return the callable that checks the JSON form of the outputs document of `model`. IS passes
+it as `check` to the outputs writer and calls it with the document. A domain package must
+add a method for its model type. The default throws an `ArgumentError`.
+"""
+function output_document_check(model::AbstractOptimizationModel)
+    throw(
+        ArgumentError(
+            "No output_document_check method for model type $(nameof(typeof(model))). Define IOM.output_document_check for it.",
+        ),
+    )
+end
+
+"""
+Return the labels of the first component axis of `key` that are not component names. The
+default is empty. A domain package adds a method for its model and key types. When a label
+of the axis is in the set, the outputs artifact stores the rows with these labels in a second
+dataset, on a label axis with no ids. The meta of that dataset ends with `groups`.
+"""
+function non_component_labels(model, key::OptimizationContainerKey)
+    return Set{String}()
+end
+
+"""
+Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
+`RESERVED_OUTPUT_SETTINGS` or is already in `dict`.
+"""
+function add_output_settings!(dict::Dict{String, Any}, model::AbstractOptimizationModel)
+    for (key, value) in output_settings(model)::Dict{String, Any}
+        if key in RESERVED_OUTPUT_SETTINGS || haskey(dict, key)
+            throw(
+                ArgumentError(
+                    "output_settings of model type $(nameof(typeof(model))) sets the key \"$key\", which IOM writes. Use a different key.",
+                ),
+            )
+        end
+        dict[key] = value
+    end
+    return
 end
 
 "Return `name` in lower snake case. Each character outside `[a-z0-9]` becomes `_`."

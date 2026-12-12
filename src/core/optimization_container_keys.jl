@@ -71,10 +71,12 @@ _is_abstract_component(::Type{U}) where {U} = isabstracttype(U)
 _is_abstract_component(::Type{ComponentPairKey{A, B}}) where {A, B} =
     isabstracttype(A) || isabstracttype(B)
 
-function _canonical_type(::Type{U}) where {U <: InfrastructureSystemsType}
+# The type parameters of `U` without the trailing ones that are a free `TypeVar` or a unit
+# system. A key and a dataset meta both name a type by these parameters.
+function _canonical_params(::Type{U}) where {U}
     base = U isa UnionAll ? Base.unwrap_unionall(U) : U
-    base isa DataType || return U
-    params = collect(base.parameters)
+    base isa DataType || return Any[]
+    params = collect(Any, base.parameters)
     n = length(params)
     while n > 0 && (
         params[n] isa TypeVar ||
@@ -82,8 +84,14 @@ function _canonical_type(::Type{U}) where {U <: InfrastructureSystemsType}
     )
         n -= 1
     end
-    n == length(params) && return U
-    kept = params[1:n]
+    return params[1:n]
+end
+
+function _canonical_type(::Type{U}) where {U <: InfrastructureSystemsType}
+    base = U isa UnionAll ? Base.unwrap_unionall(U) : U
+    base isa DataType || return U
+    kept = _canonical_params(U)
+    length(kept) == length(base.parameters) && return U
     return isempty(kept) ? base.name.wrapper : base.name.wrapper{kept...}
 end
 

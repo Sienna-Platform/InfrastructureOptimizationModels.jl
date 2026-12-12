@@ -23,6 +23,31 @@ function natural_units(::Type{T}) where {T <: OptimizationKeyType}
 end
 
 """
+Return `output_unit_system(T)` for the key types `T` and `U` and the model `model`. A domain
+package adds a method to change the unit system with the model, for example with the
+formulation of a device.
+"""
+function output_unit_system(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+    return output_unit_system(T)
+end
+
+"""
+Return `quantity_kind(T)` for the key types `T` and `U` and the model `model`. See
+`output_unit_system(T, U, model)`.
+"""
+function quantity_kind(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+    return quantity_kind(T)
+end
+
+"""
+Return `natural_units(T)` for the key types `T` and `U` and the model `model`. See
+`output_unit_system(T, U, model)`. The descriptor calls it only when the unit system is `IS.NU`.
+"""
+function natural_units(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+    return natural_units(T)
+end
+
+"""
 Return the name of the output container that stores values of an output key type.
 """
 function container_name end
@@ -36,8 +61,56 @@ function container_name(::Type{T}) where {T <: InitialConditionType}
     throw(ArgumentError("$T is an initial condition: it has no output container."))
 end
 
-_natural_units(::IS.NaturalUnit, ::Type{T}) where {T} = natural_units(T)
-_natural_units(::Any, ::Type) = ""
+function _natural_units(::IS.NaturalUnit, ::Type{T}, ::Type{U}, model) where {T, U}
+    return natural_units(T, U, model)
+end
+_natural_units(::Any, ::Type, ::Type, ::Any) = ""
+
+"""
+Check the output traits of every key in `keys` that writes a dataset, for the model `model`.
+Return `nothing` when none is missing. Otherwise throw one `ArgumentError` that lists each key
+type with each trait it lacks. `natural_units` is checked only for keys whose unit system is
+`IS.NU`.
+"""
+function check_output_traits(keys, model)
+    missing_traits = Dict{String, Vector{String}}()
+    for key in keys
+        writes_output_dataset(key) || continue
+        T = get_entry_type(key)
+        U = get_component_type(key)
+        unit_system = nothing
+        for (trait, check) in (
+            ("output_unit_system", () -> (unit_system = output_unit_system(T, U, model))),
+            ("quantity_kind", () -> quantity_kind(T, U, model)),
+            ("natural_units", () -> unit_system == IS.NU && natural_units(T, U, model)),
+        )
+            try
+                check()
+            catch e
+                e isa ArgumentError || rethrow()
+                traits = get!(missing_traits, string(nameof(T)), String[])
+                trait in traits || push!(traits, trait)
+            end
+        end
+    end
+    isempty(missing_traits) && return nothing
+    lines = [
+        "  $type: $(join(traits, ", "))" for (type, traits) in sort!(collect(missing_traits))
+    ]
+    throw(
+        ArgumentError(
+            "These output key types lack output traits:\n" * join(lines, "\n"),
+        ),
+    )
+end
+
+"""
+Check the output traits of every key of the model's container. Call it before a solve whose
+results are written as an outputs artifact; a model that writes none need not have the traits.
+"""
+function check_output_traits(model::AbstractOptimizationModel)
+    return check_output_traits(get_container_keys(get_optimization_container(model)), model)
+end
 
 # Output unit traits of the key types that IOM defines.
 # Allowed natural units: SiennaSchemas/Core/units.json.
