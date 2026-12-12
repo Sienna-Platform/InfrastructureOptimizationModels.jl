@@ -104,6 +104,14 @@ function check_output_traits(keys, model)
     )
 end
 
+"""
+Check the output traits of every key of the model's container. Call it before a solve whose
+results are written as an outputs artifact; a model that writes none need not have the traits.
+"""
+function check_output_traits(model::AbstractOptimizationModel)
+    return check_output_traits(get_container_keys(get_optimization_container(model)), model)
+end
+
 # Output unit traits of the key types that IOM defines.
 # Allowed natural units: SiennaSchemas/Core/units.json.
 
