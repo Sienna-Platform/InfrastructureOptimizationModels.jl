@@ -1,13 +1,13 @@
 # SOS2-based piecewise linear approximation of x² for use in constraints.
 # Uses manually-implemented SOS2 adjacency via binary variables and linear constraints.
 
-"Binary segment-selection variables (z) for manual SOS2 quadratic approximation."
+"Binary segment-selection variables (z) of a manual SOS2, one per segment."
 struct ManualSOS2BinaryVariable <: SparseVariableType end
-"Ensures exactly one segment is active (∑zⱼ = 1) in manual SOS2 quadratic approximation."
+"Selects the active segment of a manual SOS2: ∑zⱼ equals the on status, 1 in the quadratic approximation."
 struct ManualSOS2SegmentSelectionConstraint <: ConstraintType end
 "Expression for the segment selection sum Σ z_j in manual SOS2 quadratic approximation."
 struct ManualSOS2SegmentSelectionExpression <: ExpressionType end
-"Links active segment to lambda variables."
+"Keeps the nonzero weights of a manual SOS2 on the segment its binaries select."
 struct ManualSOS2AdjacencyConstraint <: ConstraintType end
 
 """

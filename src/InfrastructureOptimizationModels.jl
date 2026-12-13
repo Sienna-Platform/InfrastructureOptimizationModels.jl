@@ -205,6 +205,7 @@ export add_pwl_variables_delta!
 export add_pwl_linking_constraint!
 export add_pwl_normalization_constraint!
 export add_pwl_sos2_constraint!
+export add_manual_sos2_constraint!
 export get_pwl_cost_expression_delta
 
 ## Outputs interfaces
@@ -474,6 +475,9 @@ export FixedCostExpression
 export VOMCostExpression
 export CurtailmentCostExpression
 export FuelConsumptionExpression
+export HeatConsumptionExpression
+export HeatCostExpression
+export EnergyInputConsumptionExpression
 export ActivePowerRangeExpressionLB
 export ActivePowerRangeExpressionUB
 export PostContingencyBranchFlow
@@ -659,7 +663,7 @@ include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex c
 include("objective_function/objective_function_pwl_delta.jl")  # delta/incremental block PWL
 
 # Cost-data-specific mapping to PWL formulations
-include("objective_function/piecewise_linear.jl")    # CostCurve/FuelCurve → lambda PWL
+include("objective_function/piecewise_linear.jl")    # CostCurve/EnergyInputCurve → lambda PWL
 include("objective_function/value_curve_cost.jl")    # ValueCurve → delta PWL
 
 # Quadratic approximations (PWL via SOS2)

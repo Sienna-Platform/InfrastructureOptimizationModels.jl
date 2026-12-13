@@ -367,7 +367,7 @@ end
         @test coefs[:NATURAL_UNITS] ≈ rate * system_base atol = 1e-10
     end
 
-    @testset "add_variable_cost_to_objective! with FuelCurve{LinearCurve}" begin
+    @testset "add_variable_cost_to_objective! with EnergyInputCurve{LinearCurve}" begin
         time_steps = 1:3
         device = make_mock_thermal("gen1"; base_power = 50.0)
         container = setup_container_with_variables(
@@ -376,15 +376,15 @@ end
             resolution = Dates.Hour(1),
         )
 
-        # FuelCurve: fuel consumption rate (MMBTU/MWh) × fuel cost ($/MMBTU)
+        # EnergyInputCurve: fuel consumption rate (MMBTU/MWh) × fuel cost ($/MMBTU)
         # Linear fuel consumption: 8.0 MMBTU/MWh
         # Fuel cost: 5.0 $/MMBTU
         # Total cost: 8.0 * 5.0 = 40.0 $/MWh
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             IS.LinearCurve(8.0),  # MMBTU/MWh
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            5.0,  # $/MMBTU
+            5.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU
         )
 
         InfrastructureOptimizationModels.add_variable_cost_to_objective!(
@@ -413,7 +413,83 @@ end
         )
     end
 
-    @testset "FuelCurve{LinearCurve} time-variant fuel cost adds to variant objective" begin
+    @testset "EnergyInputCurve with a HEAT input prices into HeatCostExpression" begin
+        time_steps = 1:3
+        device = make_mock_thermal("gen1"; base_power = 50.0)
+        container = setup_container_with_variables(
+            time_steps, device; resolution = Dates.Hour(1))
+        for E in (IOM.FuelCostExpression, IOM.HeatCostExpression)
+            IOM.add_expression_container!(
+                container,
+                E,
+                MockThermalGen,
+                ["gen1"],
+                time_steps,
+            )
+        end
+        heat_curve = IS.EnergyInputCurve(
+            IS.LinearCurve(8.0),
+            IS.NaturalUnit(),
+            IS.CommodityUnits.MMBtu,
+            2.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.LinearCurve(0.0),
+            IS.LinearCurve(0.0),
+            IS.EnergyInputType.HEAT)
+        @test IOM.energy_input_cost_expression(heat_curve) == IOM.HeatCostExpression
+        @test IOM.energy_input_consumption_expression(heat_curve) ==
+              IOM.HeatConsumptionExpression
+        InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            container,
+            TestActivePowerVariable,
+            device,
+            heat_curve,
+            TestLinearFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(heat_curve),
+            ),
+        )
+        expected_coef = 8.0 * 100.0 * 2.0 * 1.0
+        @test verify_objective_coefficients(
+            container, TestActivePowerVariable, MockThermalGen, "gen1", expected_coef)
+        power_var = IOM.get_variable(container, TestActivePowerVariable, MockThermalGen)
+        heat_cost = IOM.get_expression(container, IOM.HeatCostExpression, MockThermalGen)
+        fuel_cost = IOM.get_expression(container, IOM.FuelCostExpression, MockThermalGen)
+        for t in time_steps
+            @test JuMP.coefficient(heat_cost["gen1", t], power_var["gen1", t]) ≈
+                  expected_coef
+            @test iszero(JuMP.coefficient(fuel_cost["gen1", t], power_var["gen1", t]))
+        end
+    end
+
+    @testset "EnergyInputCurve with a HEAT input refuses a time series price" begin
+        device = make_mock_thermal("gen1"; base_power = 50.0)
+        container = setup_container_with_variables(1:3, device; resolution = Dates.Hour(1))
+        heat_curve = IS.EnergyInputCurve(
+            IS.LinearCurve(8.0),
+            IS.NaturalUnit(),
+            IS.CommodityUnits.MMBtu,
+            IS.TimeSeriesKey{IS.SingleTimeSeries{Float64}}(1),
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.LinearCurve(0.0),
+            IS.LinearCurve(0.0),
+            IS.EnergyInputType.HEAT)
+        @test_throws r"only FUEL inputs take a time series price" InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            container,
+            TestActivePowerVariable,
+            device,
+            heat_curve,
+            TestLinearFormulation,
+            mock_units_scaling_multiplier(
+                container,
+                device,
+                IS.get_power_units(heat_curve),
+            ),
+        )
+    end
+
+    @testset "EnergyInputCurve{LinearCurve} time-variant fuel cost adds to variant objective" begin
         # When fuel_cost is a TimeSeriesKey, the cost goes to the variant objective
         # and is computed as: FuelConsumptionExpression[name, t] * FuelCostParameter[name, t]
         time_steps = 1:3
@@ -461,15 +537,16 @@ end
             reshape(fuel_prices, 1, :),
         )
 
-        # Create a FuelCurve with a TimeSeriesKey as fuel_cost
+        # Create a EnergyInputCurve with a TimeSeriesKey as fuel_cost
         # Store-minted in production; fabricated here because this path reads the price
         # from the pre-populated FuelCostParameter, never from a store.
         ts_key = IS.TimeSeriesKey{IS.SingleTimeSeries{Float64}}(1)
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             IS.LinearCurve(proportional_term),
             IS.SystemBaseUnit(),  # already normalized
             IS.CommodityUnits.MMBtu,
             ts_key,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
         )
 
         IOM.add_variable_cost_to_objective!(

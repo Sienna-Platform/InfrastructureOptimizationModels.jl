@@ -5,7 +5,7 @@
 # Variables λ_i ∈ [0,1], Σ λ_i = on_status, P = Σ λ_i * P_i,
 # cost = Σ λ_i * C_i.
 #
-# Cost-data-specific mapping (CostCurve/FuelCurve → PiecewiseLinearData)
+# Cost-data-specific mapping (CostCurve/EnergyInputCurve → PiecewiseLinearData)
 # stays in piecewise_linear.jl.
 #
 # Data type relationship:
@@ -460,6 +460,84 @@ function add_pwl_sos2_constraint!(
     jump_model = get_jump_model(container)
     n_points = length(pwl_vars)
     JuMP.@constraint(jump_model, pwl_vars in MOI.SOS2(collect(1:n_points)))
+    return
+end
+
+const MANUAL_SOS2_WEIGHTS_META = "weights"
+
+"""
+Add SOS2 adjacency on existing `weights` of component `name` at step `t` with one binary
+``z_j`` per segment instead of a solver SOS2 set, so fixing the binaries leaves an LP and
+MILP duals work:
+
+```math
+\\sum_j z_j = u, \\quad \\lambda_1 \\le z_1, \\quad \\lambda_i \\le z_{i-1} + z_i,
+\\quad \\lambda_n \\le z_{n-1}
+```
+
+where ``u`` is `on_status`, the value the weights sum to (see [`get_on_status`](@ref)). The
+binaries go in [`ManualSOS2BinaryVariable`](@ref) and the rows in
+[`ManualSOS2SegmentSelectionConstraint`](@ref) and [`ManualSOS2AdjacencyConstraint`](@ref),
+keyed on `C` with `meta`, which keeps them apart from the quadratic approximation's. A
+second call for the same `name`, `t` and `meta` throws.
+
+# Arguments
+
+  - `container::OptimizationContainer`: the optimization container
+  - `::Type{C}`: the component type the rows are keyed on
+  - `name::String`: the component name
+  - `t::Int`: the time step
+  - `weights::Vector{JuMP.VariableRef}`: the breakpoint weights, at least two
+  - `on_status::JuMPOrFloat`: what the weights sum to; the binaries sum to it too
+  - `meta::String`: the container meta, `"weights"` by default
+
+See also [`add_pwl_sos2_constraint!`](@ref), the solver SOS2 form.
+"""
+function add_manual_sos2_constraint!(
+    container::OptimizationContainer,
+    ::Type{C},
+    name::String,
+    t::Int,
+    weights::Vector{JuMP.VariableRef},
+    on_status::JuMPOrFloat;
+    meta::String = MANUAL_SOS2_WEIGHTS_META,
+) where {C <: IS.InfrastructureSystemsComponent}
+    n_points = length(weights)
+    IS.@assert_op n_points >= 2
+    n_bins = n_points - 1
+    jump_model = get_jump_model(container)
+    z_container = lazy_container_addition!(container, ManualSOS2BinaryVariable, C; meta)
+    selection = lazy_container_addition!(
+        container, ManualSOS2SegmentSelectionConstraint, C, String[], Int[];
+        sparse = true, meta)
+    adjacency = lazy_container_addition!(
+        container, ManualSOS2AdjacencyConstraint, C, String[], Int[], Int[];
+        sparse = true, meta)
+    if haskey(selection, (name, t))
+        throw(
+            ArgumentError(
+                "Manual SOS2 rows for $(nameof(C)) $(name) at step $(t) with meta " *
+                "\"$(meta)\" already exist",
+            ),
+        )
+    end
+    z = Vector{JuMP.VariableRef}(undef, n_bins)
+    for j in 1:n_bins
+        z[j] =
+            z_container[name, j, t] = JuMP.@variable(
+                jump_model,
+                base_name = "ManualSOS2Binary_$(C)_{$(name), $(j), $(t)}",
+                binary = true,
+            )
+    end
+    selection[name, t] = JuMP.@constraint(jump_model, sum(z) == on_status)
+    adjacency[name, 1, t] = JuMP.@constraint(jump_model, weights[1] <= z[1])
+    for i in 2:(n_points - 1)
+        adjacency[name, i, t] =
+            JuMP.@constraint(jump_model, weights[i] <= z[i - 1] + z[i])
+    end
+    adjacency[name, n_points, t] =
+        JuMP.@constraint(jump_model, weights[n_points] <= z[n_bins])
     return
 end
 

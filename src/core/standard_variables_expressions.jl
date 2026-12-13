@@ -66,7 +66,11 @@ struct ShutDownCostExpression <: ConstituentCostExpression end
 struct FixedCostExpression <: ConstituentCostExpression end
 struct VOMCostExpression <: ConstituentCostExpression end
 struct CurtailmentCostExpression <: CostExpressions end
-struct FuelConsumptionExpression <: ExpressionType end
+struct HeatCostExpression <: ConstituentCostExpression end
+"Energy a device takes in per time step, filled from its `IS.EnergyInputCurve`."
+abstract type EnergyInputConsumptionExpression <: ExpressionType end
+struct FuelConsumptionExpression <: EnergyInputConsumptionExpression end
+struct HeatConsumptionExpression <: EnergyInputConsumptionExpression end
 struct ActivePowerRangeExpressionLB <: RangeConstraintLBExpressions end
 struct ActivePowerRangeExpressionUB <: RangeConstraintUBExpressions end
 
@@ -90,7 +94,7 @@ struct HVDCPowerBalance <: ExpressionType end
 
 # Output writing configuration for expression types
 should_write_resulting_value(::Type{<:CostExpressions}) = true
-should_write_resulting_value(::Type{FuelConsumptionExpression}) = true
+should_write_resulting_value(::Type{<:EnergyInputConsumptionExpression}) = true
 should_write_resulting_value(::Type{RawACE}) = true
 should_write_resulting_value(::Type{ActivePowerBalance}) = true
 should_write_resulting_value(::Type{ReactivePowerBalance}) = true
