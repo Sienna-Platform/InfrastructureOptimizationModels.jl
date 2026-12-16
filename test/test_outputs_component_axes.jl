@@ -131,30 +131,17 @@ end
         @test isempty(reg.resolved)
     end
 
-    @testset "encoded labels fail" begin
-        reg = _test_registry()
-        err = _axis_error(
-            () -> IOM.register_component_axis!(
-                reg, sys, MockComponentType, ["s1__g1", "s1__g2"],
-                "TestVariableType__MockComponentType",
-            ),
-        )
-        @test err isa ArgumentError
-        @test occursin("TestVariableType__MockComponentType", err.msg)
-        @test occursin("s1__g1", err.msg)
-        @test isempty(reg.axes)
-    end
-
-    @testset "mixed labels resolve by name" begin
-        @test IOM.is_encoded(["s1__g1", "s1__g2"])
-        @test !IOM.is_encoded(["g1", "g2"])
-        @test !IOM.is_encoded(["s1__g1", "g2"])
+    @testset "labels with the delimiter resolve by name" begin
         reg = _test_registry()
         k = IOM.register_component_axis!(
-            reg, sys, MockComponentType, ["s1__g1", "g2"], "d",
+            reg, sys, MockComponentType, ["s1__g1", "s1__g2"], "d",
         )
         @test IS.get_ids(reg.data[("m", k)]) == [1 2]
-        @test IS.get_labels(reg.data[("m", k)]) == ["s1__g1" "g2"]
+        @test IS.get_labels(reg.data[("m", k)]) == ["s1__g1" "s1__g2"]
+        k = IOM.register_component_axis!(
+            _test_registry(), sys, MockComponentType, ["s1__g1", "g2"], "d",
+        )
+        @test k == "MockComponentType"
     end
 
     @testset "resolver result length mismatch fails" begin
@@ -221,6 +208,64 @@ end
         array = DenseAxisArray(zeros(2, 4, 3), ["g1", "g2"], 1:4, ["s1", "s2", "s3"])
         index = IOM.OutputIndex((MockComponentType, IOM.LabelPosition("step")), 2)
         @test IOM.column_labels(array, index) == [["g1", "g2"], ["s1", "s2", "s3"]]
+    end
+
+    @testset "sparse entry axes" begin
+        reg = _test_registry()
+        pair = IOM.OutputIndex((MockService, MockComponentType), 3)
+        layout = IOM.SparseEntry(
+            3,
+            ["s1__g1", "s1__g2", "s2__g1"],
+            [["s1", "g1"], ["s1", "g2"], ["s2", "g1"]],
+        )
+        (names, scatter) = IOM.dataset_axes!(reg, sys, pair, _NO_QUALIFIERS, layout, "d")
+        @test names == ["MockService__MockComponentType"]
+        @test scatter.shape == [3]
+        @test scatter.cells == [1, 2, 3]
+        data = reg.data[("m", only(names))]
+        @test IS.get_ids(data) == [101 101 102; 1 2 1]
+
+        labeled = IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+        layout = IOM.SparseEntry(
+            3,
+            ["g1__1", "g1__2", "g2__1"],
+            [["g1", "1"], ["g1", "2"], ["g2", "1"]],
+        )
+        (names, scatter) =
+            IOM.dataset_axes!(reg, sys, labeled, _NO_QUALIFIERS, layout, "d2")
+        @test names == ["MockComponentType", "tranche"]
+        @test scatter.shape == [2, 2]
+        @test scatter.cells == [1, 3, 2]
+    end
+
+    @testset "sparse entry puts the entity first and needs a component position" begin
+        reg = _test_registry()
+        meaning = IOM.KeyEntityQualifiers(
+            MockReserve{MockUp}(
+                "r",
+                1.0,
+                Any[],
+                IS.InfrastructureSystemsInternal(; id = 7),
+            ),
+            Dict{String, String}(),
+        )
+        layout = IOM.SparseEntry(3, ["g1__1"], [["g1", "1"]])
+        index = IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+        (names, _) = IOM.dataset_axes!(reg, sys, index, meaning, layout, "d")
+        axis = reg.axes[first(names)]
+        @test [IS.get_component_type(c) for c in IS.get_columns(axis)] ==
+              ["MockReserve", "MockComponentType"]
+        @test IS.get_ids(reg.data[("m", first(names))]) == reshape([7, 1], 2, 1)
+
+        only_labels = IOM.OutputIndex((IOM.LabelPosition("a"), IOM.LabelPosition("b")), 3)
+        err = _axis_error(
+            () -> IOM.dataset_axes!(
+                _test_registry(), sys, only_labels, _NO_QUALIFIERS, layout,
+                "Name__X",
+            ),
+        )
+        @test err isa ArgumentError
+        @test occursin("Model m, dataset Name__X", err.msg)
     end
 
     @testset "an entity needs a component position" begin

@@ -87,3 +87,58 @@ end
 
 "Return the dimension of the first index position that is not time."
 first_position_dim(time::Int) = isone(time) ? 2 : 1
+
+"The layout of a key whose container array is dense: the store holds it as it is."
+struct DenseEntry end
+
+"""
+The layout of a key whose container array is sparse. The store holds it as a dense array with
+one column per index tuple without time, named by `encode_tuple_to_column`. `count` is the
+number of index positions of the container array, time included. `columns` are the store
+column names in store order, and `tuples[c]` has the label of column `c` at each position
+except time.
+"""
+struct SparseEntry
+    count::Int
+    columns::Vector{String}
+    tuples::Vector{Vector{String}}
+end
+
+"""
+Return the layout of the container array `array` of `key` in the model named `model`,
+whose index is `index`: a
+`SparseEntry` for a sparse array, and a `DenseEntry` for a dense one. The columns are rebuilt
+from the keys of the array, because a component name can hold the name delimiter and a joined
+column name does not split back into its labels.
+"""
+entry_layout(::DenseAxisArray, ::String, ::OptimizationContainerKey, ::OutputIndex) =
+    DenseEntry()
+
+function entry_layout(
+    array::SparseAxisArray{T, N},
+    model::String,
+    key::OptimizationContainerKey,
+    index::OutputIndex,
+) where {T, N}
+    if index.time != N
+        throw(
+            ArgumentError(
+                "Model $model, key $(encode_key_as_string(key)): the store flattens a sparse array " *
+                "with time at its last position, $N, but output_index has time at " *
+                "position $(index.time).",
+            ),
+        )
+    end
+    tuple_of_column = Dict{String, Vector{String}}()
+    for k in keys(array.data)
+        get!(tuple_of_column, encode_tuple_to_column(k[1:(N - 1)])) do
+            return String[string(l) for l in k[1:(N - 1)]]
+        end
+    end
+    columns = sort!(collect(keys(tuple_of_column)))
+    return SparseEntry(N, columns, [tuple_of_column[c] for c in columns])
+end
+
+"Return the number of index positions of the arrays of a key: `array` has the layout `layout`."
+_layout_count(::DenseEntry, array::DenseAxisArray) = ndims(array)
+_layout_count(layout::SparseEntry, ::DenseAxisArray) = layout.count

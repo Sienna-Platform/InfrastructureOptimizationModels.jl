@@ -58,15 +58,43 @@ _rows_view(data::AbstractArray, dim::Int, rows::Vector{Int}) = selectdim(data, d
 """
 Return the values of one execution in Julia order of the dataset axes, without `execution`:
 time first, then the other index positions in reverse order. `time` is the time position of
-`array`. `rows` selects rows of the first index position that is not time: `:` or a
+`data`. `rows` selects rows of the first index position that is not time: `:` or a
 `Vector{Int}`.
 """
-function execution_slice(array::DenseAxisArray, time::Int, rows = :)
+function execution_slice(data::AbstractArray, time::Int, rows = :)
     return permutedims(
-        _rows_view(array.data, first_position_dim(time), rows),
-        (time, reverse(filter(!=(time), collect(1:ndims(array))))...),
+        _rows_view(data, first_position_dim(time), rows),
+        (time, reverse(filter(!=(time), collect(1:ndims(data))))...),
     )
 end
+
+execution_slice(array::DenseAxisArray, time::Int, rows = :) =
+    execution_slice(array.data, time, rows)
+
+# The fill value of an f64 dataset, which `IS.dataset_descriptor` declares.
+const _FILL_VALUE = NaN
+
+"Return the values of the store array `array` of a dense key, as the store holds them."
+_entry_data(::DenseEntry, array::DenseAxisArray) = array.data
+
+"""
+Return the store array `array` of a sparse key as a dense array: the component rows, then the
+label axes, then time. A cell that no column reaches holds the fill value.
+"""
+function _entry_data(scatter::SparseScatter, array::DenseAxisArray)
+    steps = size(array.data, 2)
+    values = fill(_FILL_VALUE, prod(scatter.shape), steps)
+    for (c, cell) in enumerate(scatter.cells)
+        for t in 1:steps
+            values[cell, t] = array.data[c, t]
+        end
+    end
+    return reshape(values, Tuple(vcat(scatter.shape, steps)))
+end
+
+"The index position of time in the values that `_entry_data` returns."
+_entry_time(::DenseEntry, time::Int) = time
+_entry_time(scatter::SparseScatter, ::Int) = length(scatter.shape) + 1
 
 const _MODEL_AXIS_NAMES = (
     IS.axis_name(IS.ExecutionAxis),
@@ -177,14 +205,16 @@ _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) 
     vcat([IS.axis_name(IS.TimeAxis)], components)
 
 """
-A dataset of `key`, the time position of the key arrays, and the rows of their first index
+A dataset of `key`, the time position of its values, and the rows of their first index
 non-time index position that the dataset holds. `rows` is `:` for every row, or a `Vector{Int}`.
+`layout` is `DenseEntry()`, or the `SparseScatter` that turns a store array into the values.
 """
-struct KeyDataset{R <: Union{Colon, Vector{Int}}}
+struct KeyDataset{R <: Union{Colon, Vector{Int}}, L <: Union{DenseEntry, SparseScatter}}
     key::OptimizationContainerKey
     dataset::IS.OutputDataset
     time::Int
     rows::R
+    layout::L
 end
 
 function _key_dataset!(
@@ -282,16 +312,64 @@ function _key_dataset!(
             ),
             time,
             :,
+            DenseEntry(),
         )]
     end
     index = output_index(key)
-    if !index_fits(index, ndims(array))
+    layout = _entry_layout(reg, model, key)
+    return _entry_datasets!(
+        reg, store, sys, key, params, model, array, index, meaning, layout,
+    )
+end
+
+"""
+Return the layout of `key`, from its array in the optimization container of `model`. The
+container holds every key of the store, in the field that holds the store's container type.
+Throw an `ArgumentError` that names the model and `key` when it does not.
+"""
+function _entry_layout(reg::AxisRegistry, model, key::OptimizationContainerKey)
+    entries = getfield(get_optimization_container(model), get_store_container_type(key))
+    if !haskey(entries, key)
         throw(
             ArgumentError(
-                "Model $(reg.model): " * index_mismatch_message(key, index, ndims(array)),
+                "Model $(reg.model): the store holds key $(encode_key_as_string(key)), " *
+                "but the optimization container of the model does not.",
             ),
         )
     end
+    return entry_layout(_array_of(entries[key]), reg.model, key, output_index(key))
+end
+
+function _check_index_fits(
+    reg::AxisRegistry,
+    key::OptimizationContainerKey,
+    index::OutputIndex,
+    count::Int,
+)
+    if !index_fits(index, count)
+        throw(
+            ArgumentError(
+                "Model $(reg.model): " * index_mismatch_message(key, index, count),
+            ),
+        )
+    end
+    return
+end
+
+function _entry_datasets!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    sys,
+    key::OptimizationContainerKey,
+    params::ModelStoreParams,
+    model,
+    array::DenseAxisArray,
+    index::OutputIndex,
+    meaning::OutputKeyMeaning,
+    layout::DenseEntry,
+)
+    name = encode_key_as_string(key)
+    _check_index_fits(reg, key, index, _layout_count(layout, array))
     labels = column_labels(array, index)
     trailing = _trailing_axes(store, key, array, index.time, params)
     _check_entity_rows(key, model, first(labels))
@@ -308,6 +386,66 @@ function _key_dataset!(
         ),
         index.time,
         :,
+        layout,
+    )]
+end
+
+"Throw an `ArgumentError` that names the model and `key` when a store array of `key` has other columns than `layout`."
+function _check_sparse_columns(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    key::OptimizationContainerKey,
+    layout::SparseEntry,
+)
+    for (i, array) in enumerate(store_arrays(store, key))
+        if String[string(l) for l in axes(array, 1)] != layout.columns
+            throw(
+                ArgumentError(
+                    "Model $(reg.model), key $(encode_key_as_string(key)): the columns of " *
+                    "the store array $i differ from the keys of its sparse container array.",
+                ),
+            )
+        end
+    end
+    return
+end
+
+function _entry_datasets!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    sys,
+    key::OptimizationContainerKey,
+    params::ModelStoreParams,
+    model,
+    array::DenseAxisArray,
+    index::OutputIndex,
+    meaning::OutputKeyMeaning,
+    layout::SparseEntry,
+)
+    name = encode_key_as_string(key)
+    _check_index_fits(reg, key, index, _layout_count(layout, array))
+    _check_sparse_columns(reg, store, key, layout)
+    entity_at = entity_positions(reg, index, name)
+    _check_entity_rows(
+        key,
+        model,
+        unique!(String[t[first(entity_at)] for t in layout.tuples]),
+    )
+    trailing = _trailing_axes(store, key, array, ndims(array), params)
+    (components, scatter) = dataset_axes!(reg, sys, index, meaning, layout, name)
+    axes = _data_axes_of(reg, store, components, trailing)
+    return KeyDataset[KeyDataset(
+        key,
+        dataset_descriptor(
+            key,
+            model;
+            name = name,
+            axes = axes,
+            qualifiers = meaning.qualifiers,
+        ),
+        _entry_time(scatter, ndims(array)),
+        :,
+        scatter,
     )]
 end
 
@@ -386,7 +524,11 @@ function _write_executions!(
             w,
             model,
             name,
-            _decision_values(execution_slice(array, kd.time, kd.rows), has_horizon, flat),
+            _decision_values(
+                execution_slice(_entry_data(kd.layout, array), kd.time, kd.rows),
+                has_horizon,
+                flat,
+            ),
             i,
         )
     end
@@ -401,6 +543,7 @@ function write_executions!(
 )
     for kd in datasets
         array = only(store_arrays(store, kd.key))
+        data = _entry_data(kd.layout, array)
         IS.write_values!(
             w,
             model,
@@ -408,8 +551,8 @@ function write_executions!(
             _dataset_values(
                 kd.dataset,
                 permutedims(
-                    _rows_view(array.data, first_position_dim(kd.time), kd.rows),
-                    time_last_order(ndims(array), kd.time),
+                    _rows_view(data, first_position_dim(kd.time), kd.rows),
+                    time_last_order(ndims(data), kd.time),
                 ),
             ),
         )

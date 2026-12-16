@@ -32,14 +32,6 @@ is_componentless(::OptimizationContainerKey, ::DenseAxisArray) = false
 is_componentless(::OptimizationContainerKey, ::SparseAxisArray) = false
 
 """
-Return `true` if every label contains the name delimiter. A mix is plain names: a component
-name can contain the delimiter.
-"""
-function is_encoded(labels::Vector{String})
-    return !isempty(labels) && all(l -> occursin(COMPONENT_NAME_DELIMITER, l), labels)
-end
-
-"""
 Return the ids and names of `labels`, the labels of a component axis of type `U` in the dataset
 `dataset_name`. A resolution error is rethrown with the model and the dataset added.
 """
@@ -108,23 +100,6 @@ function _same_axis_data(
     return IS.get_ids(data) == ids && IS.get_labels(data) == labels
 end
 
-function _check_not_encoded(
-    ::Type{U},
-    labels::Vector{String},
-    dataset_name::String,
-) where {U}
-    if is_encoded(labels)
-        throw(
-            ArgumentError(
-                "Dataset $dataset_name: every $(nameof(U)) label joins index values with " *
-                "\"$COMPONENT_NAME_DELIMITER\", for example \"$(first(labels))\". " *
-                "A component axis row must be one entity with an id.",
-            ),
-        )
-    end
-    return
-end
-
 "Return the column types, ids, and labels that `meaning` adds before the columns of a key."
 function _entity_rows(::KeyQualifiers, count::Int)
     return (String[], Matrix{Int64}(undef, 0, count), Matrix{String}(undef, 0, count))
@@ -144,8 +119,7 @@ Add a component axis for `labels` to `reg`. Return the axis name. Every label re
 id of a component of type `U`. A `KeyEntityQualifiers` `meaning` adds its entity as the first
 column, the same in every row. An axis with the same columns, ids, and labels is used again.
 `position` is the position of the component type in the key: a second component type of one
-dataset has its own fallback name. Throw an `ArgumentError` that names `dataset_name` when
-every label joins index values with the name delimiter.
+dataset has its own fallback name.
 """
 function register_component_axis!(
     reg::AxisRegistry,
@@ -156,7 +130,6 @@ function register_component_axis!(
     dataset_name::String,
     position::Int,
 ) where {U}
-    _check_not_encoded(U, labels, dataset_name)
     (ids, names) = _resolve_labels!(reg, sys, U, labels, dataset_name)
     (types, entity_ids, entity_labels) = _entity_rows(meaning, length(labels))
     return _register_axis!(
@@ -375,4 +348,132 @@ function dataset_axes!(
         )
     end
     return axis_names
+end
+
+"""
+Return the positions of `index` that are component types. Throw an `ArgumentError` that names
+the model and `dataset_name` when there is none.
+"""
+function entity_positions(reg::AxisRegistry, index::OutputIndex, dataset_name::String)
+    entity_at = findall(_is_component_position, index.positions)
+    if isempty(entity_at)
+        throw(
+            ArgumentError(
+                "Model $(reg.model), dataset $dataset_name: a sparse entry needs a " *
+                "component type among its index positions $(index.positions) to hold " *
+                "its rows.",
+            ),
+        )
+    end
+    return entity_at
+end
+
+"""
+How the writer places the store columns of a sparse key in the values of its dataset: the
+column named `columns[c]` goes to the cell `cells[c]` of an array whose leading dimensions
+have the lengths `shape`, the component rows and then each label axis. A cell that no column
+reaches holds the fill value.
+"""
+struct SparseScatter
+    columns::Vector{String}
+    shape::Vector{Int}
+    cells::Vector{Int}
+end
+
+"Return the distinct values of `values` in order of first appearance, and the place of each."
+function _first_appearance(values::Vector{String})
+    place_of = Dict{String, Int}()
+    distinct = String[]
+    places = Int[]
+    for value in values
+        place = get!(place_of, value) do
+            push!(distinct, value)
+            return length(distinct)
+        end
+        push!(places, place)
+    end
+    return (distinct, places)
+end
+
+function _sparse_entity_axis!(
+    reg::AxisRegistry,
+    sys,
+    meaning::OutputKeyMeaning,
+    types::Vector{DataType},
+    rows::Vector{Vector{String}},
+    dataset_name::String,
+    position::Int,
+)
+    ids = Matrix{Int64}(undef, length(types), length(rows))
+    names = Matrix{String}(undef, length(types), length(rows))
+    for (j, U) in enumerate(types)
+        (distinct, places) = _first_appearance(String[row[j] for row in rows])
+        (resolved_ids, resolved_names) =
+            _resolve_labels!(reg, sys, U, distinct, dataset_name)
+        ids[j, :] = resolved_ids[places]
+        names[j, :] = resolved_names[places]
+    end
+    (entity_types, entity_ids, entity_labels) = _entity_rows(meaning, length(rows))
+    return _register_axis!(
+        reg,
+        vcat(entity_types, String[string(nameof(U)) for U in types]),
+        vcat(entity_ids, ids),
+        vcat(entity_labels, names),
+        dataset_name,
+        position,
+    )
+end
+
+"""
+Add the axes of a sparse key to `reg`: one component axis with a column per component type
+of `index` and a row per distinct tuple of their labels in `layout`, then one label axis per
+other position of `index`. `meaning` adds its entity to the component axis as its first
+column. Return the axis names, and the `SparseScatter` that places the store columns in the
+values of the dataset.
+"""
+function dataset_axes!(
+    reg::AxisRegistry,
+    sys,
+    index::OutputIndex,
+    meaning::OutputKeyMeaning,
+    layout::SparseEntry,
+    dataset_name::String,
+)
+    entity_at = entity_positions(reg, index, dataset_name)
+    label_at = setdiff(1:length(index.positions), entity_at)
+    row_of = Dict{Vector{String}, Int}()
+    rows = Vector{String}[]
+    cells = Int[]
+    for t in layout.tuples
+        entity = t[entity_at]
+        push!(
+            cells,
+            get!(row_of, entity) do
+                push!(rows, entity)
+                return length(rows)
+            end,
+        )
+    end
+    types = DataType[index.positions[j] for j in entity_at]
+    axis_names = String[
+        _sparse_entity_axis!(
+        reg, sys, meaning, types, rows, dataset_name, first(entity_at),
+    ),
+    ]
+    no_entity = KeyQualifiers(Dict{String, String}())
+    shape = Int[length(rows)]
+    stride = length(rows)
+    for p in label_at
+        (labels, places) = _first_appearance(String[t[p] for t in layout.tuples])
+        push!(
+            axis_names,
+            _position_axis!(
+                reg, sys, no_entity, index.positions[p], labels, dataset_name, p,
+            ),
+        )
+        cells = cells .+ (places .- 1) .* stride
+        stride *= length(labels)
+        push!(shape, length(labels))
+    end
+    return (axis_names, SparseScatter(layout.columns, shape, cells))
 end

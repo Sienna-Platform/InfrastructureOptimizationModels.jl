@@ -74,6 +74,7 @@ function _index_arrays(labels, second, steps::Int)
 end
 
 function _index_metadata(store, steps::Int)
+    _register_dense_keys!(NoHookTestModel(), store)
     return IOM.outputs_metadata(
         NoHookTestModel(), "m", store, _test_params(2; horizon = steps), MockSystem(),
         IOM.Settings(

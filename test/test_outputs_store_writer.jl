@@ -133,6 +133,7 @@ function _test_write(
     model::IOM.AbstractOptimizationModel = NoHookTestModel(),
 )
     mkpath(joinpath(dir, IOM.make_system_dirname(Base.UUID(UInt128(1)))))
+    _register_dense_keys!(model, store)
     return IOM.write_store_outputs!(
         model,
         dir,
@@ -215,6 +216,38 @@ struct NoWriterAttachmentTestModel <: IOM.AbstractOptimizationModel end
 
 IOM.output_document_check(::AttachmentHookTestModel) = _noop_check
 IOM.output_document_check(::NoWriterAttachmentTestModel) = _noop_check
+
+# These models share one container. `_test_write` adds a dense array for each key of the
+# store that it does not hold, so every key of the store is in the container of its model.
+const _EMPTY_CONTAINER = mock_output_container(1:3)
+const _BARE_TEST_MODELS = Union{
+    NoHookTestModel,
+    SettingsHookTestModel,
+    NoCheckTestModel,
+    CheckHookTestModel,
+    GroupsTestModel,
+    AttachmentHookTestModel,
+    NoWriterAttachmentTestModel,
+}
+IOM.get_optimization_container(::_BARE_TEST_MODELS) = _EMPTY_CONTAINER
+
+_container_entry(::IOM.ParameterKey, array) = IOM.ParameterContainer(array, array)
+_container_entry(::IOM.OptimizationContainerKey, array) = array
+
+_register_dense_keys!(::IOM.AbstractOptimizationModel, ::Any) = nothing
+
+function _register_dense_keys!(::_BARE_TEST_MODELS, store)
+    for field in IOM.STORE_CONTAINERS
+        entries = getfield(_EMPTY_CONTAINER, field)
+        for key in Base.keys(IOM.get_data_field(store, field))
+            arrays = IOM.store_arrays(store, key)
+            if !haskey(entries, key) && !isempty(arrays)
+                entries[key] = _container_entry(key, first(arrays))
+            end
+        end
+    end
+    return
+end
 
 const _TEST_ATTACHMENT = IS.OutputAttachment(;
     name = "test_blob",
@@ -631,6 +664,7 @@ end
         store.variables[key] = _test_executions(["g1", "g2"], ["h1", "h2", "h3"], 3)
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _register_dense_keys!(NoHookTestModel(), store)
         (metadata, _, datasets) = IOM.outputs_metadata(
             NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
             IOM.Settings(
@@ -666,6 +700,7 @@ end
             store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
             store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
+            _register_dense_keys!(NoHookTestModel(), store)
             (metadata, _, datasets) = IOM.outputs_metadata(
                 NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
                 IOM.Settings(
@@ -790,6 +825,7 @@ end
         for system_to_file in (true, false)
             store = _test_decision_store()
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
+            _register_dense_keys!(NoHookTestModel(), store)
             (metadata, _, _) = IOM.outputs_metadata(
                 NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
                 IOM.Settings(
@@ -981,5 +1017,210 @@ end
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         msg = _groups_error_message(mktempdir(), store, 2, model)
         @test occursin(IOM.encode_key_as_string(key), msg)
+    end
+end
+
+struct SparseTrancheVariable <: IOM.VariableType end
+IOM.output_unit_system(::Type{SparseTrancheVariable}) = IS.SU
+IOM.quantity_kind(::Type{SparseTrancheVariable}) = "ActivePower"
+IOM.output_index(::IOM.VariableKey{SparseTrancheVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+
+struct SparseFamilyAux <: IOM.AuxVariableType end
+struct SparseFamilyConstraint <: IOM.ConstraintType end
+struct SparseFamilyExpression <: IOM.ExpressionType end
+struct SparseFamilyParameter <: IOM.ParameterType end
+struct SparseFamilyDense <: IOM.VariableType end
+
+struct SparseOutputTestModel <: IOM.AbstractOptimizationModel
+    container::IOM.OptimizationContainer
+end
+IOM.get_optimization_container(model::SparseOutputTestModel) = model.container
+IOM.get_name(::SparseOutputTestModel) = :sparse_output_test_model
+IOM.output_document_check(::SparseOutputTestModel) = _noop_check
+
+# A model whose container holds a sparse `key` over `tuples` (index tuples without time) and
+# a decision store holding the flattened arrays that the stores keep for it.
+function _sparse_fixture(key::IOM.OptimizationContainerKey, tuples::Vector{<:Tuple})
+    container = mock_output_container(1:3)
+    jump_model = IOM.get_jump_model(container)
+    variables = IOM.add_variable_container!(
+        container,
+        IOM.get_entry_type(key),
+        IOM.get_component_type(key),
+        unique(first.(tuples)),
+        unique(getindex.(tuples, 2)),
+        1:3;
+        sparse = true,
+    )
+    for tuple in tuples, t in 1:3
+        variables[tuple..., t] = JuMP.@variable(jump_model)
+    end
+    labels = sort!(String[join(tuple, "__") for tuple in tuples])
+    store = IOM.DecisionModelStore()
+    store.variables[key] = _test_executions(labels, 3)
+    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    return (SparseOutputTestModel(container), store, labels)
+end
+
+@testset "Outputs writer sparse entries" begin
+    @testset "sparse pair entry writes a two-column axis" begin
+        key = IOM.VariableKey(
+            TestVariableType,
+            IOM.ComponentPairKey{MockComponentType, MockService},
+        )
+        (model, store, labels) = _sparse_fixture(
+            key, [("s1", "g1"), ("s1", "g2"), ("s2", "g1")],
+        )
+        @test labels == ["s1__g1", "s1__g2", "s2__g1"]
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        axis_name = string(nameof(MockService)) * "__MockComponentType"
+        axis = IS.get_axis(a, "m", axis_name)
+        @test [IS.get_component_type(c) for c in IS.get_columns(axis)] ==
+              [string(nameof(MockService)), "MockComponentType"]
+        @test IS.axis_length(axis) == 3
+        axis_data = IS.read_axis_data(a, "m", axis_name)
+        @test IS.get_labels(axis_data) == ["s1" "s1" "s2"; "g1" "g2" "g1"]
+        @test IS.get_ids(axis_data) == [101 101 102; 1 2 1]
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["horizon", axis_name, "execution"]
+        written = last(collect(values(store.variables[key])))
+        for (row, label) in enumerate(labels)
+            @test vals[:, row, 2] == collect(written[label, :])
+        end
+    end
+
+    @testset "sparse entry with a label position" begin
+        key = IOM.VariableKey(SparseTrancheVariable, MockComponentType)
+        (model, store, _) = _sparse_fixture(key, [("g1", "1"), ("g1", "2"), ("g2", "1")])
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["horizon", "tranche", "MockComponentType", "execution"]
+        @test size(vals) == (3, 2, 2, 2)
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1", "2"]
+        axis_data = IS.read_axis_data(a, "m", "MockComponentType")
+        @test IS.get_labels(axis_data) == ["g1" "g2"]
+        written = last(collect(values(store.variables[key])))
+        @test vals[:, 1, 1, 2] == collect(written["g1__1", :])
+        @test vals[:, 2, 1, 2] == collect(written["g1__2", :])
+        @test vals[:, 1, 2, 2] == collect(written["g2__1", :])
+        @test all(isnan, vals[:, 2, 2, :])
+    end
+
+    @testset "a component name with the delimiter" begin
+        key = IOM.VariableKey(
+            TestVariableType,
+            IOM.ComponentPairKey{MockDelimitedType, MockService},
+        )
+        (model, store, labels) = _sparse_fixture(key, [("s1", "a__b"), ("s1", "c")])
+        @test labels == ["s1__a__b", "s1__c"]
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        axis_name = string(nameof(MockService)) * "__MockDelimitedType"
+        axis_data = IS.read_axis_data(a, "m", axis_name)
+        @test IS.get_ids(axis_data) == [101 101; 7 8]
+        @test IS.get_labels(axis_data) == ["s1" "s1"; "a__b" "c"]
+    end
+
+    @testset "emulation sparse entry" begin
+        key = IOM.VariableKey(SparseTrancheVariable, MockComponentType)
+        (model, _, labels) = _sparse_fixture(key, [("g1", "1"), ("g1", "2"), ("g2", "1")])
+        store = IOM.EmulationModelStore()
+        values = DenseAxisArray(reshape(collect(1.0:12.0), 3, 4), labels, 1:4)
+        IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(values))
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["tranche", "MockComponentType", "time"]
+        @test size(vals) == (2, 2, 4)
+        @test vals[:, 1, :] == values.data[1:2, :]
+        @test vals[1, 2, :] == values.data[3, :]
+        @test all(isnan, vals[2, 2, :])
+    end
+
+    @testset "a store key that the container lacks fails" begin
+        model = SparseOutputTestModel(mock_output_container(1:3))
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        err = try
+            _test_write(mktempdir(), _test_decision_store(), 2; model = model)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("Model m", err.msg)
+        @test occursin(IOM.encode_key_as_string(key), err.msg)
+    end
+
+    @testset "a sparse container with time first fails" begin
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        array = JuMP.Containers.SparseAxisArray(Dict((1, "g1") => 1.0))
+        err = try
+            IOM.entry_layout(array, "m", key, IOM.OutputIndex((MockComponentType,), 1))
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("Model m", err.msg)
+        @test occursin(IOM.encode_key_as_string(key), err.msg)
+    end
+
+    @testset "every store family reads its array from the container" begin
+        container = mock_output_container(1:3)
+        axs = (["s1"], ["g1"], 1:3)
+        U = IOM.ComponentPairKey{MockComponentType, MockService}
+        keys_by_family = [
+            IOM.VariableKey(TestVariableType, U),
+            IOM.AuxVarKey(SparseFamilyAux, U),
+            IOM.ConstraintKey(SparseFamilyConstraint, U),
+            IOM.ExpressionKey(SparseFamilyExpression, U),
+            IOM.ParameterKey(SparseFamilyParameter, U),
+        ]
+        IOM.add_variable_container!(container, TestVariableType, U, axs...; sparse = true)
+        IOM.add_aux_variable_container!(
+            container,
+            SparseFamilyAux,
+            U,
+            axs...;
+            sparse = true,
+        )
+        IOM.add_dual_container!(container, SparseFamilyConstraint, U, axs...; sparse = true)
+        IOM.add_expression_container!(
+            container, SparseFamilyExpression, U, axs...; sparse = true,
+        )
+        IOM.add_param_container_shared_axes!(
+            container,
+            keys_by_family[5],
+            IOM.NoAttributes(),
+            Float64,
+            axs...;
+            sparse = true,
+        )
+        jump_model = IOM.get_jump_model(container)
+        container.variables[keys_by_family[1]][("s1", "g1", 1)] = JuMP.@variable(jump_model)
+        container.aux_variables[keys_by_family[2]][("s1", "g1", 1)] = 0.0
+        container.duals[keys_by_family[3]][("s1", "g1", 1)] = 0.0
+        container.expressions[keys_by_family[4]][("s1", "g1", 1)] = JuMP.AffExpr(0.0)
+        IOM.get_parameter_array(container.parameters[keys_by_family[5]])[("s1", "g1", 1)] =
+            0.0
+        model = SparseOutputTestModel(container)
+        reg = IOM.AxisRegistry("m", IS.OutputAxis[])
+        for key in keys_by_family
+            layout = IOM._entry_layout(reg, model, key)
+            @test layout isa IOM.SparseEntry
+            @test layout.columns == ["s1__g1"]
+        end
+        dense = IOM.VariableKey(SparseFamilyDense, MockComponentType)
+        IOM.add_variable_container!(
+            container,
+            SparseFamilyDense,
+            MockComponentType,
+            ["g1"],
+            1:3,
+        )
+        @test IOM._entry_layout(reg, model, dense) isa IOM.DenseEntry
     end
 end

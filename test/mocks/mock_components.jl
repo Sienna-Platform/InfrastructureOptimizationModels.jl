@@ -186,6 +186,20 @@ IOM.resolve_ids_and_names(
     ::Type{SameNameComponent{ParamMarkerB}},
     labels::Vector{String},
 ) = (collect(11:(10 + length(labels))), labels)
+struct MockService <: IS.InfrastructureSystemsComponent end
+IOM.resolve_ids_and_names(
+    ::MockSystem,
+    ::Type{MockService},
+    labels::Vector{String},
+) = ([100 + parse(Int, l[end:end]) for l in labels], labels)
+# Names that hold the name delimiter, so ids come from a table, not from the name.
+struct MockDelimitedType <: IS.InfrastructureSystemsComponent end
+const MOCK_DELIMITED_IDS = Dict("a__b" => 7, "c" => 8)
+IOM.resolve_ids_and_names(
+    ::MockSystem,
+    ::Type{MockDelimitedType},
+    labels::Vector{String},
+) = ([MOCK_DELIMITED_IDS[l] for l in labels], labels)
 struct MockLabelOnlyType <: IS.InfrastructureSystemsComponent end
 struct MockShortIdsType <: IS.InfrastructureSystemsComponent end
 struct MockShortNamesType <: IS.InfrastructureSystemsComponent end
