@@ -5,10 +5,10 @@
 # These cuts supplement (do not replace) existing SoS2 constraints.
 
 "Binary interval selector for piecewise McCormick cuts."
-struct PiecewiseMcCormickBinary <: SparseVariableType end
+struct PiecewiseMcCormickBinary <: ApproximationVariableType end
 
 "Disaggregated variable for piecewise McCormick cuts."
-struct PiecewiseMcCormickDisaggregated <: SparseVariableType end
+struct PiecewiseMcCormickDisaggregated <: ApproximationVariableType end
 
 "Selector sum constraint: sum_k delta_k = 1."
 struct PiecewiseMcCormickSelectorSum <: ConstraintType end

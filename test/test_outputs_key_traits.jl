@@ -22,7 +22,7 @@ end
         @test isempty(_trait_failures(T))
     end
     @test IOM.should_write_resulting_value(IOM.QuadraticVariable)
-    @test IOM.writes_output_dataset(IOM.QuadraticVariable)
+    @test !IOM.writes_output_dataset(IOM.QuadraticVariable)
     @test !IOM.should_write_resulting_value(IOM.PiecewiseLinearCostVariable)
     @test IOM.should_write_resulting_value(IOM.FuelConsumptionExpression)
     @test !IOM.writes_output_dataset(IOM.FuelConsumptionExpression)
@@ -99,11 +99,11 @@ end
 
 @testset "unit traits see the whole key" begin
     @test IOM.quantity_kind(
-        IOM.VariableKey(TestVariableType, MockLabelOnlyType, "q"),
+        IOM.VariableKey(TestVariableType, MockComponentType2, "q"),
         nothing,
     ) == "ReactivePower"
     @test IOM.quantity_kind(
-        IOM.VariableKey(TestVariableType, MockLabelOnlyType, "p"),
+        IOM.VariableKey(TestVariableType, MockComponentType2, "p"),
         nothing,
     ) == "ActivePower"
     @test IOM.quantity_kind(
@@ -112,7 +112,7 @@ end
     ) ==
           "ActivePower"
     @test IOM.output_unit_system(
-        IOM.VariableKey(TestVariableType, MockLabelOnlyType, "q"),
+        IOM.VariableKey(TestVariableType, MockComponentType2, "q"),
         nothing,
     ) == IS.SU
 end

@@ -47,7 +47,7 @@ function _resolve_labels!(
 end
 
 function _check_resolved(axis::String, ids, names, labels::Vector{String})
-    if length(names) != length(labels) || (!isempty(ids) && length(ids) != length(labels))
+    if length(names) != length(labels) || length(ids) != length(labels)
         throw(
             ArgumentError(
                 "resolve_ids_and_names for $axis returned $(length(ids)) ids and " *
@@ -56,13 +56,6 @@ function _check_resolved(axis::String, ids, names, labels::Vector{String})
         )
     end
     return
-end
-
-function _id_matrix(ids::Vector{Int64})
-    if isempty(ids)
-        return Matrix{Int64}(undef, 0, 0)
-    end
-    return reshape(ids, 1, :)
 end
 
 function _same_axis_data(
@@ -75,11 +68,67 @@ function _same_axis_data(
     return IS.get_ids(data) == ids && IS.get_labels(data) == labels
 end
 
+function _check_not_encoded(
+    ::Type{U},
+    labels::Vector{String},
+    dataset_name::String,
+) where {U}
+    if is_encoded(labels)
+        throw(
+            ArgumentError(
+                "Dataset $dataset_name: every $(nameof(U)) label joins index values with " *
+                "\"$COMPONENT_NAME_DELIMITER\", for example \"$(first(labels))\". " *
+                "A component axis row must be one entity with an id.",
+            ),
+        )
+    end
+    return
+end
+
+"Return the column types, ids, and labels that `meaning` adds before the columns of a key."
+function _entity_rows(::KeyQualifiers, count::Int)
+    return (String[], Matrix{Int64}(undef, 0, count), Matrix{String}(undef, 0, count))
+end
+
+function _entity_rows(meaning::KeyEntityQualifiers, count::Int)
+    entity = meaning.entity
+    return (
+        [string(nameof(typeof(entity)))],
+        fill(IS.get_id(entity), 1, count),
+        fill(String(IS.output_label(entity)), 1, count),
+    )
+end
+
 """
-Add a component axis for `labels` to `reg`. Return the axis name. An axis with the same ids
-and labels is used again. `position` is the position of the component type in the key: a
-second component type of one dataset has its own fallback name.
+Add a component axis for `labels` to `reg`. Return the axis name. Every label resolves to the
+id of a component of type `U`. A `KeyEntityQualifiers` `meaning` adds its entity as the first
+column, the same in every row. An axis with the same columns, ids, and labels is used again.
+`position` is the position of the component type in the key: a second component type of one
+dataset has its own fallback name. Throw an `ArgumentError` that names `dataset_name` when
+every label joins index values with the name delimiter.
 """
+function register_component_axis!(
+    reg::AxisRegistry,
+    sys,
+    meaning::OutputKeyMeaning,
+    ::Type{U},
+    labels::Vector{String},
+    dataset_name::String,
+    position::Int,
+) where {U}
+    _check_not_encoded(U, labels, dataset_name)
+    (ids, names) = _resolve_labels!(reg, sys, U, labels)
+    (types, entity_ids, entity_labels) = _entity_rows(meaning, length(labels))
+    return _register_axis!(
+        reg,
+        vcat(types, [string(nameof(U))]),
+        vcat(entity_ids, reshape(ids, 1, :)),
+        vcat(entity_labels, reshape(names, 1, :)),
+        dataset_name,
+        position,
+    )
+end
+
 function register_component_axis!(
     reg::AxisRegistry,
     sys,
@@ -88,47 +137,46 @@ function register_component_axis!(
     dataset_name::String,
     position::Int = 1,
 ) where {U}
-    ids = Int64[]
-    names = labels
-    if !is_encoded(labels)
-        (ids, names) = _resolve_labels!(reg, sys, U, labels)
-    end
-    return _register_axis!(reg, U, ids, names, dataset_name, position)
+    return register_component_axis!(
+        reg,
+        sys,
+        KeyQualifiers(Dict{String, String}()),
+        U,
+        labels,
+        dataset_name,
+        position,
+    )
 end
 
 function _register_axis!(
     reg::AxisRegistry,
-    ::Type{U},
-    ids::Vector{Int64},
-    names::Vector{String},
+    column_types::Vector{String},
+    ids::Matrix{Int64},
+    labels::Matrix{String},
     dataset_name::String,
     position::Int,
-) where {U}
-    labels = names
-    has_ids = !isempty(ids)
-    id_matrix = _id_matrix(ids)
-    label_matrix = reshape(names, 1, :)
+)
+    columns = [IS.ComponentAxisColumn(t) for t in column_types]
     suffix = _lower_snake(dataset_name)
     subsets = ["", suffix]
     if position > 1
         push!(subsets, string(suffix, "_", position))
     end
     for subset in subsets
-        columns = [IS.ComponentAxisColumn(string(nameof(U)), has_ids)]
-        axis = IS.ComponentAxis(columns, length(labels), subset)
+        axis = IS.ComponentAxis(columns, size(ids, 2), subset)
         name = IS.axis_name(axis)
         if !haskey(reg.axes, name)
             reg.axes[name] = axis
-            reg.data[(reg.model, name)] = IS.AxisData(id_matrix, label_matrix)
+            reg.data[(reg.model, name)] = IS.AxisData(ids, labels)
             return name
         end
-        if _same_axis_data(reg, name, id_matrix, label_matrix)
+        if _same_axis_data(reg, name, ids, labels)
             return name
         end
     end
     throw(
         ArgumentError(
-            "Axis for $(nameof(U)) already exists with different labels or ids. Dataset: $dataset_name.",
+            "Axis for $(join(column_types, ", ")) already exists with different labels or ids. Dataset: $dataset_name.",
         ),
     )
 end
@@ -166,22 +214,38 @@ end
 
 """
 Add one axis per label vector of `key` to `reg`. The first label vectors, one per type of the
-key component, are component axes. Every other label vector is a label axis. Return the axis
-names.
+key component, are component axes; `meaning` adds its entity to the first of them. Every other
+label vector is a label axis. Return the axis names.
 """
 function dataset_axes!(
     reg::AxisRegistry,
     sys,
     key::OptimizationContainerKey{T, U},
+    meaning::OutputKeyMeaning,
     labels::Vector{Vector{String}},
     dataset_name::String,
 ) where {T, U}
     types = _axis_types(U)
-    axis_names = String[]
-    for (position, (type, column)) in enumerate(zip(types, labels))
+    axis_names = String[register_component_axis!(
+        reg,
+        sys,
+        meaning,
+        first(types),
+        first(labels),
+        dataset_name,
+        1,
+    )]
+    for position in 2:min(length(types), length(labels))
         push!(
             axis_names,
-            register_component_axis!(reg, sys, type, column, dataset_name, position),
+            register_component_axis!(
+                reg,
+                sys,
+                types[position],
+                labels[position],
+                dataset_name,
+                position,
+            ),
         )
     end
     append!(axis_names, _extra_axes!(reg, length(types), labels, dataset_name))
@@ -200,31 +264,5 @@ function _extra_axes!(
         label_axis_name = _label_axis_name(dataset_name, offset + j, length(extra))
         push!(axis_names, register_label_axis!(reg, column, label_axis_name, dataset_name))
     end
-    return axis_names
-end
-
-"""
-Add the axes of a groups dataset to `reg`: a component axis of the first type of `key` with no
-ids for the first label vector, then the label axes of `dataset_axes!` for the others. IS
-requires a component axis for a dataset with a component type. Return the axis names.
-"""
-function group_axes!(
-    reg::AxisRegistry,
-    key::OptimizationContainerKey{T, U},
-    labels::Vector{Vector{String}},
-    dataset_name::String,
-) where {T, U}
-    type = first(_axis_types(U))
-    axis_names = String[
-        _register_axis!(
-        reg,
-        type,
-        Int64[],
-        first(labels),
-        dataset_name * "_" * GROUPS_META,
-        1,
-    ),
-    ]
-    append!(axis_names, _extra_axes!(reg, 1, labels, dataset_name))
     return axis_names
 end

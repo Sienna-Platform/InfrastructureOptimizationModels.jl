@@ -7,7 +7,7 @@
 struct EpigraphExpression <: ExpressionType end
 
 "Variable representing a lower-bounded approximation of x² in epigraph relaxation."
-struct EpigraphVariable <: VariableType end
+struct EpigraphVariable <: ApproximationVariableType end
 "Tangent-line lower-bound constraints in epigraph relaxation."
 struct EpigraphTangentConstraint <: ConstraintType end
 "Tangent-line lower-bound expression fL used in the epigraph formulation."

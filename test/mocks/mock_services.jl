@@ -9,7 +9,16 @@ struct MockReserve{D} <: IS.InfrastructureSystemsComponent
     name::String
     requirement::Float64
     contributing_devices::Vector{Any}
+    internal::IS.InfrastructureSystemsInternal
 end
+
+MockReserve{D}(name, requirement, contributing_devices) where {D} =
+    MockReserve{D}(
+        name,
+        requirement,
+        contributing_devices,
+        IS.InfrastructureSystemsInternal(),
+    )
 
 get_name(r::MockReserve) = r.name
 get_requirement(r::MockReserve) = r.requirement

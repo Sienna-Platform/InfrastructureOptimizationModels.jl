@@ -63,8 +63,17 @@ function execution_slice(array::DenseAxisArray, rows = :)
     return permutedims(_rows_view(array.data, rows), reverse(1:ndims(array)))
 end
 
+const _MODEL_AXIS_NAMES = (
+    IS.axis_name(IS.ExecutionAxis),
+    IS.axis_name(IS.HorizonAxis),
+    IS.axis_name(IS.TimeAxis),
+)
+
+"Return `true` when every axis of `d` is a model axis, so it holds one vector per execution."
+_is_flat(d::IS.OutputDataset) = all(in(_MODEL_AXIS_NAMES), IS.get_axis_names(d))
+
 function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
-    if isempty(IS.get_component_type(d))
+    if _is_flat(d)
         return vec(values)
     end
     return values
@@ -119,7 +128,7 @@ function _store_keys(store::AbstractModelStore)
         end
     end
     if !isempty(skipped)
-        @info "Outputs artifact skips keys without a schema quantity kind: $(join(sort!(skipped), ", "))"
+        @info "Outputs artifact skips keys that write no dataset: $(join(sort!(skipped), ", "))"
     end
     if !isempty(no_elements)
         @info "Outputs artifact skips keys with no elements: $(join(sort!(no_elements), ", "))"
@@ -199,59 +208,40 @@ function _partition_rows(groups::Set{String}, labels::Vector{String})
     return (component_rows, group_rows)
 end
 
-_check_splittable(::OptimizationContainerKey{T, U}) where {T, U} = nothing
+"""
+Throw an `ArgumentError` that names `key` when `non_component_labels(model, key)` meets
+`labels`, the labels of its first component axis: every row of a component axis must be an
+entity with an id.
+"""
+function _check_entity_rows(key::OptimizationContainerKey, model, labels::Vector{String})
+    (_, group_rows) = _partition_rows(non_component_labels(model, key), labels)
+    if !isempty(group_rows)
+        throw(
+            ArgumentError(
+                "Key $(encode_key_as_string(key)) has rows that are not entities " *
+                "(non_component_labels): $(labels[group_rows]). Every row of a component " *
+                "axis must resolve to an id.",
+            ),
+        )
+    end
+    return
+end
 
-function _check_splittable(key::OptimizationContainerKey{T, <:ComponentPairKey}) where {T}
+_componentless_qualifiers(::OptimizationContainerKey, meaning::KeyQualifiers) =
+    meaning.qualifiers
+
+function _componentless_qualifiers(key::OptimizationContainerKey, ::KeyEntityQualifiers)
     throw(
         ArgumentError(
-            "non_component_labels returned labels of the first component axis of the pair key " *
-            "$(encode_key_as_string(key)). Only keys of one component type can split.",
+            "output_key_meaning gives key $(encode_key_as_string(key)) an entity, but the " *
+            "key has no component axis to hold it.",
         ),
     )
 end
 
 """
-Return the datasets of `key` for the rows of `labels[1]` that `groups` selects and the others.
-Registers the axes in `reg`. The component dataset holds the other rows; the groups dataset
-holds the selected rows. A dataset with no rows is omitted.
-"""
-function _split_key_datasets!(
-    reg::AxisRegistry,
-    store::AbstractModelStore,
-    sys,
-    key::OptimizationContainerKey,
-    model,
-    labels::Vector{Vector{String}},
-    trailing::Vector{String},
-    component_rows::Vector{Int},
-    group_rows::Vector{Int},
-)
-    name = encode_key_as_string(key)
-    datasets = KeyDataset[]
-    if !isempty(component_rows)
-        component_labels = copy(labels)
-        component_labels[1] = labels[1][component_rows]
-        components = dataset_axes!(reg, sys, key, component_labels, name)
-        axes = _data_axes_of(reg, store, components, trailing)
-        push!(
-            datasets,
-            KeyDataset(key, dataset_descriptor(key, model; axes = axes), component_rows),
-        )
-    end
-    group_labels = copy(labels)
-    group_labels[1] = labels[1][group_rows]
-    groups = group_axes!(reg, key, group_labels, name)
-    axes = _data_axes_of(reg, store, groups, trailing)
-    push!(
-        datasets,
-        KeyDataset(key, dataset_descriptor_groups(key, model; axes = axes), group_rows),
-    )
-    return datasets
-end
-
-"""
-Return the `KeyDataset`s of `key`: one, or two when `non_component_labels(model, key)` meets
-the labels of the first component axis.
+Return the `KeyDataset`s of `key`. The dataset is named by the key string and has the
+qualifiers of `output_key_meaning(model, key)`.
 """
 function _key_dataset!(
     reg::AxisRegistry,
@@ -264,25 +254,37 @@ function _key_dataset!(
     array = first(store_arrays(store, key))
     labels = column_labels(key, array)
     trailing = _trailing_axes(store, key, array, params)
+    name = encode_key_as_string(key)
+    meaning = output_key_meaning(model, key)
     if is_componentless(key, labels)
         axes = _data_axes_of(reg, store, String[], trailing)
+        qualifiers = _componentless_qualifiers(key, meaning)
         return KeyDataset[KeyDataset(
             key,
-            dataset_descriptor_componentless(key, model; axes = axes),
+            dataset_descriptor(
+                key,
+                model;
+                name = name,
+                axes = axes,
+                qualifiers = qualifiers,
+            ),
             :,
         )]
     end
-    (component_rows, group_rows) =
-        _partition_rows(non_component_labels(model, key), first(labels))
-    if isempty(group_rows)
-        components = dataset_axes!(reg, sys, key, labels, encode_key_as_string(key))
-        axes = _data_axes_of(reg, store, components, trailing)
-        return KeyDataset[KeyDataset(key, dataset_descriptor(key, model; axes = axes), :)]
-    end
-    _check_splittable(key)
-    return _split_key_datasets!(
-        reg, store, sys, key, model, labels, trailing, component_rows, group_rows,
-    )
+    _check_entity_rows(key, model, first(labels))
+    components = dataset_axes!(reg, sys, key, meaning, labels, name)
+    axes = _data_axes_of(reg, store, components, trailing)
+    return KeyDataset[KeyDataset(
+        key,
+        dataset_descriptor(
+            key,
+            model;
+            name = name,
+            axes = axes,
+            qualifiers = meaning.qualifiers,
+        ),
+        :,
+    )]
 end
 
 """
@@ -358,14 +360,14 @@ function _write_executions!(
     kd::KeyDataset,
 )
     d = kd.dataset
-    dkey = IS.dataset_key(d)
+    name = IS.get_name(d)
     has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
-    flat = isempty(IS.get_component_type(d))
+    flat = _is_flat(d)
     for (i, array) in enumerate(store_arrays(store, kd.key))
         IS.write_execution!(
             w,
             model,
-            dkey,
+            name,
             _decision_values(execution_slice(array, kd.rows), has_horizon, flat),
             i,
         )
@@ -384,7 +386,7 @@ function write_executions!(
         IS.write_values!(
             w,
             model,
-            IS.dataset_key(kd.dataset),
+            IS.get_name(kd.dataset),
             _dataset_values(kd.dataset, _time_last(_rows_view(array.data, kd.rows))),
         )
     end

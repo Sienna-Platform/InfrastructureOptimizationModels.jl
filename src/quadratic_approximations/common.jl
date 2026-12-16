@@ -1,3 +1,10 @@
+"""
+Supertype of the variables that the quadratic and bilinear approximation builders create.
+They are formulation internals: the model store and the simulation state keep their values,
+and the outputs file leaves them out.
+"""
+abstract type ApproximationVariableType <: VariableType end
+
 "Expression container for the normalized variable xh = (x − x_min) / (x_max − x_min) ∈ [0,1]."
 struct NormedVariableExpression <: ExpressionType end
 

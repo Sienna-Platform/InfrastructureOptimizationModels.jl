@@ -2,7 +2,7 @@
 # Uses manually-implemented SOS2 adjacency via binary variables and linear constraints.
 
 "Binary segment-selection variables (z) for manual SOS2 quadratic approximation."
-struct ManualSOS2BinaryVariable <: SparseVariableType end
+struct ManualSOS2BinaryVariable <: ApproximationVariableType end
 "Ensures exactly one segment is active (∑zⱼ = 1) in manual SOS2 quadratic approximation."
 struct ManualSOS2SegmentSelectionConstraint <: ConstraintType end
 "Expression for the segment selection sum Σ z_j in manual SOS2 quadratic approximation."

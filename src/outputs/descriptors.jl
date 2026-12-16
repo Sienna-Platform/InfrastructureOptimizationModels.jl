@@ -9,118 +9,49 @@ function _type_params(::Type{T}) where {T}
     return String[_param_name(p) for p in _canonical_params(T)]
 end
 
-_component_parts(::Type{U}) where {U} = _type_params(U)
-
-function _component_parts(::Type{ComponentPairKey{A, B}}) where {A, B}
-    return vcat(_type_params(A), [string(nameof(B))], _type_params(B))
-end
-
-"""
-Return the dataset meta of a key with the types `T` and `U` and the meta `meta`. The meta
-joins with `_` the names of the type parameters of `T`, the names of the type parameters of
-`U` (a pair key adds the second type name and its parameters), and `meta`. Empty parts are
-skipped.
-"""
-function _dataset_meta(::Type{T}, ::Type{U}, meta::String) where {T, U}
-    parts = vcat(_type_params(T), _component_parts(U), [meta])
-    return join(filter(!isempty, parts), "_")
-end
-
-"Return the dataset meta of `key`. The type parameters of the key types keep the datasets apart."
-function get_meta(key::OptimizationContainerKey{T, U}) where {T, U}
-    return _dataset_meta(T, U, key.meta)
-end
-
-"The meta suffix of the dataset that holds the rows of `non_component_labels`."
-const GROUPS_META = "groups"
-
 "Return the tuple of component types that form the axes of component type `U`."
 _axis_types(::Type{U}) where {U} = (U,)
 _axis_types(::Type{ComponentPairKey{A, B}}) where {A, B} = (A, B)
 
 """
-Return the `IS.OutputDataset` of `key`. The first axis type of `U` gives the component type.
-`model` selects the output traits through the trait methods that take the key and the model. The method with no
-`model` uses the 1-argument traits.
+Return the `IS.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
+`qualifiers`. Its entry type is the name of the entry type of `key` without type parameters,
+and its annotation `container` names the output container of the entry type. The traits of
+`key` and `model` give the quantity kind and units. The method with no `model` passes
+`nothing`.
 """
 function dataset_descriptor(
-    key::OptimizationContainerKey{T, U},
+    key::OptimizationContainerKey{T},
     model;
+    name::String,
     axes::Vector{<:IS.OutputAxis},
-) where {T, U}
-    return _dataset_descriptor(
-        key,
-        string(nameof(first(_axis_types(U)))),
-        get_meta(key),
-        axes,
-        model,
-    )
-end
-
-function dataset_descriptor(
-    key::OptimizationContainerKey;
-    axes::Vector{<:IS.OutputAxis},
-)
-    return dataset_descriptor(key, nothing; axes = axes)
-end
-
-"Return the `IS.OutputDataset` of `key` for a dataset that has no component."
-function dataset_descriptor_componentless(
-    key::OptimizationContainerKey{T, U},
-    model;
-    axes::Vector{<:IS.OutputAxis},
-) where {T, U}
-    return _dataset_descriptor(key, "", get_meta(key), axes, model)
-end
-
-function dataset_descriptor_componentless(
-    key::OptimizationContainerKey;
-    axes::Vector{<:IS.OutputAxis},
-)
-    return dataset_descriptor_componentless(key, nothing; axes = axes)
-end
-
-"""
-Return the `IS.OutputDataset` of the rows of `key` that `non_component_labels` selects. It has
-the component type of `dataset_descriptor(key, model; axes)` and the meta of `key` joined
-with `groups`.
-"""
-function dataset_descriptor_groups(
-    key::OptimizationContainerKey{T, U},
-    model;
-    axes::Vector{<:IS.OutputAxis},
-) where {T, U}
-    meta = join(filter(!isempty, [get_meta(key), GROUPS_META]), "_")
-    return _dataset_descriptor(
-        key,
-        string(nameof(first(_axis_types(U)))),
-        meta,
-        axes,
-        model,
-    )
-end
-
-"""
-Return the `IS.OutputDataset` of `key`. The traits of `key` and `model` give the container,
-quantity kind, and units.
-"""
-function _dataset_descriptor(
-    key::OptimizationContainerKey{T, U},
-    component_type::String,
-    meta::String,
-    axes::Vector{<:IS.OutputAxis},
-    model,
-) where {T, U}
+    qualifiers::Dict{String, String},
+) where {T}
     unit_system = output_unit_system(key, model)
     return IS.dataset_descriptor(
-        container_name(T),
+        name,
         string(nameof(T)),
-        component_type,
-        meta,
         axes;
         quantity_kind = quantity_kind(key, model),
         unit_system = unit_system,
         natural_units = _natural_units(unit_system, key, model),
+        qualifiers = qualifiers,
+        annotations = Dict("container" => container_name(T)),
+    )
+end
+
+function dataset_descriptor(
+    key::OptimizationContainerKey;
+    name::String,
+    axes::Vector{<:IS.OutputAxis},
+    qualifiers::Dict{String, String},
+)
+    return dataset_descriptor(
+        key,
+        nothing;
+        name = name,
+        axes = axes,
+        qualifiers = qualifiers,
     )
 end
 
@@ -233,8 +164,8 @@ end
 """
 Return the labels of the first component axis of `key` that are not component names. The
 default is empty. A domain package adds a method for its model and key types. When a label
-of the axis is in the set, the outputs artifact stores the rows with these labels in a second
-dataset, on a label axis with no ids. The meta of that dataset ends with `groups`.
+of the axis is in the set, the outputs writer throws an `ArgumentError` that names the key:
+every row of a component axis must be an entity with an id.
 """
 function non_component_labels(model, key::OptimizationContainerKey)
     return Set{String}()

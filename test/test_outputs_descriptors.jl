@@ -30,80 +30,97 @@ IOM.natural_units(
     @testset "dataset descriptor from key" begin
         d = IOM.dataset_descriptor(
             IOM.VariableKey(TestVariableType, MockComponentType);
+            name = "TestVariableType__MockComponentType",
             axes = IS.OutputAxis[
                 IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
-                IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType", true)], 2),
+                IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType")], 2),
                 IS.HorizonAxis(Hour(1), 4),
             ],
+            qualifiers = Dict("bound" => "lower"),
         )
+        @test IS.get_name(d) == "TestVariableType__MockComponentType"
         @test IS.get_entry_type(d) == "TestVariableType"
-        @test IS.get_component_type(d) == "MockComponentType"
-        @test IS.get_container(d) == "variables"
+        @test IS.get_annotations(d) == Dict("container" => "variables")
+        @test IS.get_qualifiers(d) == Dict("bound" => "lower")
         @test IS.get_chunks(d) == [1, 2, 4]
-        @test IS.dataset_key(d) == ("TestVariableType", "MockComponentType", "")
         @test IS.get_axis_names(d) == ["execution", "MockComponentType", "horizon"]
+    end
+
+    @testset "entry type name drops type parameters" begin
+        d = IOM.dataset_descriptor(
+            IOM.VariableKey(ParamVar{ParamMarkerA}, MockComponentType);
+            name = "x",
+            axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)],
+            qualifiers = Dict{String, String}(),
+        )
+        @test IS.get_entry_type(d) == "ParamVar"
     end
 
     @testset "model trait arms override the key type traits" begin
         axes = IS.OutputAxis[
             IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
-            IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType", true)], 2),
+            IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType")], 2),
             IS.HorizonAxis(Hour(1), 4),
         ]
+        none = Dict{String, String}()
         key = IOM.VariableKey(LabelTestVariable, MockComponentType)
-        default = IOM.dataset_descriptor(key; axes = axes)
+        default = IOM.dataset_descriptor(key; name = "d", axes = axes, qualifiers = none)
         @test IS.get_quantity_kind(default) == "ActivePower"
         @test IS.get_unit_system(default) == IS.SU
-        same = IOM.dataset_descriptor(key, NoLabelTestModel(); axes = axes)
+        same = IOM.dataset_descriptor(
+            key,
+            NoLabelTestModel();
+            name = "d",
+            axes = axes,
+            qualifiers = none,
+        )
         @test IS.get_quantity_kind(same) == IS.get_quantity_kind(default)
         @test IS.get_unit_system(same) == IS.get_unit_system(default)
         @test IS.get_units(same) == IS.get_units(default)
-        d = IOM.dataset_descriptor(key, LabelTestModel(); axes = axes)
+        d = IOM.dataset_descriptor(
+            key,
+            LabelTestModel();
+            name = "d",
+            axes = axes,
+            qualifiers = none,
+        )
         @test IS.get_quantity_kind(d) == "VolumeFlowRate"
         @test IS.get_unit_system(d) == IS.NU
         @test IS.get_units(d) == "m3/s"
         other = IOM.dataset_descriptor(
             IOM.VariableKey(LabelTestVariable, MockComponentType2),
             LabelTestModel();
+            name = "d",
             axes = axes,
+            qualifiers = none,
         )
         @test IS.get_quantity_kind(other) == "ActivePower"
-        componentless = IOM.dataset_descriptor_componentless(
+        componentless = IOM.dataset_descriptor(
             key,
             LabelTestModel();
+            name = "d",
             axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)],
+            qualifiers = none,
         )
         @test IS.get_quantity_kind(componentless) == "VolumeFlowRate"
     end
 
-    @testset "dataset meta drops the unit-system parameter of a component type" begin
-        meta(U) = IOM.get_meta(IOM.VariableKey(TestVariableType, U))
-        @test meta(UnitParamComponent{UnitParamTag}) == "UnitParamTag"
-        @test meta(UnitParamComponent{UnitParamTag, IS.SystemBaseUnit}) == "UnitParamTag"
-        @test meta(TagOnlyComponent{UnitParamTag}) == "UnitParamTag"
-        @test meta(MockComponentType) == ""
-        @test !occursin("AbstractUnitSystem", meta(UnitParamComponent{UnitParamTag}))
-        pair = IOM.VariableKey(
-            TestVariableType,
-            IOM.ComponentPairKey{UnitParamComponent{UnitParamTag}, MockComponentType},
-        )
-        @test !occursin("AbstractUnitSystem", IOM.get_meta(pair))
-        @test startswith(IOM.get_meta(pair), "UnitParamTag")
+    @testset "type parameter names drop the unit-system parameter" begin
+        @test IOM._type_params(UnitParamComponent{UnitParamTag}) == ["UnitParamTag"]
+        @test IOM._type_params(UnitParamComponent{UnitParamTag, IS.SystemBaseUnit}) ==
+              ["UnitParamTag"]
+        @test IOM._type_params(TagOnlyComponent{UnitParamTag}) == ["UnitParamTag"]
+        @test isempty(IOM._type_params(MockComponentType))
     end
 
-    @testset "pair key component type" begin
-        key = IOM.VariableKey(
-            TestVariableType,
-            IOM.ComponentPairKey{MockComponentType, MockComponentType2},
+    @testset "component type parameters are not qualifiers" begin
+        for U in (
+            UnitParamComponent{UnitParamTag},
+            IOM.ComponentPairKey{UnitParamComponent{UnitParamTag}, MockComponentType},
         )
-        d = IOM.dataset_descriptor(
-            key;
-            axes = IS.OutputAxis[
-                IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
-                IS.HorizonAxis(Hour(1), 4),
-            ],
-        )
-        @test IS.get_component_type(d) == "MockComponentType"
+            meaning = IOM.output_key_meaning(nothing, IOM.VariableKey(TestVariableType, U))
+            @test meaning.qualifiers == Dict{String, String}()
+        end
     end
 
     params = IOM.ModelStoreParams(

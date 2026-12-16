@@ -2,6 +2,17 @@ function _test_registry()
     return IOM.AxisRegistry("m", IS.OutputAxis[])
 end
 
+const _NO_QUALIFIERS = IOM.KeyQualifiers(Dict{String, String}())
+
+function _axis_error(f)
+    try
+        f()
+    catch e
+        return e
+    end
+    return nothing
+end
+
 @testset "Outputs component axes" begin
     sys = MockSystem()
 
@@ -10,7 +21,8 @@ end
         key = IOM.register_component_axis!(reg, sys, MockComponentType, ["g1", "g2"], "d")
         @test key == "MockComponentType"
         axis = reg.axes[key]
-        @test IS.get_has_ids(IS.get_columns(axis)[1])
+        @test [IS.get_component_type(c) for c in IS.get_columns(axis)] ==
+              ["MockComponentType"]
         @test IS.axis_length(axis) == 2
         data = reg.data[("m", key)]
         @test IS.get_ids(data) == [1 2]
@@ -61,7 +73,7 @@ end
             TestVariableType,
             IOM.ComponentPairKey{MockComponentType, MockComponentType},
         )
-        names = IOM.dataset_axes!(reg, sys, key, [["a1"], ["b2"]], "Pair")
+        names = IOM.dataset_axes!(reg, sys, key, _NO_QUALIFIERS, [["a1"], ["b2"]], "Pair")
         @test names == ["MockComponentType__pair", "MockComponentType__pair_2"]
         @test IS.get_labels(reg.data[("m", names[1])]) == reshape(["a1"], 1, 1)
         @test IS.get_labels(reg.data[("m", names[2])]) == reshape(["b2"], 1, 1)
@@ -77,21 +89,35 @@ end
         @test length(reg.axes) == 1
     end
 
-    @testset "label only axis" begin
+    @testset "a type without ids fails" begin
         reg = _test_registry()
-        k = IOM.register_component_axis!(reg, sys, MockLabelOnlyType, ["x", "y"], "d")
-        @test !IS.get_has_ids(IS.get_columns(reg.axes[k])[1])
-        @test isempty(IS.get_ids(reg.data[("m", k)]))
-        @test IS.get_labels(reg.data[("m", k)]) == ["x" "y"]
+        err = _axis_error(
+            () -> IOM.register_component_axis!(
+                reg,
+                sys,
+                MockLabelOnlyType,
+                ["x", "y"],
+                "d",
+            ),
+        )
+        @test err isa ArgumentError
+        @test occursin("MockLabelOnlyType", err.msg)
+        @test occursin("0 ids", err.msg)
+        @test isempty(reg.axes)
     end
 
-    @testset "encoded labels no ids" begin
+    @testset "encoded labels fail" begin
         reg = _test_registry()
-        k = IOM.register_component_axis!(
-            reg, sys, MockComponentType, ["s1__g1", "s1__g2"], "d",
+        err = _axis_error(
+            () -> IOM.register_component_axis!(
+                reg, sys, MockComponentType, ["s1__g1", "s1__g2"],
+                "TestVariableType__MockComponentType",
+            ),
         )
-        @test !IS.get_has_ids(IS.get_columns(reg.axes[k])[1])
-        @test isempty(IS.get_ids(reg.data[("m", k)]))
+        @test err isa ArgumentError
+        @test occursin("TestVariableType__MockComponentType", err.msg)
+        @test occursin("s1__g1", err.msg)
+        @test isempty(reg.axes)
     end
 
     @testset "mixed labels resolve by name" begin
@@ -102,7 +128,7 @@ end
         k = IOM.register_component_axis!(
             reg, sys, MockComponentType, ["s1__g1", "g2"], "d",
         )
-        @test IS.get_has_ids(IS.get_columns(reg.axes[k])[1])
+        @test IS.get_ids(reg.data[("m", k)]) == [1 2]
         @test IS.get_labels(reg.data[("m", k)]) == ["s1__g1" "g2"]
     end
 
@@ -131,17 +157,19 @@ end
             IOM.ComponentPairKey{MockComponentType, MockComponentType2},
         )
         keys = IOM.dataset_axes!(
-            reg, sys, key, [["a1", "a2"], ["b1"], ["t1", "t2", "t3"]], "Name__X",
+            reg, sys, key, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t1", "t2", "t3"]],
+            "Name__X",
         )
         @test keys == ["MockComponentType", "MockComponentType2", "name__x"]
         @test IS.axis_name(reg.axes["name__x"]) == "name__x"
         @test IS.get_labels(reg.axes["name__x"]) == ["t1", "t2", "t3"]
         keys = IOM.dataset_axes!(
-            reg, sys, key, [["a1", "a2"], ["b1"], ["t1"], ["u1", "u2"]], "Other",
+            reg, sys, key, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t1"], ["u1", "u2"]],
+            "Other",
         )
         @test keys[3:4] == ["other_3", "other_4"]
         @test_throws ArgumentError IOM.dataset_axes!(
-            reg, sys, key, [["a1", "a2"], ["b1"], ["t9"]], "Name__X",
+            reg, sys, key, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t9"]], "Name__X",
         )
     end
 
@@ -154,7 +182,7 @@ end
         array = DenseAxisArray(zeros(2, 3, 4), ["s1", "s2"], ["g1", "g2", "g3"], 1:4)
         labels = IOM.column_labels(key, array)
         @test labels == [["s1", "s2"], ["g1", "g2", "g3"]]
-        keys = IOM.dataset_axes!(reg, sys, key, labels, "d")
+        keys = IOM.dataset_axes!(reg, sys, key, _NO_QUALIFIERS, labels, "d")
         @test keys == ["MockComponentType", "MockComponentType2"]
         @test length(reg.axes) == 2
     end

@@ -20,13 +20,22 @@ IOM.quantity_kind(::Type{TestVariableType}) = "ActivePower"
 IOM.output_unit_system(::Type{TestVariableType2}) = IS.SU
 IOM.quantity_kind(::Type{TestVariableType2}) = "ActivePower"
 function IOM.quantity_kind(
-    key::IOM.VariableKey{TestVariableType, MockLabelOnlyType},
+    key::IOM.VariableKey{TestVariableType, MockComponentType2},
     model,
 )
     if key.meta == "q"
         return "ReactivePower"
     end
     return "ActivePower"
+end
+function IOM.output_key_meaning(
+    model,
+    key::IOM.VariableKey{TestVariableType, MockComponentType2},
+)
+    if key.meta == "q"
+        return IOM.KeyQualifiers(Dict("power" => "reactive"))
+    end
+    return IOM.KeyQualifiers(Dict("power" => "active"))
 end
 struct ParamVar{D} <: IOM.VariableType end
 IOM.output_unit_system(::Type{<:ParamVar}) = IS.SU

@@ -76,13 +76,15 @@ end
 _natural_units(::Any, ::OptimizationContainerKey, ::Any) = ""
 
 """
-Check the output traits of every key in `keys` that writes a dataset, for the model `model`.
-Return `nothing` when none is missing. Otherwise throw one `ArgumentError` that lists each key
-type with each trait it lacks. `natural_units` is checked only for keys whose unit system is
-`IS.NU`.
+Check the output traits and the `output_key_meaning` of every key in `keys` that writes a
+dataset, for the model `model`. Return `nothing` when none is missing. Otherwise throw one
+`ArgumentError` that lists each key type with each trait it lacks and each key string whose
+`output_key_meaning` fails, with its error. `natural_units` is checked only for keys whose
+unit system is `IS.NU`.
 """
 function check_output_traits(keys, model)
     missing_traits = Dict{String, Vector{String}}()
+    missing_meanings = Dict{String, String}()
     for key in keys
         writes_output_dataset(key) || continue
         T = get_entry_type(key)
@@ -100,17 +102,29 @@ function check_output_traits(keys, model)
                 trait in traits || push!(traits, trait)
             end
         end
+        try
+            output_key_meaning(model, key)
+        catch e
+            e isa ArgumentError || rethrow()
+            missing_meanings[encode_key_as_string(key)] = e.msg
+        end
     end
-    isempty(missing_traits) && return nothing
-    lines = [
-        "  $type: $(join(traits, ", "))" for
-        (type, traits) in sort!(collect(missing_traits))
-    ]
-    throw(
-        ArgumentError(
-            "These output key types lack output traits:\n" * join(lines, "\n"),
-        ),
-    )
+    isempty(missing_traits) && isempty(missing_meanings) && return nothing
+    sections = String[]
+    if !isempty(missing_traits)
+        lines = [
+            "  $type: $(join(traits, ", "))" for
+            (type, traits) in sort!(collect(missing_traits))
+        ]
+        push!(sections, "These output key types lack output traits:\n" * join(lines, "\n"))
+    end
+    if !isempty(missing_meanings)
+        lines = [
+            "  $key: $message" for (key, message) in sort!(collect(missing_meanings))
+        ]
+        push!(sections, "These output keys fail output_key_meaning:\n" * join(lines, "\n"))
+    end
+    throw(ArgumentError(join(sections, "\n")))
 end
 
 """
@@ -270,5 +284,6 @@ natural_units(::Type{VOMCostExpression}) = "USD"
 # The outputs artifact skips a key when this is false. SiennaSchemas has no fuel quantity kind.
 writes_output_dataset(::Type{T}) where {T} = should_write_resulting_value(T)
 writes_output_dataset(::Type{FuelConsumptionExpression}) = false
+writes_output_dataset(::Type{<:ApproximationVariableType}) = false
 writes_output_dataset(key::OptimizationContainerKey) =
     writes_output_dataset(get_entry_type(key))
