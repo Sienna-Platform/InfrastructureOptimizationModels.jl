@@ -1143,8 +1143,30 @@ end
     @testset "a store key that the container lacks fails" begin
         model = SparseOutputTestModel(mock_output_container(1:3))
         key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.DecisionModelStore()
+        store.variables[key] = _test_executions(["g1", "g2"], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         err = try
-            _test_write(mktempdir(), _test_decision_store(), 2; model = model)
+            _test_write(mktempdir(), store, 2; model = model)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin("Model m", err.msg)
+        @test occursin(IOM.encode_key_as_string(key), err.msg)
+    end
+
+    @testset "a componentless store key that the container lacks fails" begin
+        model = SparseOutputTestModel(mock_output_container(1:3))
+        key = IOM.VariableKey(TestVariableType2, MockComponentType)
+        store = IOM.DecisionModelStore()
+        store.variables[key] = _test_executions([IOM.encode_key_as_string(key)], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        err = try
+            _test_write(mktempdir(), store, 2; model = model)
             nothing
         catch e
             e
@@ -1209,7 +1231,12 @@ end
         model = SparseOutputTestModel(container)
         reg = IOM.AxisRegistry("m", IS.OutputAxis[])
         for key in keys_by_family
-            layout = IOM._entry_layout(reg, model, key)
+            layout = IOM.entry_layout(
+                IOM._checked_container_array(reg, model, key),
+                "m",
+                key,
+                IOM.output_index(key),
+            )
             @test layout isa IOM.SparseEntry
             @test layout.columns == ["s1__g1"]
         end
@@ -1221,6 +1248,11 @@ end
             ["g1"],
             1:3,
         )
-        @test IOM._entry_layout(reg, model, dense) isa IOM.DenseEntry
+        @test IOM.entry_layout(
+            IOM._checked_container_array(reg, model, dense),
+            "m",
+            dense,
+            IOM.output_index(dense),
+        ) isa IOM.DenseEntry
     end
 end

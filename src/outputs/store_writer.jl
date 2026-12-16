@@ -295,6 +295,7 @@ function _key_dataset!(
 )
     array = first(store_arrays(store, key))
     name = encode_key_as_string(key)
+    container_array = _checked_container_array(reg, model, key)
     meaning = output_key_meaning(model, key)
     if is_componentless(key, array)
         time = ndims(array)
@@ -316,18 +317,18 @@ function _key_dataset!(
         )]
     end
     index = output_index(key)
-    layout = _entry_layout(reg, model, key)
+    layout = entry_layout(container_array, reg.model, key, index)
     return _entry_datasets!(
         reg, store, sys, key, params, model, array, index, meaning, layout,
     )
 end
 
 """
-Return the layout of `key`, from its array in the optimization container of `model`. The
-container holds every key of the store, in the field that holds the store's container type.
-Throw an `ArgumentError` that names the model and `key` when it does not.
+Return the array of `key` in the optimization container of `model`. The container holds every
+key of the store, in the field that holds the store's container type. Throw an
+`ArgumentError` that names the model and `key` when it does not.
 """
-function _entry_layout(reg::AxisRegistry, model, key::OptimizationContainerKey)
+function _checked_container_array(reg::AxisRegistry, model, key::OptimizationContainerKey)
     entries = getfield(get_optimization_container(model), get_store_container_type(key))
     if !haskey(entries, key)
         throw(
@@ -337,7 +338,7 @@ function _entry_layout(reg::AxisRegistry, model, key::OptimizationContainerKey)
             ),
         )
     end
-    return entry_layout(_array_of(entries[key]), reg.model, key, output_index(key))
+    return _array_of(entries[key])
 end
 
 function _check_index_fits(
