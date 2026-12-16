@@ -381,8 +381,9 @@ Return the datasets that a dense entry splits into, as `(suffix, positions, rows
 suffix parts, what the dataset writes at each index position except time (see
 `position_groups`), and the rows of each such position that it takes. There is one dataset
 per combination of the groups of the positions, in order of suffix. `model_label` names the
-model in errors. Throw an `ArgumentError` that names the model and `key` when two datasets
-get one name, as aggregate rows at two positions do.
+model in errors. Throw an `ArgumentError` that names the model, `key` and the positions when
+more than one index position has aggregate rows, counting an `AggregatePosition`: a dataset
+name does not say which position holds them.
 """
 function _dense_splits(
     model,
@@ -395,6 +396,16 @@ function _dense_splits(
         position_groups(model, model_label, key, index, p, labels[p]) for
         p in eachindex(index.positions)
     ]
+    aggregate_at = findall(groups -> any(_is_aggregate_group, groups), groups_at)
+    if length(aggregate_at) > 1
+        throw(
+            ArgumentError(
+                "Model $model_label, key $(encode_key_as_string(key)): index positions " *
+                "$aggregate_at have aggregate rows. The writer writes aggregate rows at " *
+                "one index position of a key at most.",
+            ),
+        )
+    end
     splits = Tuple{Vector{String}, Vector{Any}, Vector{Union{Colon, Vector{Int}}}}[]
     for combination in Iterators.product(groups_at...)
         push!(
@@ -406,21 +417,12 @@ function _dense_splits(
             ),
         )
     end
-    sort!(splits; by = first)
-    for i in 2:length(splits)
-        if splits[i][1] == splits[i - 1][1]
-            name = encode_key_as_string(key)
-            throw(
-                ArgumentError(
-                    "Model $model_label, key $name: aggregate rows at more than one " *
-                    "index position give two datasets the name " *
-                    "$(dataset_name_with_suffix(name, splits[i][1])).",
-                ),
-            )
-        end
-    end
-    return splits
+    return sort!(splits; by = first)
 end
+
+_is_aggregate_group(group::_PositionGroup) = _is_aggregate_rows(group[2])
+_is_aggregate_rows(::AggregateRows) = true
+_is_aggregate_rows(::Any) = false
 
 "Throw an `ArgumentError` that names the model and `key` when a store array of `key` has other columns than `layout`."
 function _check_sparse_columns(

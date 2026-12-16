@@ -1579,13 +1579,16 @@ end
 end
 
 struct SubnetworkVariable <: IOM.VariableType end
+struct SubnetworkBranchVariable <: IOM.VariableType end
 struct AggregateOutageVariable <: IOM.VariableType end
-for T in (SubnetworkVariable, AggregateOutageVariable)
+for T in (SubnetworkVariable, SubnetworkBranchVariable, AggregateOutageVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
 end
 IOM.output_index(::IOM.VariableKey{SubnetworkVariable, MockComponentType}) =
     IOM.OutputIndex((IOM.AggregatePosition(),), 2)
+IOM.output_index(::IOM.VariableKey{SubnetworkBranchVariable, MockComponentType}) =
+    IOM.OutputIndex((IOM.AggregatePosition(), MockComponentType), 3)
 IOM.output_index(::IOM.VariableKey{AggregateOutageVariable, MockComponentType}) =
     IOM.OutputIndex((AbstractMockOutage,), 2)
 
@@ -1606,6 +1609,15 @@ function IOM.output_concrete_types(
     labels::Vector{String},
 )
     append!(_CONCRETE_TYPE_LABELS, labels)
+    return DataType[_mock_outage_type(l) for l in labels]
+end
+
+function IOM.output_concrete_types(
+    ::AggregateTestModel,
+    ::IOM.VariableKey{OutageDenseVariable, MockComponentType},
+    ::Int,
+    labels::Vector{String},
+)
     return DataType[_mock_outage_type(l) for l in labels]
 end
 
@@ -1787,16 +1799,44 @@ end
     end
 
     @testset "aggregate rows at two positions fail" begin
-        name = IOM.encode_key_as_string(pair_key)
-        rows = Dict(
-            1 => _aggregate_rows("branch_aggregates", "grpH" => _GROUP_MEMBERS["grpB"]),
-            2 => group_rows,
+        cases = (
+            (
+                "two concrete positions",
+                pair_key,
+                _aggregate_rows("branch_aggregates", "grpH" => _GROUP_MEMBERS["grpB"]),
+                ["h1", "grpH"],
+            ),
+            (
+                "an abstract and a concrete position",
+                IOM.VariableKey(OutageDenseVariable, MockComponentType),
+                _aggregate_rows("outage_aggregates", "grpO" => [h1]),
+                ["a1", "b1", "grpO"],
+            ),
+            (
+                "an aggregate position and a concrete position",
+                IOM.VariableKey(SubnetworkBranchVariable, MockComponentType),
+                _aggregate_rows("subnetworks", "101" => [MockAggregateMember(101)]),
+                ["101"],
+            ),
         )
-        (model, store) = _aggregate_fixture(pair_key, rows, ["h1", "grpH"], ["g1", "grp"])
-        msg = _argument_error_message(mktempdir(), store, 2, model)
-        @test occursin("Model m", msg)
-        @test occursin(name * "__aggregates", msg)
-        @test occursin(name * "__aggregates", _check_error_message(model))
+        for (case, key, first_rows, first_labels) in cases
+            @testset "$case" begin
+                rows = Dict(1 => first_rows, 2 => group_rows)
+                (model, store) =
+                    _aggregate_fixture(key, rows, first_labels, ["g1", "grp"])
+                for msg in (
+                    _argument_error_message(mktempdir(), store, 2, model),
+                    _check_error_message(model),
+                )
+                    @test occursin(IOM.encode_key_as_string(key), msg)
+                    @test occursin("index positions [1, 2] have aggregate rows", msg)
+                end
+                @test occursin(
+                    "Model m,",
+                    _argument_error_message(mktempdir(), store, 2, model),
+                )
+            end
+        end
     end
 
     @testset "aggregate rows of a sparse entry fail" begin
