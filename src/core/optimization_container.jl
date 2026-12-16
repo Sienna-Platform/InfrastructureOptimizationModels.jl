@@ -150,6 +150,9 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     # The `ComponentStatusArray` of each status parameter, built once per container (see
     # `get_component_status_array`); entries are `ComponentStatusArray`s.
     component_status_cache::Dict{ParameterKey, Any}
+    # The key of each key string in the container. Output dataset names are key strings, so two
+    # distinct keys with one string must not coexist, whichever family they belong to.
+    key_strings::Dict{String, OptimizationContainerKey}
 end
 
 function OptimizationContainer(
@@ -205,6 +208,7 @@ function OptimizationContainer(
         nothing,
         Set{Tuple{DataType, DataType}}(),
         Dict{ParameterKey, Any}(),
+        Dict{String, OptimizationContainerKey}(),
     )
 end
 
@@ -585,6 +589,13 @@ function reset_optimization_model!(container::OptimizationContainer)
     container.primal_values_cache = PrimalValuesCache()
     empty!(container.component_status_cache)
     empty!(container.deferred_duals)
+    empty!(container.key_strings)
+    for key in keys(container.parameters)
+        _register_key_string!(container, key)
+    end
+    for key in keys(container.initial_conditions)
+        _register_key_string!(container, key)
+    end
     JuMP.empty!(get_jump_model(container))
     return
 end
@@ -857,39 +868,46 @@ function _check_container_dims(key::OptimizationContainerKey, value)
 end
 
 """
-Reject a new key whose `encode_key_as_string` equals that of a key in `container`. The key string
-names the datasets that the outputs writer stores, so two keys with one string would collide.
+Record `key` under its `encode_key_as_string`. Throw an `ArgumentError` when a different key of
+any family has the same string. The same key passes, as a constraint and its dual share a key.
 """
-function _check_unique_key_string(container::OrderedDict, key::OptimizationContainerKey)
+function _register_key_string!(
+    container::OptimizationContainer,
+    key::OptimizationContainerKey,
+)
     key_string = encode_key_as_string(key)
-    for other in keys(container)
-        if encode_key_as_string(other) == key_string
-            throw(
-                ArgumentError(
-                    "The keys $(_key_description(key)) and $(_key_description(other)) " *
-                    "have the same key string \"$key_string\". Rename one entry type " *
-                    "or component type.",
-                ),
-            )
-        end
+    other = get!(container.key_strings, key_string, key)
+    if other != key
+        throw(
+            ArgumentError(
+                "The keys $(_key_description(key)) and $(_key_description(other)) " *
+                "have the same key string \"$key_string\". Rename one entry type " *
+                "or component type.",
+            ),
+        )
     end
     return
 end
 
 function _key_description(key::OptimizationContainerKey{T, U}) where {T, U}
-    return "$(typeof(key).name.name){$(parentmodule(T)).$(nameof(T)), $(parentmodule(U)).$(nameof(U))}"
+    return "$(nameof(typeof(key))){$(parentmodule(T)).$(nameof(T)), $(parentmodule(U)).$(nameof(U))}"
 end
 
 # PERF: compilation hotspot. from string conversion at the container[key] = value line?
-function _assign_container!(container::OrderedDict, key::OptimizationContainerKey, value)
+function _assign_container!(
+    opt_container::OptimizationContainer,
+    container::OrderedDict,
+    key::OptimizationContainerKey,
+    value,
+)
     if haskey(container, key)
         @error "$(encode_key(key)) is already stored" sort!(
             encode_key.(keys(container)),
         )
         throw(IS.InvalidValue("$key is already stored"))
     end
-    _check_unique_key_string(container, key)
     _check_container_dims(key, value)
+    _register_key_string!(opt_container, key)
     container[key] = value
     @debug "Added container entry $(typeof(key)) $(encode_key(key))" _group =
         LOG_GROUP_OPTIMIZATION_CONTAINER
@@ -961,7 +979,7 @@ end
         else
             value = container_spec(E, axs...)
         end
-        _assign_container!(getfield(opt_container, $field), key, value)
+        _assign_container!(opt_container, getfield(opt_container, $field), key, value)
         return value
     end
 end
@@ -1038,7 +1056,12 @@ function add_variable_container!(
     U <: InfrastructureSystemsType,
 }
     var_key = VariableKey(T, U, meta)
-    _assign_container!(container.variables, var_key, _get_pwl_variables_container(T))
+    _assign_container!(
+        container,
+        container.variables,
+        var_key,
+        _get_pwl_variables_container(T),
+    )
     return container.variables[var_key]
 end
 
@@ -1106,7 +1129,7 @@ function add_dual_container!(
     else
         dual_container = container_spec(Float64, axs...)
     end
-    _assign_container!(container.duals, const_key, dual_container)
+    _assign_container!(container, container.duals, const_key, dual_container)
     return dual_container
 end
 
@@ -1268,7 +1291,7 @@ function add_param_container_shared_axes!(
     _check_container_dims(key, multiplier_array)
     param_container = ParameterContainer(attribute, param_array, multiplier_array)
     _check_rebuild_required(container, key)
-    _assign_container!(container.parameters, key, param_container)
+    _assign_container!(container, container.parameters, key, param_container)
     return param_container
 end
 
@@ -1308,7 +1331,7 @@ function add_param_container_split_axes!(
     end
     param_container = ParameterContainer(attribute, param_array, multiplier_array)
     _check_rebuild_required(container, key)
-    _assign_container!(container.parameters, key, param_container)
+    _assign_container!(container, container.parameters, key, param_container)
     return param_container
 end
 
@@ -1516,7 +1539,7 @@ function _add_initial_condition_container!(
                 length_devices,
             )
     end
-    _assign_container!(container.initial_conditions, ic_key, ini_conds)
+    _assign_container!(container, container.initial_conditions, ic_key, ini_conds)
     return ini_conds
 end
 

@@ -180,6 +180,6 @@ function _assign_dual_from_existing!(
         Dict(k => zero(Float64) for k in keys(existing.data)),
     )
     const_key = ConstraintKey(get_entry_type(key), D, key.meta)
-    _assign_container!(container.duals, const_key, dual_container)
+    _assign_container!(container, container.duals, const_key, dual_container)
     return
 end
