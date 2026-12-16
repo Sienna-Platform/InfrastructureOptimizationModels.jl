@@ -33,25 +33,59 @@ function is_encoded(labels::Vector{String})
     return !isempty(labels) && all(l -> occursin(COMPONENT_NAME_DELIMITER, l), labels)
 end
 
+"""
+Return the ids and names of `labels`, the labels of a component axis of type `U` in the dataset
+`dataset_name`. A resolution error is rethrown with the model and the dataset added.
+"""
 function _resolve_labels!(
     reg::AxisRegistry,
     sys,
     ::Type{U},
     labels::Vector{String},
+    dataset_name::String,
 ) where {U}
     return get!(reg.resolved, (U, labels)) do
-        (resolved_ids, names) = resolve_ids_and_names(sys, U, labels)
-        _check_resolved(string(nameof(U)), resolved_ids, names, labels)
+        (resolved_ids, names) = _resolve_ids_and_names(reg, sys, U, labels, dataset_name)
+        _check_resolved(reg, dataset_name, U, resolved_ids, names, labels)
         return (Vector{Int64}(resolved_ids), names)
     end
 end
 
-function _check_resolved(axis::String, ids, names, labels::Vector{String})
+function _resolve_ids_and_names(
+    reg::AxisRegistry,
+    sys,
+    ::Type{U},
+    labels::Vector{String},
+    dataset_name::String,
+) where {U}
+    try
+        return resolve_ids_and_names(sys, U, labels)
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(
+            ArgumentError(
+                "Model $(reg.model), dataset $dataset_name: cannot resolve the " *
+                "$(nameof(U)) labels to ids: $(e.msg)",
+            ),
+        )
+    end
+end
+
+function _check_resolved(
+    reg::AxisRegistry,
+    dataset_name::String,
+    ::Type{U},
+    ids,
+    names,
+    labels::Vector{String},
+) where {U}
     if length(names) != length(labels) || length(ids) != length(labels)
         throw(
             ArgumentError(
-                "resolve_ids_and_names for $axis returned $(length(ids)) ids and " *
-                "$(length(names)) names for $(length(labels)) labels.",
+                "Model $(reg.model), dataset $dataset_name: resolve_ids_and_names for " *
+                "$(nameof(U)) returned $(length(ids)) ids and $(length(names)) names for " *
+                "$(length(labels)) labels. Every row of a component axis must resolve to " *
+                "one id.",
             ),
         )
     end
@@ -117,7 +151,7 @@ function register_component_axis!(
     position::Int,
 ) where {U}
     _check_not_encoded(U, labels, dataset_name)
-    (ids, names) = _resolve_labels!(reg, sys, U, labels)
+    (ids, names) = _resolve_labels!(reg, sys, U, labels, dataset_name)
     (types, entity_ids, entity_labels) = _entity_rows(meaning, length(labels))
     return _register_axis!(
         reg,

@@ -4,6 +4,8 @@ end
 
 const _NO_QUALIFIERS = IOM.KeyQualifiers(Dict{String, String}())
 
+struct NoResolverComponent <: IS.InfrastructureSystemsComponent end
+
 function _axis_error(f)
     try
         f()
@@ -91,19 +93,41 @@ end
 
     @testset "a type without ids fails" begin
         reg = _test_registry()
+        name = "TestVariableType__MockLabelOnlyType"
         err = _axis_error(
             () -> IOM.register_component_axis!(
                 reg,
                 sys,
                 MockLabelOnlyType,
                 ["x", "y"],
-                "d",
+                name,
             ),
         )
         @test err isa ArgumentError
+        @test occursin("Model m, dataset $name", err.msg)
         @test occursin("MockLabelOnlyType", err.msg)
         @test occursin("0 ids", err.msg)
         @test isempty(reg.axes)
+    end
+
+    @testset "a type without a resolver fails" begin
+        reg = _test_registry()
+        name = "TestVariableType__NoResolverComponent"
+        err = _axis_error(
+            () -> IOM.register_component_axis!(
+                reg,
+                sys,
+                NoResolverComponent,
+                ["x", "y"],
+                name,
+            ),
+        )
+        @test err isa ArgumentError
+        @test occursin("Model m, dataset $name", err.msg)
+        @test occursin("has no id resolution", err.msg)
+        @test occursin("NoResolverComponent", err.msg)
+        @test isempty(reg.axes)
+        @test isempty(reg.resolved)
     end
 
     @testset "encoded labels fail" begin
@@ -140,6 +164,7 @@ end
                 sprint(showerror, e)
             end
             @test occursin(string(nameof(T)), err)
+            @test occursin("Model m, dataset d", err)
             @test occursin("for 2 labels", err)
         end
     end

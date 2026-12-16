@@ -436,7 +436,9 @@ end
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         dir = mktempdir()
         @test_throws ArgumentError _test_write(dir, store, 2)
-        @test occursin("MockLabelOnlyType", _trait_error_message(store))
+        message = _trait_error_message(store)
+        @test occursin("Model m, dataset $(IOM.encode_key_as_string(key))", message)
+        @test occursin("MockLabelOnlyType", message)
         @test !isfile(joinpath(dir, "outputs.json"))
     end
 
