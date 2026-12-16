@@ -237,39 +237,6 @@ function _data_axes_of(
     return IS.OutputAxis[reg.axes[name] for name in _data_axes(store, components, trailing)]
 end
 
-"Return the rows of `labels` that are not in `groups` and the rows that are, in order."
-function _partition_rows(groups::Set{String}, labels::Vector{String})
-    component_rows = Int[]
-    group_rows = Int[]
-    for (i, label) in enumerate(labels)
-        if label in groups
-            push!(group_rows, i)
-        else
-            push!(component_rows, i)
-        end
-    end
-    return (component_rows, group_rows)
-end
-
-"""
-Throw an `ArgumentError` that names `key` when `non_component_labels(model, key)` meets
-`labels`, the labels of its first component axis: every row of a component axis must be an
-entity with an id.
-"""
-function _check_entity_rows(key::OptimizationContainerKey, model, labels::Vector{String})
-    (_, group_rows) = _partition_rows(non_component_labels(model, key), labels)
-    if !isempty(group_rows)
-        throw(
-            ArgumentError(
-                "Key $(encode_key_as_string(key)) has rows that are not entities " *
-                "(non_component_labels): $(labels[group_rows]). Every row of a component " *
-                "axis must resolve to an id.",
-            ),
-        )
-    end
-    return
-end
-
 _componentless_qualifiers(::OptimizationContainerKey, meaning::KeyQualifiers) =
     meaning.qualifiers
 
@@ -374,9 +341,8 @@ function _entry_datasets!(
     _check_index_fits(reg, key, index, _layout_count(layout, array))
     labels = column_labels(array, index)
     trailing = _trailing_axes(store, key, array, index.time, params)
-    _check_entity_rows(key, model, first(labels))
     datasets = KeyDataset[]
-    for (suffix, types, rows) in _dense_splits(reg, model, key, index, labels)
+    for (suffix, types, rows) in _dense_splits(model, reg.model, key, index, labels)
         dataset_name = dataset_name_with_suffix(name, suffix)
         components = dataset_axes!(
             reg,
@@ -411,49 +377,23 @@ _select_labels(::Colon, labels::Vector{String}) = labels
 _select_labels(rows::Vector{Int}, labels::Vector{String}) = labels[rows]
 
 """
-Return the groups of the labels of one index position, as `(suffix, type, rows)`: the name
-suffix part, the type of the group, and its rows in `labels` (`:` for all). A position of a
-concrete type is one group with no suffix. An abstract position has a group per concrete type
-in `types`, the type of each label, in order of type name.
-"""
-function _label_groups(::ConcretePosition, position, ::Vector)
-    return Tuple{Vector{String}, Any, Union{Colon, Vector{Int}}}[(String[], position, :)]
-end
-
-function _label_groups(::AbstractPosition, ::Any, types::Vector{DataType})
-    rows_of = Dict{DataType, Vector{Int}}()
-    for (i, T) in enumerate(types)
-        push!(get!(rows_of, T) do
-                return Int[]
-            end, i)
-    end
-    return sort!(
-        Tuple{Vector{String}, Any, Union{Colon, Vector{Int}}}[
-            ([string(nameof(T))], T, rows) for (T, rows) in rows_of
-        ];
-        by = first,
-    )
-end
-
-"""
-Return the datasets that a dense entry splits into, as `(suffix, types, rows)`: the name
-suffix parts, the type of each index position except time, and the rows of each such position
-that the dataset takes. There is one dataset per combination of the concrete types of the
-abstract positions, in order of suffix.
+Return the datasets that a dense entry splits into, as `(suffix, positions, rows)`: the name
+suffix parts, what the dataset writes at each index position except time (see
+`position_groups`), and the rows of each such position that it takes. There is one dataset
+per combination of the groups of the positions, in order of suffix. `model_label` names the
+model in errors. Throw an `ArgumentError` that names the model and `key` when two datasets
+get one name, as aggregate rows at two positions do.
 """
 function _dense_splits(
-    reg::AxisRegistry,
     model,
+    model_label::String,
     key::OptimizationContainerKey,
     index::OutputIndex,
     labels::Vector{Vector{String}},
 )
     groups_at = [
-        _label_groups(
-            _position_kind(position),
-            position,
-            position_concrete_types(model, reg.model, key, index, p, labels[p]),
-        ) for (p, position) in enumerate(index.positions)
+        position_groups(model, model_label, key, index, p, labels[p]) for
+        p in eachindex(index.positions)
     ]
     splits = Tuple{Vector{String}, Vector{Any}, Vector{Union{Colon, Vector{Int}}}}[]
     for combination in Iterators.product(groups_at...)
@@ -466,7 +406,20 @@ function _dense_splits(
             ),
         )
     end
-    return sort!(splits; by = first)
+    sort!(splits; by = first)
+    for i in 2:length(splits)
+        if splits[i][1] == splits[i - 1][1]
+            name = encode_key_as_string(key)
+            throw(
+                ArgumentError(
+                    "Model $model_label, key $name: aggregate rows at more than one " *
+                    "index position give two datasets the name " *
+                    "$(dataset_name_with_suffix(name, splits[i][1])).",
+                ),
+            )
+        end
+    end
+    return splits
 end
 
 "Throw an `ArgumentError` that names the model and `key` when a store array of `key` has other columns than `layout`."
@@ -504,12 +457,12 @@ function _entry_datasets!(
     name = encode_key_as_string(key)
     _check_index_fits(reg, key, index, _layout_count(layout, array))
     _check_sparse_columns(reg, store, key, layout)
+    for p in eachindex(index.positions)
+        check_sparse_position(
+            model, reg.model, key, index, p, unique!(String[t[p] for t in layout.tuples]),
+        )
+    end
     entity_at = entity_positions(reg, index, name)
-    _check_entity_rows(
-        key,
-        model,
-        unique!(String[t[first(entity_at)] for t in layout.tuples]),
-    )
     trailing = _trailing_axes(store, key, array, ndims(array), params)
     datasets = KeyDataset[]
     for (suffix, types, part) in

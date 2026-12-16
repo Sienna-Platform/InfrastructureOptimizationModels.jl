@@ -1,7 +1,7 @@
-"Axes and axis data of one model. `dataset_axes!` adds component axes to it."
+"Axes and axis data of one model. `dataset_axes!` adds component and aggregate axes."
 struct AxisRegistry
     axes::Dict{String, IS.OutputAxis}
-    data::Dict{Tuple{String, String}, IS.AxisData}
+    data::Dict{Tuple{String, String}, IS.AbstractAxisData}
     model::String
     resolved::Dict{Tuple{Type, Vector{String}}, Tuple{Vector{Int64}, Vector{String}}}
 end
@@ -9,7 +9,7 @@ end
 function AxisRegistry(model::String, axes::Vector{<:IS.OutputAxis})
     return AxisRegistry(
         Dict{String, IS.OutputAxis}(IS.axis_name(a) => a for a in axes),
-        Dict{Tuple{String, String}, IS.AxisData}(),
+        Dict{Tuple{String, String}, IS.AbstractAxisData}(),
         model,
         Dict{Tuple{Type, Vector{String}}, Tuple{Vector{Int64}, Vector{String}}}(),
     )
@@ -90,15 +90,27 @@ function _check_resolved(
     return
 end
 
-function _same_axis_data(
-    reg::AxisRegistry,
-    name::String,
-    ids::Matrix{Int64},
-    labels::Matrix{String},
-)
-    data = reg.data[(reg.model, name)]
-    return IS.get_ids(data) == ids && IS.get_labels(data) == labels
+"Return `true` when the axis `name` of `reg` has the axis data `data`."
+function _same_axis_data(reg::AxisRegistry, name::String, data::IS.AbstractAxisData)
+    key = (reg.model, name)
+    return haskey(reg.data, key) && _same_rows(reg.data[key], data)
 end
+
+_same_rows(a::IS.AxisData, b::IS.AxisData) =
+    IS.get_ids(a) == IS.get_ids(b) && IS.get_labels(a) == IS.get_labels(b)
+
+function _same_rows(a::IS.AggregateAxisData, b::IS.AggregateAxisData)
+    IS.get_labels(a) == IS.get_labels(b) || return false
+    for k in eachindex(IS.get_labels(a))
+        if IS.get_member_ids(a, k) != IS.get_member_ids(b, k) ||
+           IS.get_member_types(a, k) != IS.get_member_types(b, k)
+            return false
+        end
+    end
+    return true
+end
+
+_same_rows(::IS.AbstractAxisData, ::IS.AbstractAxisData) = false
 
 "Return the column types, ids, and labels that `meaning` adds before the columns of a key."
 function _entity_rows(::KeyQualifiers, count::Int)
@@ -169,29 +181,106 @@ function _register_axis!(
     dataset_name::String,
     position::Int,
 )
-    columns = [IS.ComponentAxisColumn(t) for t in column_types]
+    return _register_entity_axis!(
+        reg,
+        [IS.ComponentAxisColumn(t) for t in column_types],
+        size(ids, 2),
+        IS.AxisData(ids, labels),
+        dataset_name,
+        position,
+    )
+end
+
+"""
+Add the component or aggregate axis of `base` with `length` rows and the axis data `data` to
+`reg`. Return the axis name. `base` is the columns of a component axis or the name of an
+aggregate axis. An axis with the same name and data is used again. When the name holds other
+rows, the axis gets the subset of `dataset_name`, and then the subset of `dataset_name` and
+`position`, the position of the axis in the dataset.
+"""
+function _register_entity_axis!(
+    reg::AxisRegistry,
+    base,
+    length::Int,
+    data::IS.AbstractAxisData,
+    dataset_name::String,
+    position::Int,
+)
     suffix = _lower_snake(dataset_name)
     subsets = ["", suffix]
     if position > 1
         push!(subsets, string(suffix, "_", position))
     end
     for subset in subsets
-        axis = IS.ComponentAxis(columns, size(ids, 2), subset)
+        axis = _entity_axis(base, length, subset)
         name = IS.axis_name(axis)
         if !haskey(reg.axes, name)
             reg.axes[name] = axis
-            reg.data[(reg.model, name)] = IS.AxisData(ids, labels)
+            reg.data[(reg.model, name)] = data
             return name
         end
-        if _same_axis_data(reg, name, ids, labels)
+        if _same_axis_data(reg, name, data)
             return name
         end
     end
     throw(
         ArgumentError(
-            "Axis for $(join(column_types, ", ")) already exists with different labels or ids. Dataset: $dataset_name.",
+            "Model $(reg.model), dataset $dataset_name: axis " *
+            "$(IS.axis_name(_entity_axis(base, length, ""))) and its subsets " *
+            "$(subsets[2:end]) already exist with other rows.",
         ),
     )
+end
+
+_entity_axis(columns::Vector{IS.ComponentAxisColumn}, length::Int, subset::String) =
+    IS.ComponentAxis(columns, length, subset)
+_entity_axis(name::String, length::Int, subset::String) =
+    IS.AggregateAxis(name, length, subset)
+
+"""
+Add an aggregate axis for `labels` to `reg`. Return the axis name. The axis is named
+`rows.axis`, and the members of the row of each label are `rows.members[label]`, stored by
+id and type name. An axis with the same name and rows is used again. When the name holds
+other rows, the axis gets a subset, as a component axis does.
+"""
+function register_aggregate_axis!(
+    reg::AxisRegistry,
+    rows::AggregateRows,
+    labels::Vector{String},
+    dataset_name::String,
+    position::Int = 1,
+)
+    members = [rows.members[l] for l in labels]
+    data = _aggregate_axis_data(
+        reg,
+        labels,
+        [Int64[IS.get_id(m) for m in row] for row in members],
+        [String[string(nameof(typeof(m))) for m in row] for row in members],
+        dataset_name,
+    )
+    return _register_entity_axis!(
+        reg, rows.axis, length(labels), data, dataset_name, position,
+    )
+end
+
+function _aggregate_axis_data(
+    reg::AxisRegistry,
+    labels::Vector{String},
+    ids::Vector{Vector{Int64}},
+    types::Vector{Vector{String}},
+    dataset_name::String,
+)
+    try
+        return IS.AggregateAxisData(labels, ids, types)
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(
+            ArgumentError(
+                "Model $(reg.model), dataset $dataset_name: the aggregate rows of " *
+                "output_aggregate_rows do not fit an aggregate axis: $(e.msg)",
+            ),
+        )
+    end
 end
 
 _has_labels(axis::IS.LabelAxis, labels::Vector{String}) = IS.get_labels(axis) == labels
@@ -295,15 +384,28 @@ function _position_axis!(
     reg::AxisRegistry,
     ::Any,
     ::OutputKeyMeaning,
+    rows::AggregateRows,
+    labels::Vector{String},
+    dataset_name::String,
+    i::Int,
+)
+    return register_aggregate_axis!(reg, rows, labels, dataset_name, i)
+end
+
+function _position_axis!(
+    reg::AxisRegistry,
+    ::Any,
+    ::OutputKeyMeaning,
     ::AggregatePosition,
     ::Vector{String},
     dataset_name::String,
-    ::Int,
+    i::Int,
 )
     throw(
         ArgumentError(
-            "Model $(reg.model), dataset $dataset_name: AggregatePosition is not " *
-            "supported.",
+            "Model $(reg.model), dataset $dataset_name: index position $i is an " *
+            "AggregatePosition; pass the AggregateRows of output_aggregate_rows in its " *
+            "place.",
         ),
     )
 end
@@ -311,7 +413,8 @@ end
 """
 Add one axis per position of `index` to `reg`, from `labels`, the labels of each position
 except time. A component type gives a component axis, and `meaning` adds its entity to the
-first of them. A label position gives a label axis. Return the axis names in index order.
+first of them. A label position gives a label axis, and an `AggregateRows` gives an
+aggregate axis. Return the axis names in index order.
 """
 function dataset_axes!(
     reg::AxisRegistry,

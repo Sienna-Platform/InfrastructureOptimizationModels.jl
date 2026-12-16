@@ -186,6 +186,12 @@ IOM.resolve_ids_and_names(
     ::Type{SameNameComponent{ParamMarkerB}},
     labels::Vector{String},
 ) = (collect(11:(10 + length(labels))), labels)
+# An entity with an id, for the members of aggregate rows.
+struct MockAggregateMember <: IS.InfrastructureSystemsComponent
+    internal::IS.InfrastructureSystemsInternal
+end
+MockAggregateMember(id::Int) =
+    MockAggregateMember(IS.InfrastructureSystemsInternal(; id = id))
 struct MockService <: IS.InfrastructureSystemsComponent end
 IOM.resolve_ids_and_names(
     ::MockSystem,

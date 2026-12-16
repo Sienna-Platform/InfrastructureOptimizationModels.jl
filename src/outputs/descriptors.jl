@@ -158,16 +158,6 @@ function output_document_check(model::AbstractOptimizationModel)
 end
 
 """
-Return the labels of the first component axis of `key` that are not component names. The
-default is empty. A domain package adds a method for its model and key types. When a label
-of the axis is in the set, the outputs writer throws an `ArgumentError` that names the key:
-every row of a component axis must be an entity with an id.
-"""
-function non_component_labels(model, key::OptimizationContainerKey)
-    return Set{String}()
-end
-
-"""
 Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
 `RESERVED_OUTPUT_SETTINGS` or is already in `dict`.
 """

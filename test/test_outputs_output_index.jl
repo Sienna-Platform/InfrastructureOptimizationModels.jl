@@ -282,5 +282,8 @@ end
         selection = IOM.PositionSelection(3, 3, Union{Colon, Vector{Int}}[[2], [1, 3]])
         @test IOM.execution_slice(data, 3, selection) ==
               permutedims(data[[2], [1, 3], :], (3, 2, 1))
+        @test_throws AssertionError IOM.PositionSelection(
+            3, 3, Union{Colon, Vector{Int}}[[2]],
+        )
     end
 end

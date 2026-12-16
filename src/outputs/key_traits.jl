@@ -81,7 +81,9 @@ dataset, for the model `model`. Return `nothing` when none is missing. Otherwise
 `ArgumentError` that lists each key type with each trait it lacks and each key string whose
 `output_key_meaning` fails, with its error. `natural_units` is checked only for keys whose
 unit system is `IS.NU`. With a `container`, also list each key whose `output_index` does not
-fit the number of index positions of its array in `container`.
+fit the number of index positions of its array in `container`, and each key whose index
+positions do not split into datasets: `output_aggregate_rows` or `output_concrete_types`
+fails on the labels of its array, or gives results that the writer rejects.
 """
 function check_output_traits(keys, model)
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
@@ -99,7 +101,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
         missing_traits,
         missing_meanings,
         _index_failures(keys, container),
-        _concrete_type_failures(keys, model, container),
+        _position_failures(keys, model, container),
     )
 end
 
@@ -154,10 +156,11 @@ _array_of(c::ParameterContainer) = get_parameter_array(c)
 _array_of(array) = array
 
 """
-Return why the abstract index positions of `key` do not resolve to concrete types, for each
-key of `keys` whose `output_index` fits its array in `container`.
+Return why the index positions of a key do not split into datasets, for each key of `keys`
+whose `output_index` fits its array in `container`: the writer's aggregate rows and concrete
+types fail on the labels of the array.
 """
-function _concrete_type_failures(keys, model, container::OptimizationContainer)
+function _position_failures(keys, model, container::OptimizationContainer)
     failures = Dict{String, String}()
     model_label = string(nameof(typeof(model)))
     for key in keys
@@ -177,13 +180,27 @@ function _concrete_type_failures(keys, model, container::OptimizationContainer)
 end
 
 function _check_position_types(
-    array,
+    array::DenseAxisArray,
+    model,
+    model_label::String,
+    key::OptimizationContainerKey,
+    index::OutputIndex,
+)
+    _dense_splits(model, model_label, key, index, position_labels(array, index))
+    return
+end
+
+function _check_position_types(
+    array::SparseAxisArray,
     model,
     model_label::String,
     key::OptimizationContainerKey,
     index::OutputIndex,
 )
     labels = position_labels(array, index)
+    for p in eachindex(index.positions)
+        check_sparse_position(model, model_label, key, index, p, labels[p])
+    end
     for (j, position) in enumerate(index.positions)
         _is_component_position(position) || continue
         position_concrete_types(model, model_label, key, index, j, labels[j])
@@ -211,10 +228,10 @@ function _throw_output_failures(
     missing_traits,
     missing_meanings,
     missing_indexes,
-    missing_concrete_types,
+    position_failures,
 )
     isempty(missing_traits) && isempty(missing_meanings) && isempty(missing_indexes) &&
-        isempty(missing_concrete_types) && return nothing
+        isempty(position_failures) && return nothing
     sections = String[]
     if !isempty(missing_traits)
         lines = [
@@ -235,13 +252,14 @@ function _throw_output_failures(
         ]
         push!(sections, "These output keys fail output_index:\n" * join(lines, "\n"))
     end
-    if !isempty(missing_concrete_types)
+    if !isempty(position_failures)
         lines = [
-            "  $key: $message" for (key, message) in sort!(collect(missing_concrete_types))
+            "  $key: $message" for (key, message) in sort!(collect(position_failures))
         ]
         push!(
             sections,
-            "These output keys fail output_concrete_types:\n" * join(lines, "\n"),
+            "These output keys fail output_aggregate_rows or output_concrete_types:\n" *
+            join(lines, "\n"),
         )
     end
     throw(ArgumentError(join(sections, "\n")))

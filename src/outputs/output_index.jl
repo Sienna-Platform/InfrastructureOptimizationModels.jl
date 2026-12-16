@@ -19,7 +19,11 @@ Base.:(==)(a::RenamedLabelPosition, b::RenamedLabelPosition) =
     a.name == b.name && a.labels == b.labels
 Base.hash(p::RenamedLabelPosition, h::UInt) = hash(p.labels, hash(p.name, h))
 
-"An index position that the outputs writer writes as aggregate rows."
+"""
+An index position whose every row is an aggregate: a set of entities with no id of its own.
+`output_aggregate_rows` gives the members of each row, and the dataset has an aggregate
+axis.
+"""
 struct AggregatePosition end
 
 """
@@ -111,6 +115,7 @@ The selection of the `rows` of the index positions of `count` dimensions, one en
 position except time, in index order, where `time` is the dimension of time. Time keeps every row.
 """
 function PositionSelection(count::Int, time::Int, rows::Vector{<:Union{Colon, Vector{Int}}})
+    IS.@assert_op length(rows) == count - 1
     selection = PositionSelection(count)
     for (p, r) in enumerate(rows)
         selection.rows[_position_dim(p, time)] = r

@@ -115,12 +115,53 @@ IOM.output_document_check(::NoHookTestModel) = _noop_check
 IOM.output_document_check(::SettingsHookTestModel) = _noop_check
 IOM.output_document_check(m::CheckHookTestModel) = m.check
 
-struct GroupsTestModel <: IOM.AbstractOptimizationModel
-    groups::Set{String}
+"A model whose `output_aggregate_rows` gives `rows[position]`, and the default elsewhere."
+struct AggregateTestModel <: IOM.AbstractOptimizationModel
+    container::IOM.OptimizationContainer
+    rows::Dict{Int, IOM.AggregateRows}
 end
 
-IOM.output_document_check(::GroupsTestModel) = _noop_check
-IOM.non_component_labels(m::GroupsTestModel, ::IOM.OptimizationContainerKey) = m.groups
+AggregateTestModel(rows::Dict{Int, IOM.AggregateRows}) =
+    AggregateTestModel(mock_output_container(1:3), rows)
+
+IOM.get_optimization_container(m::AggregateTestModel) = m.container
+IOM.output_document_check(::AggregateTestModel) = _noop_check
+
+function IOM.output_aggregate_rows(
+    m::AggregateTestModel,
+    key::IOM.OptimizationContainerKey,
+    position::Int,
+)
+    if haskey(m.rows, position)
+        return m.rows[position]
+    end
+    return IOM.output_aggregate_rows(nothing, key, position)
+end
+
+_aggregate_rows(axis::String, members::Pair...) = IOM.AggregateRows(
+    axis,
+    Dict{String, Vector{IS.InfrastructureSystemsType}}(members...),
+)
+
+const _GROUP_MEMBERS = Dict(
+    "grpA" => IS.InfrastructureSystemsType[
+        MockAggregateMember(501),
+        MockAggregateMember(502),
+    ],
+    "grpB" => IS.InfrastructureSystemsType[MockAggregateMember(503)],
+)
+
+"A model whose first index position has the aggregate rows `labels` on `branch_aggregates`."
+function _groups_model(labels::String...)
+    return AggregateTestModel(
+        Dict(
+            1 => _aggregate_rows(
+                "branch_aggregates",
+                (l => _GROUP_MEMBERS[l] for l in labels)...,
+            ),
+        ),
+    )
+end
 
 const _TEST_PRODUCER = IS.ProducerInfo("Test", "0.0.0", string(VERSION))
 
@@ -186,7 +227,7 @@ function _write_error_message(model::IOM.AbstractOptimizationModel)
 end
 
 "Return the `ArgumentError` message of writing `store` for `model`, or an empty string."
-function _groups_error_message(dir, store, num_executions, model)
+function _argument_error_message(dir, store, num_executions, model)
     try
         _test_write(dir, store, num_executions; model = model)
     catch e
@@ -225,7 +266,6 @@ const _BARE_TEST_MODELS = Union{
     SettingsHookTestModel,
     NoCheckTestModel,
     CheckHookTestModel,
-    GroupsTestModel,
     AttachmentHookTestModel,
     NoWriterAttachmentTestModel,
 }
@@ -235,10 +275,13 @@ _container_entry(::IOM.ParameterKey, array) = IOM.ParameterContainer(array, arra
 _container_entry(::IOM.OptimizationContainerKey, array) = array
 
 _register_dense_keys!(::IOM.AbstractOptimizationModel, ::Any) = nothing
+_register_dense_keys!(::_BARE_TEST_MODELS, store) =
+    _add_store_keys!(_EMPTY_CONTAINER, store)
+_register_dense_keys!(m::AggregateTestModel, store) = _add_store_keys!(m.container, store)
 
-function _register_dense_keys!(::_BARE_TEST_MODELS, store)
+function _add_store_keys!(container::IOM.OptimizationContainer, store)
     for field in IOM.STORE_CONTAINERS
-        entries = getfield(_EMPTY_CONTAINER, field)
+        entries = getfield(container, field)
         for key in Base.keys(IOM.get_data_field(store, field))
             arrays = IOM.store_arrays(store, key)
             if !haskey(entries, key) && !isempty(arrays)
@@ -278,6 +321,11 @@ end
 "Read the dataset that the key `key` writes in the model `m`."
 _read_key(reader, key::IOM.OptimizationContainerKey) =
     IS.read_dataset(reader, "m", IOM.encode_key_as_string(key))
+
+"Return the names of the datasets of the model `m`, in document order."
+_dataset_names(a) = String[
+    IS.get_name(d) for d in IS.get_datasets(only(IS.get_models(IS.get_document(a))))
+]
 
 function _written_status(dir)
     return IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json")))
@@ -913,110 +961,163 @@ end
         @test _written_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     end
 
-    @testset "non_component_labels default is empty" begin
+    @testset "output_aggregate_rows default has no members" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType)
-        @test IOM.non_component_labels(NoHookTestModel(), key) == Set{String}()
-        @test IOM.non_component_labels(nothing, key) == Set{String}()
+        @test isempty(IOM.output_aggregate_rows(NoHookTestModel(), key, 1).members)
+        @test isempty(IOM.output_aggregate_rows(nothing, key, 1).members)
     end
 
     @testset "a model with no matching labels keeps one dataset" begin
-        for groups in (Set{String}(), Set(["other"]))
+        for rows in (
+            Dict{Int, IOM.AggregateRows}(),
+            Dict(
+                1 =>
+                    _aggregate_rows("branch_aggregates", "other" => _GROUP_MEMBERS["grpA"]),
+            ),
+        )
             store = _test_decision_store()
-            dir = _test_write(
-                mktempdir(), store, 2; model = GroupsTestModel(groups),
-            )
-            datasets = IS.get_datasets(
-                only(IS.get_models(IS.get_document(IS.open_outputs_reader(dir)))),
-            )
-            @test sort!([IS.get_name(d) for d in datasets]) == [
+            dir = _test_write(mktempdir(), store, 2; model = AggregateTestModel(rows))
+            @test _dataset_names(IS.open_outputs_reader(dir)) == [
                 "TestVariableType2__MockComponentType",
                 "TestVariableType__MockComponentType",
             ]
         end
     end
 
-    @testset "non-component rows fail naming the key" begin
-        model = GroupsTestModel(Set(["grpA", "grpB"]))
+    @testset "aggregate rows go to the aggregates dataset" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType)
-        stores = Tuple{String, IOM.OptimizationContainerKey, Any}[]
-        decision = IOM.DecisionModelStore()
-        decision.variables[key] = _test_executions(["g1", "grpA", "g2", "grpB"], 3)
-        push!(stores, ("decision", key, decision))
-        tranche = IOM.DecisionModelStore()
-        tranche_key = IOM.VariableKey(TrancheVariable, MockComponentType)
-        tranche.variables[tranche_key] =
-            _test_executions(["g1", "grpA", "g2"], ["t1", "t2"], 3)
-        push!(stores, ("decision with a tranche axis", tranche_key, tranche))
-        only_groups = IOM.DecisionModelStore()
-        only_groups.variables[key] = _test_executions(["grpA", "grpB"], 3)
-        push!(stores, ("only group rows", key, only_groups))
-        for (case, store_key, store) in stores
-            @testset "$case" begin
-                store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-                store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-                dir = mktempdir()
-                msg = _groups_error_message(dir, store, 2, model)
-                @test occursin(IOM.encode_key_as_string(store_key), msg)
-                @test occursin("grpA", msg)
-                @test !isfile(joinpath(dir, "outputs.json"))
-            end
+        name = IOM.encode_key_as_string(key)
+        store = IOM.DecisionModelStore()
+        executions = _test_executions(["g1", "grpA", "g2", "grpB"], 3)
+        store.variables[key] = executions
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        model = _groups_model("grpA", "grpB")
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name, name * "__aggregates"]
+        (vals, axes) = IS.read_dataset(a, "m", name)
+        @test axes == ["horizon", "MockComponentType", "execution"]
+        (gvals, gaxes) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test gaxes == ["horizon", "branch_aggregates", "execution"]
+        for (e, array) in enumerate(values(executions))
+            @test vals[:, :, e] == permutedims(array.data[[1, 3], :])
+            @test gvals[:, :, e] == permutedims(array.data[[2, 4], :])
         end
+        @test IS.get_labels(IS.read_axis_data(a, "m", "MockComponentType")) == ["g1" "g2"]
+        group_data = IS.read_axis_data(a, "m", "branch_aggregates")
+        @test IS.get_labels(group_data) == ["grpA", "grpB"]
+        @test IS.get_member_ids(group_data, 1) == [501, 502]
+        @test IS.get_member_ids(group_data, 2) == [503]
+        @test IS.get_member_types(group_data, 2) == ["MockAggregateMember"]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
-    @testset "non-component rows fail in an emulation store" begin
-        model = GroupsTestModel(Set(["grpA"]))
-        key = IOM.VariableKey(TestVariableType, MockComponentType)
-        for (key, data) in (
-            (
-                key,
-                DenseAxisArray(
-                    reshape(collect(1.0:12.0), 3, 4), ["g1", "grpA", "g2"], 1:4,
-                ),
-            ),
-            (
-                IOM.VariableKey(TrancheVariable, MockComponentType),
-                DenseAxisArray(
-                    reshape(collect(1.0:36.0), 3, 3, 4),
-                    ["g1", "grpA", "g2"],
-                    ["t1", "t2", "t3"],
-                    1:4,
-                ),
-            ),
-        )
-            store = IOM.EmulationModelStore()
-            IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(data))
-            for i in 1:4
-                store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-            end
-            msg = _groups_error_message(mktempdir(), store, 4, model)
-            @test occursin(IOM.encode_key_as_string(key), msg)
-        end
-    end
-
-    @testset "non-component rows fail for a key with meta" begin
-        model = GroupsTestModel(Set(["grpA"]))
+    @testset "the aggregates dataset of a key with meta" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType, "lb")
+        name = IOM.encode_key_as_string(key)
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions(["g1", "grpA"], 3)
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-        msg = _groups_error_message(mktempdir(), store, 2, model)
-        @test occursin(IOM.encode_key_as_string(key), msg)
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 2; model = _groups_model("grpA")),
+        )
+        @test _dataset_names(a) == [name, name * "__aggregates"]
+        entry = IS.get_model(a, "m")
+        for dataset_name in (name, name * "__aggregates")
+            @test IS.get_qualifiers(IS.get_dataset(entry, dataset_name)) ==
+                  Dict("bound" => "lower")
+        end
     end
 
-    @testset "pair key with non-component labels throws" begin
-        model = GroupsTestModel(Set(["grpA"]))
+    @testset "aggregates dataset with a tranche axis" begin
+        key = IOM.VariableKey(TrancheVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        store = IOM.DecisionModelStore()
+        executions = _test_executions(["g1", "grpA", "g2"], ["t1", "t2"], 3)
+        store.variables[key] = executions
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 2; model = _groups_model("grpA")),
+        )
+        (vals, axes) = IS.read_dataset(a, "m", name)
+        @test axes == ["horizon", "tranche", "MockComponentType", "execution"]
+        (gvals, gaxes) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test gaxes == ["horizon", "tranche", "branch_aggregates", "execution"]
+        last_data = last(collect(values(executions))).data
+        @test vals[:, :, :, 2] == permutedims(last_data[[1, 3], :, :], (3, 2, 1))
+        @test gvals[:, :, :, 2] == permutedims(last_data[[2], :, :], (3, 2, 1))
+    end
+
+    @testset "an emulation store splits aggregate rows the same way" begin
+        function write_emulation(key, array)
+            store = IOM.EmulationModelStore()
+            IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(array))
+            for i in 1:4
+                store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+            end
+            dir = _test_write(mktempdir(), store, 4; model = _groups_model("grpA"))
+            return IS.open_outputs_reader(dir)
+        end
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        data = reshape(collect(1.0:12.0), 3, 4)
+        a = write_emulation(key, DenseAxisArray(data, ["g1", "grpA", "g2"], 1:4))
+        (vals, axes) = IS.read_dataset(a, "m", name)
+        @test axes == ["MockComponentType", "time"]
+        @test vals == data[[1, 3], :]
+        (gvals, gaxes) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test gaxes == ["branch_aggregates", "time"]
+        @test gvals == data[[2], :]
+
+        key = IOM.VariableKey(TrancheVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        data = reshape(collect(1.0:36.0), 3, 3, 4)
+        a = write_emulation(
+            key,
+            DenseAxisArray(data, ["g1", "grpA", "g2"], ["t1", "t2", "t3"], 1:4),
+        )
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test vals == permutedims(data[[1, 3], :, :], (2, 1, 3))
+        (gvals, _) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test gvals == permutedims(data[[2], :, :], (2, 1, 3))
+    end
+
+    @testset "only aggregate rows leave the aggregates dataset" begin
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        store = IOM.DecisionModelStore()
+        store.variables[key] = _test_executions(["grpA", "grpB"], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 2; model = _groups_model("grpA", "grpB")),
+        )
+        @test _dataset_names(a) == [IOM.encode_key_as_string(key) * "__aggregates"]
+    end
+
+    @testset "a pair key splits aggregate rows at its first position" begin
         key = IOM.VariableKey(
             TestVariableType,
             IOM.ComponentPairKey{MockComponentType, MockComponentType2},
         )
+        name = IOM.encode_key_as_string(key)
         store = IOM.DecisionModelStore()
-        store.variables[key] =
-            _test_executions(["g1", "grpA"], ["h1", "h2", "h3"], 3)
+        executions = _test_executions(["g1", "grpA"], ["h1", "h2", "h3"], 3)
+        store.variables[key] = executions
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-        msg = _groups_error_message(mktempdir(), store, 2, model)
-        @test occursin(IOM.encode_key_as_string(key), msg)
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 2; model = _groups_model("grpA")),
+        )
+        @test _dataset_names(a) == [name, name * "__aggregates"]
+        (vals, axes) = IS.read_dataset(a, "m", name)
+        @test axes == ["horizon", "MockComponentType", "MockComponentType2", "execution"]
+        (gvals, gaxes) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test gaxes == ["horizon", "MockComponentType", "branch_aggregates", "execution"]
+        last_data = last(collect(values(executions))).data
+        @test vals[:, :, :, 2] == permutedims(last_data[[1], :, :], (3, 2, 1))
+        @test gvals[:, :, :, 2] == permutedims(last_data[[2], :, :], (3, 2, 1))
     end
 end
 
@@ -1330,10 +1431,6 @@ function _dense_fixture(key::IOM.OptimizationContainerKey, first_labels, second_
     return (SparseOutputTestModel(container), store)
 end
 
-_dataset_names(a) = String[
-    IS.get_name(d) for d in IS.get_datasets(only(IS.get_models(IS.get_document(a))))
-]
-
 @testset "Outputs writer abstract positions" begin
     key = IOM.VariableKey(OutageTestVariable, MockComponentType)
     name = IOM.encode_key_as_string(key)
@@ -1478,5 +1575,258 @@ _dataset_names(a) = String[
         @test size(vals) == (3, 2, 1, 2)
         @test vals[:, 2, 1, 2] == collect(written["b1__s2", :])
         @test all(isnan, vals[:, 1, 1, :])
+    end
+end
+
+struct SubnetworkVariable <: IOM.VariableType end
+struct AggregateOutageVariable <: IOM.VariableType end
+for T in (SubnetworkVariable, AggregateOutageVariable)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+end
+IOM.output_index(::IOM.VariableKey{SubnetworkVariable, MockComponentType}) =
+    IOM.OutputIndex((IOM.AggregatePosition(),), 2)
+IOM.output_index(::IOM.VariableKey{AggregateOutageVariable, MockComponentType}) =
+    IOM.OutputIndex((AbstractMockOutage,), 2)
+
+function _mock_outage_type(label::String)
+    if startswith(label, "a")
+        return MockOutageA
+    end
+    return MockOutageB
+end
+
+# The labels that the concrete types hook of `AggregateOutageVariable` was asked about.
+const _CONCRETE_TYPE_LABELS = String[]
+
+function IOM.output_concrete_types(
+    ::AggregateTestModel,
+    ::IOM.VariableKey{AggregateOutageVariable, MockComponentType},
+    ::Int,
+    labels::Vector{String},
+)
+    append!(_CONCRETE_TYPE_LABELS, labels)
+    return DataType[_mock_outage_type(l) for l in labels]
+end
+
+# A `MockComponentType` member stands for the component labelled "g3", which
+# `resolve_ids_and_names` gives the id 3; the mock type has no field to hold it.
+const _G3_INTERNAL = IS.InfrastructureSystemsInternal(; id = 3)
+IS.get_internal(::MockComponentType) = _G3_INTERNAL
+
+"""
+Return a model whose container holds the dense `key` over `labels`, one label vector per index
+position except time, and whose `output_aggregate_rows` gives `rows`; and a decision store
+with the values of `key`.
+"""
+function _aggregate_fixture(
+    key::IOM.OptimizationContainerKey,
+    rows::Dict{Int, IOM.AggregateRows},
+    labels::Vector{String}...,
+)
+    model = AggregateTestModel(rows)
+    IOM.add_variable_container!(
+        IOM.get_optimization_container(model),
+        IOM.get_entry_type(key),
+        IOM.get_component_type(key),
+        labels...,
+        1:3,
+    )
+    store = IOM.DecisionModelStore()
+    store.variables[key] = _test_executions(labels..., 3)
+    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    return (model, store)
+end
+
+"Return the `ArgumentError` message of `check_output_traits(model)`, or an empty string."
+function _check_error_message(model)
+    try
+        IOM.check_output_traits(model)
+    catch e
+        e isa ArgumentError || rethrow()
+        return e.msg
+    end
+    return ""
+end
+
+@testset "Outputs writer aggregate rows" begin
+    g3 = MockComponentType()
+    h1 = MockAggregateMember(601)
+    group_rows = _aggregate_rows("branch_aggregates", "grp" => [g3, h1])
+    pair_key = IOM.VariableKey(
+        TestVariableType,
+        IOM.ComponentPairKey{MockComponentType, MockComponentType2},
+    )
+
+    @testset "aggregate rows split from a single-type key" begin
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        (model, store) = _aggregate_fixture(key, Dict(1 => group_rows), ["g1", "g2", "grp"])
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name, name * "__aggregates"]
+        entry = IS.get_model(a, "m")
+        @test IS.get_axis_names(IS.get_dataset(entry, name)) ==
+              ["execution", "MockComponentType", "horizon"]
+        @test IS.get_labels(IS.read_axis_data(a, "m", "MockComponentType")) == ["g1" "g2"]
+        @test IS.get_axis_names(IS.get_dataset(entry, name * "__aggregates")) ==
+              ["execution", "branch_aggregates", "horizon"]
+        data = IS.read_axis_data(a, "m", "branch_aggregates")
+        @test IS.get_labels(data) == ["grp"]
+        @test IS.get_member_ids(data, 1) == [IS.get_id(g3), IS.get_id(h1)]
+        @test IS.get_member_types(data, 1) == ["MockComponentType", "MockAggregateMember"]
+        written = last(collect(values(store.variables[key])))
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test vals[:, :, 2] == permutedims(written.data[1:2, :])
+        (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test vals[:, 1, 2] == collect(written["grp", :])
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+    end
+
+    @testset "aggregate position" begin
+        key = IOM.VariableKey(SubnetworkVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        rows = _aggregate_rows(
+            "subnetworks",
+            "101" => [MockAggregateMember(101), MockAggregateMember(102)],
+            "201" => [MockAggregateMember(201)],
+        )
+        (model, store) = _aggregate_fixture(key, Dict(1 => rows), ["101", "201"])
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name]
+        @test IS.get_axis_names(IS.get_dataset(IS.get_model(a, "m"), name)) ==
+              ["execution", "subnetworks", "horizon"]
+        data = IS.read_axis_data(a, "m", "subnetworks")
+        @test IS.get_labels(data) == ["101", "201"]
+        @test IS.get_member_ids(data, 1) == [101, 102]
+        @test IS.get_member_ids(data, 2) == [201]
+        written = last(collect(values(store.variables[key])))
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test vals[:, :, 2] == permutedims(written.data)
+        @test isnothing(IOM.check_output_traits(model))
+    end
+
+    @testset "aggregate position without members" begin
+        key = IOM.VariableKey(SubnetworkVariable, MockComponentType)
+        rows = _aggregate_rows("subnetworks", "101" => [MockAggregateMember(101)])
+        (model, store) = _aggregate_fixture(key, Dict(1 => rows), ["101", "201"])
+        dir = mktempdir()
+        msg = _argument_error_message(dir, store, 2, model)
+        @test occursin("Model m", msg)
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("\"201\"", msg)
+        @test !isfile(joinpath(dir, "outputs.json"))
+        msg = _check_error_message(model)
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("\"201\"", msg)
+    end
+
+    @testset "aggregate rows at the second position" begin
+        name = IOM.encode_key_as_string(pair_key)
+        (model, store) = _aggregate_fixture(
+            pair_key, Dict(2 => group_rows), ["h1", "h2"], ["g1", "grp"],
+        )
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name, name * "__aggregates"]
+        entry = IS.get_model(a, "m")
+        @test IS.get_axis_names(IS.get_dataset(entry, name)) ==
+              ["execution", "MockComponentType2", "MockComponentType", "horizon"]
+        @test IS.get_axis_names(IS.get_dataset(entry, name * "__aggregates")) ==
+              ["execution", "MockComponentType2", "branch_aggregates", "horizon"]
+        written = last(collect(values(store.variables[pair_key]))).data
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test vals[:, :, :, 2] == permutedims(written[:, [1], :], (3, 2, 1))
+        (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test vals[:, :, :, 2] == permutedims(written[:, [2], :], (3, 2, 1))
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "the concrete types hook sees only entity rows" begin
+        key = IOM.VariableKey(AggregateOutageVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        rows = _aggregate_rows("branch_aggregates", "grp" => _GROUP_MEMBERS["grpA"])
+        (model, store) = _aggregate_fixture(key, Dict(1 => rows), ["a1", "grp", "b2"])
+        empty!(_CONCRETE_TYPE_LABELS)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test sort!(unique(_CONCRETE_TYPE_LABELS)) == ["a1", "b2"]
+        @test _dataset_names(a) ==
+              [name * "__MockOutageA", name * "__MockOutageB", name * "__aggregates"]
+        written = last(collect(values(store.variables[key])))
+        (vals, _) = IS.read_dataset(a, "m", name * "__MockOutageB")
+        @test vals[:, 1, 2] == collect(written["b2", :])
+        (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test vals[:, 1, 2] == collect(written["grp", :])
+        empty!(_CONCRETE_TYPE_LABELS)
+        @test isnothing(IOM.check_output_traits(model))
+        @test sort!(unique(_CONCRETE_TYPE_LABELS)) == ["a1", "b2"]
+    end
+
+    @testset "aggregate rows without members or an axis name fail naming the row" begin
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        for (rows, why) in (
+            (
+                _aggregate_rows(
+                    "branch_aggregates",
+                    "grp" => IS.InfrastructureSystemsType[],
+                ),
+                "no members",
+            ),
+            (_aggregate_rows("", "grp" => [h1]), "no axis name"),
+        )
+            (model, store) = _aggregate_fixture(key, Dict(1 => rows), ["g1", "grp"])
+            for msg in (
+                _argument_error_message(mktempdir(), store, 2, model),
+                _check_error_message(model),
+            )
+                @test occursin(IOM.encode_key_as_string(key), msg)
+                @test occursin("\"grp\"", msg)
+                @test occursin(why, msg)
+            end
+        end
+    end
+
+    @testset "aggregate rows at two positions fail" begin
+        name = IOM.encode_key_as_string(pair_key)
+        rows = Dict(
+            1 => _aggregate_rows("branch_aggregates", "grpH" => _GROUP_MEMBERS["grpB"]),
+            2 => group_rows,
+        )
+        (model, store) = _aggregate_fixture(pair_key, rows, ["h1", "grpH"], ["g1", "grp"])
+        msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m", msg)
+        @test occursin(name * "__aggregates", msg)
+        @test occursin(name * "__aggregates", _check_error_message(model))
+    end
+
+    @testset "aggregate rows of a sparse entry fail" begin
+        key = IOM.VariableKey(SparseTrancheVariable, MockComponentType)
+        (sparse_model, store, _) = _sparse_fixture(key, [("g1", "1"), ("grp", "2")])
+        model = AggregateTestModel(
+            IOM.get_optimization_container(sparse_model),
+            Dict(1 => group_rows),
+        )
+        msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m", msg)
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("\"grp\"", msg)
+        @test occursin("\"grp\"", _check_error_message(model))
+
+        key = IOM.VariableKey(SubnetworkVariable, MockComponentType)
+        (sparse_model, store, _) = _sparse_fixture(key, [("101",), ("201",)])
+        rows = _aggregate_rows(
+            "subnetworks",
+            "101" => [MockAggregateMember(101)],
+            "201" => [MockAggregateMember(201)],
+        )
+        model = AggregateTestModel(
+            IOM.get_optimization_container(sparse_model),
+            Dict(1 => rows),
+        )
+        msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m", msg)
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("AggregatePosition", msg)
+        @test occursin("AggregatePosition", _check_error_message(model))
     end
 end

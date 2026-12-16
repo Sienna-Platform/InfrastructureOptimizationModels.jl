@@ -54,6 +54,40 @@ end
         )
     end
 
+    @testset "an aggregate axis takes a subset when its name holds other rows" begin
+        reg = _test_registry()
+        rows = IOM.AggregateRows(
+            "branch_aggregates",
+            Dict{String, Vector{IS.InfrastructureSystemsType}}(
+                "grp" => [MockAggregateMember(501), MockAggregateMember(502)],
+                "other" => [MockAggregateMember(503)],
+            ),
+        )
+        @test IOM.register_aggregate_axis!(reg, rows, ["grp"], "A") == "branch_aggregates"
+        @test IOM.register_aggregate_axis!(reg, rows, ["grp"], "B") == "branch_aggregates"
+        @test IOM.register_aggregate_axis!(reg, rows, ["other"], "C") ==
+              "branch_aggregates__c"
+        @test length(reg.axes) == 2
+        data = reg.data[("m", "branch_aggregates__c")]
+        @test IS.get_labels(data) == ["other"]
+        @test IS.get_member_ids(data, 1) == [503]
+        @test IS.get_member_types(data, 1) == ["MockAggregateMember"]
+        @test IS.axis_length(reg.axes["branch_aggregates__c"]) == 1
+        repeated = IOM.AggregateRows(
+            "branch_aggregates",
+            Dict{String, Vector{IS.InfrastructureSystemsType}}(
+                "grp" => [MockAggregateMember(501), MockAggregateMember(501)],
+            ),
+        )
+        err = _axis_error(
+            () ->
+                IOM.register_aggregate_axis!(_test_registry(), repeated, ["grp"], "D"),
+        )
+        @test err isa ArgumentError
+        @test occursin("Model m, dataset D", err.msg)
+        @test occursin("grp", err.msg)
+    end
+
     @testset "equal labels with different ids do not share an axis" begin
         reg = _test_registry()
         k1 = IOM.register_component_axis!(
