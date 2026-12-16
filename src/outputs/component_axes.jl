@@ -372,12 +372,14 @@ end
 How the writer places the store columns of a sparse key in the values of its dataset: the
 column named `columns[c]` goes to the cell `cells[c]` of an array whose leading dimensions
 have the lengths `shape`, the component rows and then each label axis. A cell that no column
-reaches holds the fill value.
+reaches holds the fill value. `store_rows[c]` is the row of the column `columns[c]` in the
+store array.
 """
 struct SparseScatter
     columns::Vector{String}
     shape::Vector{Int}
     cells::Vector{Int}
+    store_rows::Vector{Int}
 end
 
 "Return the distinct values of `values` in order of first appearance, and the place of each."
@@ -447,7 +449,9 @@ end
 """
 The same as `dataset_axes!` for a sparse key, with `types` as the component type of each
 component position of `index`, in index order. Use it for a position whose type is abstract:
-`types` holds the concrete type of its labels.
+`types` holds the concrete type of its labels. `layout` may be a part of `whole`, the layout
+of the key: a label axis holds the labels of `whole`, so that the parts share it, and the
+store rows of the scatter are the rows of the columns in `whole`.
 """
 function dataset_axes!(
     reg::AxisRegistry,
@@ -457,6 +461,7 @@ function dataset_axes!(
     layout::SparseEntry,
     dataset_name::String,
     types::Vector{DataType},
+    whole::SparseEntry = layout,
 )
     entity_at = entity_positions(reg, index, dataset_name)
     label_at = setdiff(1:length(index.positions), entity_at)
@@ -482,7 +487,9 @@ function dataset_axes!(
     shape = Int[length(rows)]
     stride = length(rows)
     for p in label_at
-        (labels, places) = _first_appearance(String[t[p] for t in layout.tuples])
+        (labels, _) = _first_appearance(String[t[p] for t in whole.tuples])
+        place_of = Dict{String, Int}(l => i for (i, l) in enumerate(labels))
+        places = Int[place_of[t[p]] for t in layout.tuples]
         push!(
             axis_names,
             _position_axis!(
@@ -493,5 +500,7 @@ function dataset_axes!(
         stride *= length(labels)
         push!(shape, length(labels))
     end
-    return (axis_names, SparseScatter(layout.columns, shape, cells))
+    row_of_column = Dict{String, Int}(c => i for (i, c) in enumerate(whole.columns))
+    store_rows = Int[row_of_column[c] for c in layout.columns]
+    return (axis_names, SparseScatter(layout.columns, shape, cells, store_rows))
 end

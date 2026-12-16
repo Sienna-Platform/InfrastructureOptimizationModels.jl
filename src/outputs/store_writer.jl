@@ -86,9 +86,7 @@ column reaches holds the fill value.
 function _entry_data(scatter::SparseScatter, array::DenseAxisArray)
     steps = size(array.data, 2)
     values = fill(_FILL_VALUE, prod(scatter.shape), steps)
-    row_of = Dict{String, Int}(string(l) => r for (r, l) in enumerate(axes(array, 1)))
-    for (column, cell) in zip(scatter.columns, scatter.cells)
-        r = row_of[column]
+    for (r, cell) in zip(scatter.store_rows, scatter.cells)
         for t in 1:steps
             values[cell, t] = array.data[r, t]
         end
@@ -518,7 +516,7 @@ function _entry_datasets!(
         _concrete_splits(reg, model, key, index, entity_at, layout)
         dataset_name = dataset_name_with_suffix(name, suffix)
         (components, scatter) =
-            dataset_axes!(reg, sys, index, meaning, part, dataset_name, types)
+            dataset_axes!(reg, sys, index, meaning, part, dataset_name, types, layout)
         axes = _data_axes_of(reg, store, components, trailing)
         push!(
             datasets,

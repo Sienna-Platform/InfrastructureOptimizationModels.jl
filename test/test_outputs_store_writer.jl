@@ -1273,6 +1273,7 @@ end
 struct OutageTestVariable <: IOM.VariableType end
 struct OutageNoHookVariable <: IOM.VariableType end
 struct OutageDenseVariable <: IOM.VariableType end
+struct OutageLabelVariable <: IOM.VariableType end
 struct OutageDenseTwiceVariable <: IOM.VariableType end
 for T in (OutageTestVariable, OutageNoHookVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
@@ -1283,7 +1284,9 @@ for T in (OutageTestVariable, OutageNoHookVariable)
     )
 end
 
-for T in (OutageDenseVariable, OutageDenseTwiceVariable)
+IOM.output_index(::IOM.VariableKey{OutageLabelVariable, MockComponentType}) =
+    IOM.OutputIndex((AbstractMockOutage, IOM.LabelPosition("segment")), 3)
+for T in (OutageDenseVariable, OutageDenseTwiceVariable, OutageLabelVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
 end
@@ -1292,7 +1295,12 @@ IOM.output_index(::IOM.VariableKey{OutageDenseVariable, MockComponentType}) =
 IOM.output_index(::IOM.VariableKey{OutageDenseTwiceVariable, MockComponentType}) =
     IOM.OutputIndex((AbstractMockOutage, AbstractMockOutage), 3)
 
-for T in (OutageTestVariable, OutageDenseVariable, OutageDenseTwiceVariable)
+for T in (
+    OutageTestVariable,
+    OutageDenseVariable,
+    OutageDenseTwiceVariable,
+    OutageLabelVariable,
+)
     @eval function IOM.output_concrete_types(
         ::SparseOutputTestModel,
         ::IOM.VariableKey{$T, MockComponentType},
@@ -1448,5 +1456,27 @@ _dataset_names(a) = String[
         @test vals == permutedims(values_array.data[[1, 3], :, :], (2, 1, 3))
         (vals, _) = IS.read_dataset(a, "m", dense_name * "__MockOutageB")
         @test vals == permutedims(values_array.data[[2], :, :], (2, 1, 3))
+    end
+
+    @testset "a label position keeps its labels in every split" begin
+        label_key = IOM.VariableKey(OutageLabelVariable, MockComponentType)
+        label_name = IOM.encode_key_as_string(label_key)
+        (model, store, _) = _sparse_fixture(
+            label_key, [("a1", "s1"), ("b1", "s2"), ("a2", "s2")],
+        )
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test IS.get_labels(IS.get_axis(a, "m", "segment")) == ["s1", "s2"]
+        written = last(collect(values(store.variables[label_key])))
+        (vals, axes) = IS.read_dataset(a, "m", label_name * "__MockOutageA")
+        @test axes == ["horizon", "segment", "MockOutageA", "execution"]
+        @test size(vals) == (3, 2, 2, 2)
+        @test vals[:, 1, 1, 2] == collect(written["a1__s1", :])
+        @test vals[:, 2, 2, 2] == collect(written["a2__s2", :])
+        @test all(isnan, vals[:, 2, 1, :])
+        @test all(isnan, vals[:, 1, 2, :])
+        (vals, _) = IS.read_dataset(a, "m", label_name * "__MockOutageB")
+        @test size(vals) == (3, 2, 1, 2)
+        @test vals[:, 2, 1, 2] == collect(written["b1__s2", :])
+        @test all(isnan, vals[:, 1, 1, :])
     end
 end
