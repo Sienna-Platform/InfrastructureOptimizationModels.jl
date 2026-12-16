@@ -856,6 +856,30 @@ function _check_container_dims(key::OptimizationContainerKey, value)
     return
 end
 
+"""
+Reject a new key whose `encode_key_as_string` equals that of a key in `container`. The key string
+names the datasets that the outputs writer stores, so two keys with one string would collide.
+"""
+function _check_unique_key_string(container::OrderedDict, key::OptimizationContainerKey)
+    key_string = encode_key_as_string(key)
+    for other in keys(container)
+        if encode_key_as_string(other) == key_string
+            throw(
+                ArgumentError(
+                    "The keys $(_key_description(key)) and $(_key_description(other)) " *
+                    "have the same key string \"$key_string\". Rename one entry type " *
+                    "or component type.",
+                ),
+            )
+        end
+    end
+    return
+end
+
+function _key_description(key::OptimizationContainerKey{T, U}) where {T, U}
+    return "$(typeof(key).name.name){$(parentmodule(T)).$(nameof(T)), $(parentmodule(U)).$(nameof(U))}"
+end
+
 # PERF: compilation hotspot. from string conversion at the container[key] = value line?
 function _assign_container!(container::OrderedDict, key::OptimizationContainerKey, value)
     if haskey(container, key)
@@ -864,6 +888,7 @@ function _assign_container!(container::OrderedDict, key::OptimizationContainerKe
         )
         throw(IS.InvalidValue("$key is already stored"))
     end
+    _check_unique_key_string(container, key)
     _check_container_dims(key, value)
     container[key] = value
     @debug "Added container entry $(typeof(key)) $(encode_key(key))" _group =

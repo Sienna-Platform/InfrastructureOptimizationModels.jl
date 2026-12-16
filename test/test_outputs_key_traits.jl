@@ -96,3 +96,23 @@ IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
         ) === nothing
     end
 end
+
+@testset "unit traits see the whole key" begin
+    @test IOM.quantity_kind(
+        IOM.VariableKey(TestVariableType, MockLabelOnlyType, "q"),
+        nothing,
+    ) == "ReactivePower"
+    @test IOM.quantity_kind(
+        IOM.VariableKey(TestVariableType, MockLabelOnlyType, "p"),
+        nothing,
+    ) == "ActivePower"
+    @test IOM.quantity_kind(
+        IOM.VariableKey(TestVariableType, MockComponentType),
+        nothing,
+    ) ==
+          "ActivePower"
+    @test IOM.output_unit_system(
+        IOM.VariableKey(TestVariableType, MockLabelOnlyType, "q"),
+        nothing,
+    ) == IS.SU
+end

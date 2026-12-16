@@ -40,7 +40,7 @@ _axis_types(::Type{ComponentPairKey{A, B}}) where {A, B} = (A, B)
 
 """
 Return the `IS.OutputDataset` of `key`. The first axis type of `U` gives the component type.
-`model` selects the output traits through the 3-argument trait methods. The method with no
+`model` selects the output traits through the trait methods that take the key and the model. The method with no
 `model` uses the 1-argument traits.
 """
 function dataset_descriptor(
@@ -49,8 +49,7 @@ function dataset_descriptor(
     axes::Vector{<:IS.OutputAxis},
 ) where {T, U}
     return _dataset_descriptor(
-        T,
-        U,
+        key,
         string(nameof(first(_axis_types(U)))),
         get_meta(key),
         axes,
@@ -71,7 +70,7 @@ function dataset_descriptor_componentless(
     model;
     axes::Vector{<:IS.OutputAxis},
 ) where {T, U}
-    return _dataset_descriptor(T, U, "", get_meta(key), axes, model)
+    return _dataset_descriptor(key, "", get_meta(key), axes, model)
 end
 
 function dataset_descriptor_componentless(
@@ -93,8 +92,7 @@ function dataset_descriptor_groups(
 ) where {T, U}
     meta = join(filter(!isempty, [get_meta(key), GROUPS_META]), "_")
     return _dataset_descriptor(
-        T,
-        U,
+        key,
         string(nameof(first(_axis_types(U)))),
         meta,
         axes,
@@ -103,38 +101,27 @@ function dataset_descriptor_groups(
 end
 
 """
-Return the `IS.OutputDataset` of the key types `T` and `U`. The traits of `T`, `U`, and
-`model` give the container, quantity kind, and units.
+Return the `IS.OutputDataset` of `key`. The traits of `key` and `model` give the container,
+quantity kind, and units.
 """
 function _dataset_descriptor(
-    ::Type{T},
-    ::Type{U},
+    key::OptimizationContainerKey{T, U},
     component_type::String,
     meta::String,
     axes::Vector{<:IS.OutputAxis},
     model,
-) where {T <: OptimizationKeyType, U}
-    unit_system = output_unit_system(T, U, model)
+) where {T, U}
+    unit_system = output_unit_system(key, model)
     return IS.dataset_descriptor(
         container_name(T),
         string(nameof(T)),
         component_type,
         meta,
         axes;
-        quantity_kind = quantity_kind(T, U, model),
+        quantity_kind = quantity_kind(key, model),
         unit_system = unit_system,
-        natural_units = _natural_units(unit_system, T, U, model),
+        natural_units = _natural_units(unit_system, key, model),
     )
-end
-
-"Return the `IS.OutputDataset` of the key type `T`. The key type traits give the container, quantity kind, and units."
-function _dataset_descriptor(
-    ::Type{T},
-    component_type::String,
-    meta::String,
-    axes::Vector{<:IS.OutputAxis},
-) where {T <: OptimizationKeyType}
-    return _dataset_descriptor(T, Nothing, component_type, meta, axes, nothing)
 end
 
 "Return the model type name that the outputs metadata stores for a store."

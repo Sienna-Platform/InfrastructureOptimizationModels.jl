@@ -244,3 +244,34 @@ end
     @test length(devices_map[MockRenewableGen]) == 1
     @test isempty(IOM.contributing_device_types(model, "other"))
 end
+
+module DupA
+import InfrastructureOptimizationModels as IOM
+struct DupVariable <: IOM.VariableType end
+end
+
+module DupB
+import InfrastructureOptimizationModels as IOM
+struct DupVariable <: IOM.VariableType end
+end
+
+@testset "two keys with one key string fail" begin
+    container = make_test_container(1:2)
+    IOM.add_variable_container!(container, DupA.DupVariable, MockComponentType, ["a"], 1:2)
+    err = try
+        IOM.add_variable_container!(
+            container,
+            DupB.DupVariable,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("DupVariable__MockComponentType", err.msg)
+    @test occursin("DupA", err.msg)
+    @test occursin("DupB", err.msg)
+end

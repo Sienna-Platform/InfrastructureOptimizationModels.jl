@@ -23,27 +23,36 @@ function natural_units(::Type{T}) where {T <: OptimizationKeyType}
 end
 
 """
-Return `output_unit_system(T)` for the key types `T` and `U` and the model `model`. A domain
-package adds a method to change the unit system with the model, for example with the
-formulation of a device.
+Return `output_unit_system(T)` for the key `key` of the entry type `T` and the model `model`.
+A domain package adds a method to change the unit system with the whole key (entry type,
+component type, and meta) or with the model, for example with the formulation of a device.
 """
-function output_unit_system(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+function output_unit_system(
+    ::OptimizationContainerKey{T, U},
+    model,
+) where {T <: OptimizationKeyType, U}
     return output_unit_system(T)
 end
 
 """
-Return `quantity_kind(T)` for the key types `T` and `U` and the model `model`. See
-`output_unit_system(T, U, model)`.
+Return `quantity_kind(T)` for the key `key` of the entry type `T` and the model `model`. See
+`output_unit_system(key, model)`.
 """
-function quantity_kind(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+function quantity_kind(
+    ::OptimizationContainerKey{T, U},
+    model,
+) where {T <: OptimizationKeyType, U}
     return quantity_kind(T)
 end
 
 """
-Return `natural_units(T)` for the key types `T` and `U` and the model `model`. See
-`output_unit_system(T, U, model)`. The descriptor calls it only when the unit system is `IS.NU`.
+Return `natural_units(T)` for the key `key` of the entry type `T` and the model `model`. See
+`output_unit_system(key, model)`. The descriptor calls it only when the unit system is `IS.NU`.
 """
-function natural_units(::Type{T}, ::Type{U}, model) where {T <: OptimizationKeyType, U}
+function natural_units(
+    ::OptimizationContainerKey{T, U},
+    model,
+) where {T <: OptimizationKeyType, U}
     return natural_units(T)
 end
 
@@ -61,10 +70,10 @@ function container_name(::Type{T}) where {T <: InitialConditionType}
     throw(ArgumentError("$T is an initial condition: it has no output container."))
 end
 
-function _natural_units(::IS.NaturalUnit, ::Type{T}, ::Type{U}, model) where {T, U}
-    return natural_units(T, U, model)
+function _natural_units(::IS.NaturalUnit, key::OptimizationContainerKey, model)
+    return natural_units(key, model)
 end
-_natural_units(::Any, ::Type, ::Type, ::Any) = ""
+_natural_units(::Any, ::OptimizationContainerKey, ::Any) = ""
 
 """
 Check the output traits of every key in `keys` that writes a dataset, for the model `model`.
@@ -77,12 +86,11 @@ function check_output_traits(keys, model)
     for key in keys
         writes_output_dataset(key) || continue
         T = get_entry_type(key)
-        U = get_component_type(key)
         unit_system = nothing
         for (trait, check) in (
-            ("output_unit_system", () -> (unit_system = output_unit_system(T, U, model))),
-            ("quantity_kind", () -> quantity_kind(T, U, model)),
-            ("natural_units", () -> unit_system == IS.NU && natural_units(T, U, model)),
+            ("output_unit_system", () -> (unit_system = output_unit_system(key, model))),
+            ("quantity_kind", () -> quantity_kind(key, model)),
+            ("natural_units", () -> unit_system == IS.NU && natural_units(key, model)),
         )
             try
                 check()
@@ -95,7 +103,8 @@ function check_output_traits(keys, model)
     end
     isempty(missing_traits) && return nothing
     lines = [
-        "  $type: $(join(traits, ", "))" for (type, traits) in sort!(collect(missing_traits))
+        "  $type: $(join(traits, ", "))" for
+        (type, traits) in sort!(collect(missing_traits))
     ]
     throw(
         ArgumentError(

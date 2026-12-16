@@ -3,21 +3,27 @@ IOM.output_unit_system(::Type{LabelTestVariable}) = IS.SU
 IOM.quantity_kind(::Type{LabelTestVariable}) = "ActivePower"
 
 struct UnitParamTag end
-struct UnitParamComponent{T, U <: IS.AbstractUnitSystem} <: IS.InfrastructureSystemsComponent end
+struct UnitParamComponent{T, U <: IS.AbstractUnitSystem} <:
+       IS.InfrastructureSystemsComponent end
 struct TagOnlyComponent{T} <: IS.InfrastructureSystemsComponent end
 
 struct LabelTestModel <: IOM.AbstractOptimizationModel end
 struct NoLabelTestModel <: IOM.AbstractOptimizationModel end
 
 IOM.output_unit_system(
-    ::Type{LabelTestVariable},
-    ::Type{MockComponentType},
+    ::IOM.VariableKey{LabelTestVariable, MockComponentType},
     ::LabelTestModel,
 ) =
     IS.NU
-IOM.quantity_kind(::Type{LabelTestVariable}, ::Type{MockComponentType}, ::LabelTestModel) =
+IOM.quantity_kind(
+    ::IOM.VariableKey{LabelTestVariable, MockComponentType},
+    ::LabelTestModel,
+) =
     "VolumeFlowRate"
-IOM.natural_units(::Type{LabelTestVariable}, ::Type{MockComponentType}, ::LabelTestModel) =
+IOM.natural_units(
+    ::IOM.VariableKey{LabelTestVariable, MockComponentType},
+    ::LabelTestModel,
+) =
     "m3/s"
 
 @testset "Outputs descriptors" begin

@@ -476,6 +476,24 @@ end
         @test names == ["TestVariableType"]
     end
 
+    @testset "quantity kind follows the whole key" begin
+        store = IOM.DecisionModelStore()
+        for meta in ("q", "p")
+            key = IOM.VariableKey(TestVariableType, MockLabelOnlyType, meta)
+            store.variables[key] = _test_executions(["x", "y"], 3)
+        end
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        dir = mktempdir()
+        _test_write(dir, store, 2)
+        metadata = IS.get_document(IS.open_outputs_reader(dir))
+        kinds = Dict(
+            IS.get_meta(d) => IS.get_quantity_kind(d) for
+            d in IS.get_datasets(only(IS.get_models(metadata)))
+        )
+        @test kinds == Dict("q" => "ReactivePower", "p" => "ActivePower")
+    end
+
     @testset "keys with different meta" begin
         store = IOM.DecisionModelStore()
         for meta in ("a", "b")
