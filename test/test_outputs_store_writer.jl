@@ -1048,8 +1048,7 @@ function _sparse_fixture(key::IOM.OptimizationContainerKey, tuples::Vector{<:Tup
         container,
         IOM.get_entry_type(key),
         IOM.get_component_type(key),
-        unique(first.(tuples)),
-        unique(getindex.(tuples, 2)),
+        [unique(getindex.(tuples, j)) for j in 1:length(first(tuples))]...,
         1:3;
         sparse = true,
     )
@@ -1254,5 +1253,200 @@ end
             dense,
             IOM.output_index(dense),
         ) isa IOM.DenseEntry
+    end
+end
+
+abstract type AbstractMockOutage <: IS.SupplementalAttribute end
+struct MockOutageA <: AbstractMockOutage end
+struct MockOutageB <: AbstractMockOutage end
+for T in (MockOutageA, MockOutageB)
+    @eval IOM.resolve_ids_and_names(
+        ::MockSystem,
+        ::Type{$T},
+        labels::Vector{String},
+    ) = (
+        [parse(Int, l[end:end]) + ($T === MockOutageA ? 200 : 300) for l in labels],
+        labels,
+    )
+end
+
+struct OutageTestVariable <: IOM.VariableType end
+struct OutageNoHookVariable <: IOM.VariableType end
+struct OutageDenseVariable <: IOM.VariableType end
+struct OutageDenseTwiceVariable <: IOM.VariableType end
+for T in (OutageTestVariable, OutageNoHookVariable)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_index(::IOM.VariableKey{$T, MockComponentType}) = IOM.OutputIndex(
+        (MockService, MockComponentType, AbstractMockOutage),
+        4,
+    )
+end
+
+for T in (OutageDenseVariable, OutageDenseTwiceVariable)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+end
+IOM.output_index(::IOM.VariableKey{OutageDenseVariable, MockComponentType}) =
+    IOM.OutputIndex((AbstractMockOutage, MockComponentType), 3)
+IOM.output_index(::IOM.VariableKey{OutageDenseTwiceVariable, MockComponentType}) =
+    IOM.OutputIndex((AbstractMockOutage, AbstractMockOutage), 3)
+
+for T in (OutageTestVariable, OutageDenseVariable, OutageDenseTwiceVariable)
+    @eval function IOM.output_concrete_types(
+        ::SparseOutputTestModel,
+        ::IOM.VariableKey{$T, MockComponentType},
+        ::Int,
+        labels::Vector{String},
+    )
+        return DataType[startswith(l, "a") ? MockOutageA : MockOutageB for l in labels]
+    end
+end
+
+# A model whose container holds the dense `key` over the labels `first_labels` and
+# `second_labels`.
+function _dense_fixture(key::IOM.OptimizationContainerKey, first_labels, second_labels)
+    container = mock_output_container(1:3)
+    IOM.add_variable_container!(
+        container,
+        IOM.get_entry_type(key),
+        IOM.get_component_type(key),
+        first_labels,
+        second_labels,
+        1:3,
+    )
+    store = IOM.DecisionModelStore()
+    store.variables[key] = _test_executions(first_labels, second_labels, 3)
+    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    return (SparseOutputTestModel(container), store)
+end
+
+_dataset_names(a) = String[
+    IS.get_name(d) for d in IS.get_datasets(only(IS.get_models(IS.get_document(a))))
+]
+
+@testset "Outputs writer abstract positions" begin
+    key = IOM.VariableKey(OutageTestVariable, MockComponentType)
+    name = IOM.encode_key_as_string(key)
+
+    @testset "one dataset per concrete type" begin
+        (model, store, labels) = _sparse_fixture(
+            key,
+            [
+                ("s1", "g1", "a1"),
+                ("s1", "g2", "b1"),
+                ("s2", "g1", "a2"),
+                ("s2", "g1", "b1"),
+            ],
+        )
+        dir = _test_write(mktempdir(), store, 2; model = model)
+        a = IS.open_outputs_reader(dir)
+        written = last(collect(values(store.variables[key])))
+        for (type, rows) in (("MockOutageA", [1, 3]), ("MockOutageB", [2, 4]))
+            (vals, axes) = IS.read_dataset(a, "m", name * "__" * type)
+            @test length(axes) == 3
+            axis = IS.get_axis(a, "m", axes[2])
+            @test [IS.get_component_type(c) for c in IS.get_columns(axis)] ==
+                  ["MockService", "MockComponentType", type]
+            @test IS.axis_length(axis) == 2
+            @test size(vals) == (3, 2, 2)
+            for (r, row) in enumerate(rows)
+                @test vals[:, r, 2] == collect(written[labels[row], :])
+            end
+        end
+        @test sort!(_dataset_names(a)) == [name * "__MockOutageA", name * "__MockOutageB"]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "one concrete type keeps the suffix" begin
+        (model, store, _) =
+            _sparse_fixture(key, [("s1", "g1", "a1"), ("s2", "g1", "a2")])
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name * "__MockOutageA"]
+    end
+
+    @testset "a missing hook fails before the solve" begin
+        missing_key = IOM.VariableKey(OutageNoHookVariable, MockComponentType)
+        (model, _, _) = _sparse_fixture(missing_key, [("s1", "g1", "a1")])
+        err = try
+            IOM.check_output_traits(model)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin(IOM.encode_key_as_string(missing_key), err.msg)
+        @test occursin("AbstractMockOutage", err.msg)
+    end
+
+    @testset "a dense key splits by the concrete type of its outage" begin
+        dense_key = IOM.VariableKey(OutageDenseVariable, MockComponentType)
+        dense_name = IOM.encode_key_as_string(dense_key)
+        outages = ["a1", "b2", "a3", "b4"]
+        (model, store) = _dense_fixture(dense_key, outages, ["g1", "g2"])
+        dir = _test_write(mktempdir(), store, 2; model = model)
+        a = IS.open_outputs_reader(dir)
+        @test sort!(_dataset_names(a)) ==
+              [dense_name * "__MockOutageA", dense_name * "__MockOutageB"]
+        written = last(collect(values(store.variables[dense_key])))
+        for (type, base, rows) in (
+            ("MockOutageA", 200, ["a1", "a3"]),
+            ("MockOutageB", 300, ["b2", "b4"]),
+        )
+            (vals, axes) = IS.read_dataset(a, "m", dense_name * "__" * type)
+            @test axes == ["horizon", "MockComponentType", type, "execution"]
+            data = IS.read_axis_data(a, "m", type)
+            @test IS.get_labels(data) == permutedims(rows)
+            @test IS.get_ids(data) ==
+                  permutedims([base + parse(Int, r[end:end]) for r in rows])
+            @test size(vals) == (3, 2, 2, 2)
+            for (i, outage) in enumerate(rows), (j, g) in enumerate(["g1", "g2"])
+                @test vals[:, j, i, 2] == collect(written[outage, g, :])
+            end
+        end
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "a dense key with two abstract positions splits by each combination" begin
+        twice = IOM.VariableKey(OutageDenseTwiceVariable, MockComponentType)
+        twice_name = IOM.encode_key_as_string(twice)
+        (model, store) = _dense_fixture(twice, ["a1", "b2", "a3"], ["b1", "a2"])
+        dir = _test_write(mktempdir(), store, 2; model = model)
+        a = IS.open_outputs_reader(dir)
+        @test sort!(_dataset_names(a)) == [
+            twice_name * "__MockOutageA__MockOutageA",
+            twice_name * "__MockOutageA__MockOutageB",
+            twice_name * "__MockOutageB__MockOutageA",
+            twice_name * "__MockOutageB__MockOutageB",
+        ]
+        written = last(collect(values(store.variables[twice])))
+        (vals, _) = IS.read_dataset(a, "m", twice_name * "__MockOutageA__MockOutageB")
+        @test size(vals) == (3, 1, 2, 2)
+        @test vals[:, 1, 1, 2] == collect(written["a1", "b1", :])
+        @test vals[:, 1, 2, 2] == collect(written["a3", "b1", :])
+        (vals, _) = IS.read_dataset(a, "m", twice_name * "__MockOutageB__MockOutageA")
+        @test size(vals) == (3, 1, 1, 2)
+        @test vals[:, 1, 1, 2] == collect(written["b2", "a2", :])
+    end
+
+    @testset "an emulation dense key splits by the concrete type" begin
+        dense_key = IOM.VariableKey(OutageDenseVariable, MockComponentType)
+        dense_name = IOM.encode_key_as_string(dense_key)
+        (model, _) = _dense_fixture(dense_key, ["a1", "b2", "a3"], ["g1", "g2"])
+        values_array = DenseAxisArray(
+            reshape(collect(1.0:24.0), 3, 2, 4), ["a1", "b2", "a3"], ["g1", "g2"], 1:4,
+        )
+        store = IOM.EmulationModelStore()
+        IOM.set_dataset!(store.data_container, dense_key, IOM.InMemoryDataset(values_array))
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
+        (vals, axes) = IS.read_dataset(a, "m", dense_name * "__MockOutageA")
+        @test axes == ["MockComponentType", "MockOutageA", "time"]
+        @test vals == permutedims(values_array.data[[1, 3], :, :], (2, 1, 3))
+        (vals, _) = IS.read_dataset(a, "m", dense_name * "__MockOutageB")
+        @test vals == permutedims(values_array.data[[2], :, :], (2, 1, 3))
     end
 end

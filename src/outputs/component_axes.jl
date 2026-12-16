@@ -440,6 +440,25 @@ function dataset_axes!(
     dataset_name::String,
 )
     entity_at = entity_positions(reg, index, dataset_name)
+    types = DataType[index.positions[j] for j in entity_at]
+    return dataset_axes!(reg, sys, index, meaning, layout, dataset_name, types)
+end
+
+"""
+The same as `dataset_axes!` for a sparse key, with `types` as the component type of each
+component position of `index`, in index order. Use it for a position whose type is abstract:
+`types` holds the concrete type of its labels.
+"""
+function dataset_axes!(
+    reg::AxisRegistry,
+    sys,
+    index::OutputIndex,
+    meaning::OutputKeyMeaning,
+    layout::SparseEntry,
+    dataset_name::String,
+    types::Vector{DataType},
+)
+    entity_at = entity_positions(reg, index, dataset_name)
     label_at = setdiff(1:length(index.positions), entity_at)
     row_of = Dict{Vector{String}, Int}()
     rows = Vector{String}[]
@@ -454,7 +473,6 @@ function dataset_axes!(
             end,
         )
     end
-    types = DataType[index.positions[j] for j in entity_at]
     axis_names = String[
         _sparse_entity_axis!(
         reg, sys, meaning, types, rows, dataset_name, first(entity_at),

@@ -85,8 +85,42 @@ function time_last_order(count::Int, time::Int)
     return (reverse(filter(!=(time), collect(1:count)))..., time)
 end
 
-"Return the dimension of the first index position that is not time."
-first_position_dim(time::Int) = isone(time) ? 2 : 1
+"""
+The rows of each dimension of an array of values that a dataset holds: `:` for every row of a
+dimension, or a `Vector{Int}` of the rows it takes, in the order it writes them. There is one
+entry per dimension of the array, time included.
+"""
+struct PositionSelection
+    rows::Vector{Union{Colon, Vector{Int}}}
+end
+
+"The selection of every row of the `count` dimensions of an array."
+PositionSelection(count::Int) =
+    PositionSelection(Union{Colon, Vector{Int}}[Colon() for _ in 1:count])
+
+"Return the dimension of the index position `p`, which counts the positions except time, when time is at `time`."
+function _position_dim(p::Int, time::Int)
+    if p < time
+        return p
+    end
+    return p + 1
+end
+
+"""
+The selection of the `rows` of the index positions of `count` dimensions, one entry per
+position except time, in index order, where `time` is the dimension of time. Time keeps every row.
+"""
+function PositionSelection(count::Int, time::Int, rows::Vector{<:Union{Colon, Vector{Int}}})
+    selection = PositionSelection(count)
+    for (p, r) in enumerate(rows)
+        selection.rows[_position_dim(p, time)] = r
+    end
+    return selection
+end
+
+"Return the part of `data` that `selection` takes, as a view."
+select_rows(data::AbstractArray, selection::PositionSelection) =
+    view(data, selection.rows...)
 
 "The layout of a key whose container array is dense: the store holds it as it is."
 struct DenseEntry end

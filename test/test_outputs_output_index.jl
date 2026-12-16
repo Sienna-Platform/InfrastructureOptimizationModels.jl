@@ -269,11 +269,18 @@ end
         @test vals == permutedims(data)
     end
 
-    @testset "rows select the first position that is not time" begin
+    @testset "a selection takes rows of each position" begin
         array = DenseAxisArray(reshape(collect(1.0:6.0), 3, 2), 1:3, ["g1", "g2"])
-        @test IOM.execution_slice(array, 1, [2]) == reshape([4.0, 5.0, 6.0], 3, 1)
+        selection = IOM.PositionSelection(2, 1, [[2]])
+        @test IOM.execution_slice(array, 1, selection) ==
+              reshape([4.0, 5.0, 6.0], 3, 1)
         @test IOM.execution_slice(array, 1) == array.data
         array = DenseAxisArray(reshape(collect(1.0:6.0), 2, 3), ["g1", "g2"], 1:3)
-        @test IOM.execution_slice(array, 2, [2]) == reshape([2.0, 4.0, 6.0], 3, 1)
+        selection = IOM.PositionSelection(2, 2, [[2]])
+        @test IOM.execution_slice(array, 2, selection) == reshape([2.0, 4.0, 6.0], 3, 1)
+        data = reshape(collect(1.0:12.0), 2, 3, 2)
+        selection = IOM.PositionSelection(3, 3, Union{Colon, Vector{Int}}[[2], [1, 3]])
+        @test IOM.execution_slice(data, 3, selection) ==
+              permutedims(data[[2], [1, 3], :], (3, 2, 1))
     end
 end

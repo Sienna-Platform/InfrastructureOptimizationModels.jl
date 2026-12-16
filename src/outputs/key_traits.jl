@@ -85,7 +85,12 @@ fit the number of index positions of its array in `container`.
 """
 function check_output_traits(keys, model)
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
-    return _throw_output_failures(missing_traits, missing_meanings, Dict{String, String}())
+    return _throw_output_failures(
+        missing_traits,
+        missing_meanings,
+        Dict{String, String}(),
+        Dict{String, String}(),
+    )
 end
 
 function check_output_traits(keys, model, container::OptimizationContainer)
@@ -94,6 +99,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
         missing_traits,
         missing_meanings,
         _index_failures(keys, container),
+        _concrete_type_failures(keys, model, container),
     )
 end
 
@@ -147,12 +153,68 @@ _container_array(container::OptimizationContainer, key::OptimizationContainerKey
 _array_of(c::ParameterContainer) = get_parameter_array(c)
 _array_of(array) = array
 
+"""
+Return why the abstract index positions of `key` do not resolve to concrete types, for each
+key of `keys` whose `output_index` fits its array in `container`.
+"""
+function _concrete_type_failures(keys, model, container::OptimizationContainer)
+    failures = Dict{String, String}()
+    model_label = string(nameof(typeof(model)))
+    for key in keys
+        writes_output_dataset(key) || continue
+        array = _container_array(container, key)
+        is_componentless(key, array) && continue
+        index = output_index(key)
+        index_fits(index, _index_dims(array)) || continue
+        try
+            _check_position_types(array, model, model_label, key, index)
+        catch e
+            e isa ArgumentError || rethrow()
+            failures[encode_key_as_string(key)] = e.msg
+        end
+    end
+    return failures
+end
+
+function _check_position_types(
+    array,
+    model,
+    model_label::String,
+    key::OptimizationContainerKey,
+    index::OutputIndex,
+)
+    labels = position_labels(array, index)
+    for (j, position) in enumerate(index.positions)
+        _is_component_position(position) || continue
+        position_concrete_types(model, model_label, key, index, j, labels[j])
+    end
+    return
+end
+
+"Return the distinct labels of each index position of `array` except time, in index order."
+position_labels(array::DenseAxisArray, index::OutputIndex) = column_labels(array, index)
+
+function position_labels(array::SparseAxisArray, index::OutputIndex)
+    tuples = unique!([
+        String[string(l) for l in deleteat!(collect(k), index.time)] for
+        k in keys(array.data)
+    ])
+    return Vector{String}[
+        unique!(String[t[j] for t in tuples]) for j in eachindex(index.positions)
+    ]
+end
+
 _index_dims(array::DenseAxisArray) = ndims(array)
 _index_dims(::SparseAxisArray{T, N}) where {T, N} = N
 
-function _throw_output_failures(missing_traits, missing_meanings, missing_indexes)
+function _throw_output_failures(
+    missing_traits,
+    missing_meanings,
+    missing_indexes,
+    missing_concrete_types,
+)
     isempty(missing_traits) && isempty(missing_meanings) && isempty(missing_indexes) &&
-        return nothing
+        isempty(missing_concrete_types) && return nothing
     sections = String[]
     if !isempty(missing_traits)
         lines = [
@@ -172,6 +234,15 @@ function _throw_output_failures(missing_traits, missing_meanings, missing_indexe
             "  $key: $message" for (key, message) in sort!(collect(missing_indexes))
         ]
         push!(sections, "These output keys fail output_index:\n" * join(lines, "\n"))
+    end
+    if !isempty(missing_concrete_types)
+        lines = [
+            "  $key: $message" for (key, message) in sort!(collect(missing_concrete_types))
+        ]
+        push!(
+            sections,
+            "These output keys fail output_concrete_types:\n" * join(lines, "\n"),
+        )
     end
     throw(ArgumentError(join(sections, "\n")))
 end

@@ -52,24 +52,25 @@ function store_arrays(store::EmulationModelStore, key::OptimizationContainerKey)
     return [container[key].values]
 end
 
-_rows_view(data::AbstractArray, ::Int, ::Colon) = data
-_rows_view(data::AbstractArray, dim::Int, rows::Vector{Int}) = selectdim(data, dim, rows)
-
 """
 Return the values of one execution in Julia order of the dataset axes, without `execution`:
 time first, then the other index positions in reverse order. `time` is the time position of
-`data`. `rows` selects rows of the first index position that is not time: `:` or a
-`Vector{Int}`.
+`data`. `selection` takes rows of the dimensions of `data`.
 """
-function execution_slice(data::AbstractArray, time::Int, rows = :)
+function execution_slice(data::AbstractArray, time::Int, selection::PositionSelection)
     return permutedims(
-        _rows_view(data, first_position_dim(time), rows),
+        select_rows(data, selection),
         (time, reverse(filter(!=(time), collect(1:ndims(data))))...),
     )
 end
 
-execution_slice(array::DenseAxisArray, time::Int, rows = :) =
-    execution_slice(array.data, time, rows)
+execution_slice(data::AbstractArray, time::Int) =
+    execution_slice(data, time, PositionSelection(ndims(data)))
+
+execution_slice(array::DenseAxisArray, time::Int, selection::PositionSelection) =
+    execution_slice(array.data, time, selection)
+
+execution_slice(array::DenseAxisArray, time::Int) = execution_slice(array.data, time)
 
 # The fill value of an f64 dataset, which `IS.dataset_descriptor` declares.
 const _FILL_VALUE = NaN
@@ -79,14 +80,17 @@ _entry_data(::DenseEntry, array::DenseAxisArray) = array.data
 
 """
 Return the store array `array` of a sparse key as a dense array: the component rows, then the
-label axes, then time. A cell that no column reaches holds the fill value.
+label axes, then time. `scatter` may hold only some of the columns of `array`. A cell that no
+column reaches holds the fill value.
 """
 function _entry_data(scatter::SparseScatter, array::DenseAxisArray)
     steps = size(array.data, 2)
     values = fill(_FILL_VALUE, prod(scatter.shape), steps)
-    for (c, cell) in enumerate(scatter.cells)
+    row_of = Dict{String, Int}(string(l) => r for (r, l) in enumerate(axes(array, 1)))
+    for (column, cell) in zip(scatter.columns, scatter.cells)
+        r = row_of[column]
         for t in 1:steps
-            values[cell, t] = array.data[c, t]
+            values[cell, t] = array.data[r, t]
         end
     end
     return reshape(values, Tuple(vcat(scatter.shape, steps)))
@@ -205,15 +209,14 @@ _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) 
     vcat([IS.axis_name(IS.TimeAxis)], components)
 
 """
-A dataset of `key`, the time position of its values, and the rows of their first index
-non-time index position that the dataset holds. `rows` is `:` for every row, or a `Vector{Int}`.
-`layout` is `DenseEntry()`, or the `SparseScatter` that turns a store array into the values.
+A dataset of `key`, the time position of its values, and the `selection` of the rows of the
+values that the dataset holds. `layout` is `DenseEntry()`, or the `SparseScatter` that turns a store array into the values.
 """
-struct KeyDataset{R <: Union{Colon, Vector{Int}}, L <: Union{DenseEntry, SparseScatter}}
+struct KeyDataset{L <: Union{DenseEntry, SparseScatter}}
     key::OptimizationContainerKey
     dataset::IS.OutputDataset
     time::Int
-    rows::R
+    selection::PositionSelection
     layout::L
 end
 
@@ -312,7 +315,7 @@ function _key_dataset!(
                 qualifiers = qualifiers,
             ),
             time,
-            :,
+            PositionSelection(ndims(array)),
             DenseEntry(),
         )]
     end
@@ -374,21 +377,98 @@ function _entry_datasets!(
     labels = column_labels(array, index)
     trailing = _trailing_axes(store, key, array, index.time, params)
     _check_entity_rows(key, model, first(labels))
-    components = dataset_axes!(reg, sys, index, meaning, labels, name)
-    axes = _data_axes_of(reg, store, components, trailing)
-    return KeyDataset[KeyDataset(
-        key,
-        dataset_descriptor(
-            key,
-            model;
-            name = name,
-            axes = axes,
-            qualifiers = meaning.qualifiers,
-        ),
-        index.time,
-        :,
-        layout,
-    )]
+    datasets = KeyDataset[]
+    for (suffix, types, rows) in _dense_splits(reg, model, key, index, labels)
+        dataset_name = dataset_name_with_suffix(name, suffix)
+        components = dataset_axes!(
+            reg,
+            sys,
+            OutputIndex(Tuple(types), index.time),
+            meaning,
+            Vector{String}[_select_labels(r, l) for (r, l) in zip(rows, labels)],
+            dataset_name,
+        )
+        axes = _data_axes_of(reg, store, components, trailing)
+        push!(
+            datasets,
+            KeyDataset(
+                key,
+                dataset_descriptor(
+                    key,
+                    model;
+                    name = dataset_name,
+                    axes = axes,
+                    qualifiers = meaning.qualifiers,
+                ),
+                index.time,
+                PositionSelection(ndims(array), index.time, rows),
+                layout,
+            ),
+        )
+    end
+    return datasets
+end
+
+_select_labels(::Colon, labels::Vector{String}) = labels
+_select_labels(rows::Vector{Int}, labels::Vector{String}) = labels[rows]
+
+"""
+Return the groups of the labels of one index position, as `(suffix, type, rows)`: the name
+suffix part, the type of the group, and its rows in `labels` (`:` for all). A position of a
+concrete type is one group with no suffix. An abstract position has a group per concrete type
+in `types`, the type of each label, in order of type name.
+"""
+function _label_groups(::ConcretePosition, position, ::Vector)
+    return Tuple{Vector{String}, Any, Union{Colon, Vector{Int}}}[(String[], position, :)]
+end
+
+function _label_groups(::AbstractPosition, ::Any, types::Vector{DataType})
+    rows_of = Dict{DataType, Vector{Int}}()
+    for (i, T) in enumerate(types)
+        push!(get!(rows_of, T) do
+                return Int[]
+            end, i)
+    end
+    return sort!(
+        Tuple{Vector{String}, Any, Union{Colon, Vector{Int}}}[
+            ([string(nameof(T))], T, rows) for (T, rows) in rows_of
+        ];
+        by = first,
+    )
+end
+
+"""
+Return the datasets that a dense entry splits into, as `(suffix, types, rows)`: the name
+suffix parts, the type of each index position except time, and the rows of each such position
+that the dataset takes. There is one dataset per combination of the concrete types of the
+abstract positions, in order of suffix.
+"""
+function _dense_splits(
+    reg::AxisRegistry,
+    model,
+    key::OptimizationContainerKey,
+    index::OutputIndex,
+    labels::Vector{Vector{String}},
+)
+    groups_at = [
+        _label_groups(
+            _position_kind(position),
+            position,
+            position_concrete_types(model, reg.model, key, index, p, labels[p]),
+        ) for (p, position) in enumerate(index.positions)
+    ]
+    splits = Tuple{Vector{String}, Vector{Any}, Vector{Union{Colon, Vector{Int}}}}[]
+    for combination in Iterators.product(groups_at...)
+        push!(
+            splits,
+            (
+                reduce(vcat, [g[1] for g in combination]),
+                Any[g[2] for g in combination],
+                Union{Colon, Vector{Int}}[g[3] for g in combination],
+            ),
+        )
+    end
+    return sort!(splits; by = first)
 end
 
 "Throw an `ArgumentError` that names the model and `key` when a store array of `key` has other columns than `layout`."
@@ -433,21 +513,69 @@ function _entry_datasets!(
         unique!(String[t[first(entity_at)] for t in layout.tuples]),
     )
     trailing = _trailing_axes(store, key, array, ndims(array), params)
-    (components, scatter) = dataset_axes!(reg, sys, index, meaning, layout, name)
-    axes = _data_axes_of(reg, store, components, trailing)
-    return KeyDataset[KeyDataset(
-        key,
-        dataset_descriptor(
-            key,
-            model;
-            name = name,
-            axes = axes,
-            qualifiers = meaning.qualifiers,
-        ),
-        _entry_time(scatter, ndims(array)),
-        :,
-        scatter,
-    )]
+    datasets = KeyDataset[]
+    for (suffix, types, part) in
+        _concrete_splits(reg, model, key, index, entity_at, layout)
+        dataset_name = dataset_name_with_suffix(name, suffix)
+        (components, scatter) =
+            dataset_axes!(reg, sys, index, meaning, part, dataset_name, types)
+        axes = _data_axes_of(reg, store, components, trailing)
+        push!(
+            datasets,
+            KeyDataset(
+                key,
+                dataset_descriptor(
+                    key,
+                    model;
+                    name = dataset_name,
+                    axes = axes,
+                    qualifiers = meaning.qualifiers,
+                ),
+                _entry_time(scatter, ndims(array)),
+                PositionSelection(length(scatter.shape) + 1),
+                scatter,
+            ),
+        )
+    end
+    return datasets
+end
+
+"""
+Return the parts of `layout` that become datasets, as `(suffix, types, part)`: the name
+suffix parts, the concrete type of each entity position, and the tuples of `layout` with
+those types. A key with no abstract position has one part with no suffix. The parts are in
+order of their suffix.
+"""
+function _concrete_splits(
+    reg::AxisRegistry,
+    model,
+    key::OptimizationContainerKey,
+    index::OutputIndex,
+    entity_at::Vector{Int},
+    layout::SparseEntry,
+)
+    types_at = [
+        position_concrete_types(
+            model, reg.model, key, index, j, String[t[j] for t in layout.tuples],
+        ) for j in entity_at
+    ]
+    rows_of = Dict{Vector{DataType}, Vector{Int}}()
+    for c in eachindex(layout.tuples)
+        rows = get!(rows_of, DataType[types[c] for types in types_at]) do
+            return Int[]
+        end
+        push!(rows, c)
+    end
+    splits = Tuple{Vector{String}, Vector{DataType}, SparseEntry}[]
+    for (types, rows) in rows_of
+        suffix = String[]
+        for (j, T) in zip(entity_at, types)
+            append!(suffix, _suffix_parts(_position_kind(index.positions[j]), T))
+        end
+        part = SparseEntry(layout.count, layout.columns[rows], layout.tuples[rows])
+        push!(splits, (suffix, types, part))
+    end
+    return sort!(splits; by = first)
 end
 
 """
@@ -526,7 +654,7 @@ function _write_executions!(
             model,
             name,
             _decision_values(
-                execution_slice(_entry_data(kd.layout, array), kd.time, kd.rows),
+                execution_slice(_entry_data(kd.layout, array), kd.time, kd.selection),
                 has_horizon,
                 flat,
             ),
@@ -552,7 +680,7 @@ function write_executions!(
             _dataset_values(
                 kd.dataset,
                 permutedims(
-                    _rows_view(data, first_position_dim(kd.time), kd.rows),
+                    select_rows(data, kd.selection),
                     time_last_order(ndims(data), kd.time),
                 ),
             ),
