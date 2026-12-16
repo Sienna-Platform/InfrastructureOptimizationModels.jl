@@ -15,15 +15,20 @@ function AxisRegistry(model::String, axes::Vector{<:IS.OutputAxis})
     )
 end
 
-"Return the column labels of `array` as one string vector per component axis."
-function column_labels(key::OptimizationContainerKey, array::DenseAxisArray)
-    return Vector{String}[collect(c) for c in get_column_names_from_axis_array(key, array)]
+"""
+Return `true` if the array of `key` is componentless: it has no labels but time, or its only
+label is the encoded name of `key` and time is its last axis.
+"""
+is_componentless(::OptimizationContainerKey, ::DenseAxisArray{T, 1}) where {T} = true
+
+function is_componentless(
+    key::OptimizationContainerKey,
+    array::DenseAxisArray{T, 2},
+) where {T}
+    return String[string(l) for l in axes(array, 1)] == [encode_key_as_string(key)]
 end
 
-"Return `true` if the only column label is the encoded name of `key`."
-function is_componentless(key::OptimizationContainerKey, labels::Vector{Vector{String}})
-    return labels == collect(get_column_names_from_key(key))
-end
+is_componentless(::OptimizationContainerKey, ::DenseAxisArray) = false
 
 """
 Return `true` if every label contains the name delimiter. A mix is plain names: a component
@@ -239,64 +244,134 @@ function register_label_axis!(
     )
 end
 
-function _label_axis_name(dataset_name::String, i::Int, count::Int)
-    if isone(count)
-        return _lower_snake(dataset_name)
+"""
+Throw an `ArgumentError` that names the model and `dataset_name` when `meaning` has an entity
+and no position is a component type to hold it.
+"""
+_check_entity_position(::AxisRegistry, ::KeyQualifiers, ::Any, ::String) = nothing
+
+function _check_entity_position(
+    reg::AxisRegistry,
+    ::KeyEntityQualifiers,
+    first_component,
+    dataset_name::String,
+)
+    if isnothing(first_component)
+        throw(
+            ArgumentError(
+                "Model $(reg.model), dataset $dataset_name: output_key_meaning gives the " *
+                "key an entity, but none of its index positions is a component type to " *
+                "hold it.",
+            ),
+        )
     end
-    return _lower_snake(dataset_name) * "_" * string(i)
+    return
+end
+
+function _position_axis!(
+    reg::AxisRegistry,
+    sys,
+    meaning::OutputKeyMeaning,
+    ::Type{U},
+    labels::Vector{String},
+    dataset_name::String,
+    i::Int,
+) where {U}
+    return register_component_axis!(reg, sys, meaning, U, labels, dataset_name, i)
+end
+
+function _position_axis!(
+    reg::AxisRegistry,
+    ::Any,
+    ::OutputKeyMeaning,
+    position::LabelPosition,
+    labels::Vector{String},
+    dataset_name::String,
+    ::Int,
+)
+    return register_label_axis!(reg, labels, position.name, dataset_name)
+end
+
+function _position_axis!(
+    reg::AxisRegistry,
+    ::Any,
+    ::OutputKeyMeaning,
+    position::RenamedLabelPosition,
+    labels::Vector{String},
+    dataset_name::String,
+    ::Int,
+)
+    written = String[]
+    for label in labels
+        if !haskey(position.labels, label)
+            throw(
+                ArgumentError(
+                    "Model $(reg.model), dataset $dataset_name: label position " *
+                    "$(position.name) has the index label \"$label\", which is not a key " *
+                    "of its labels map. The keys are $(sort!(collect(keys(position.labels)))).",
+                ),
+            )
+        end
+        push!(written, position.labels[label])
+    end
+    return register_label_axis!(reg, written, position.name, dataset_name)
+end
+
+function _position_axis!(
+    reg::AxisRegistry,
+    ::Any,
+    ::OutputKeyMeaning,
+    ::AggregatePosition,
+    ::Vector{String},
+    dataset_name::String,
+    ::Int,
+)
+    throw(
+        ArgumentError(
+            "Model $(reg.model), dataset $dataset_name: AggregatePosition is not " *
+            "supported.",
+        ),
+    )
 end
 
 """
-Add one axis per label vector of `key` to `reg`. The first label vectors, one per type of the
-key component, are component axes; `meaning` adds its entity to the first of them. Every other
-label vector is a label axis. Return the axis names.
+Add one axis per position of `index` to `reg`, from `labels`, the labels of each position
+except time. A component type gives a component axis, and `meaning` adds its entity to the
+first of them. A label position gives a label axis. Return the axis names in index order.
 """
 function dataset_axes!(
     reg::AxisRegistry,
     sys,
-    key::OptimizationContainerKey{T, U},
+    index::OutputIndex,
     meaning::OutputKeyMeaning,
     labels::Vector{Vector{String}},
     dataset_name::String,
-) where {T, U}
-    types = _axis_types(U)
-    axis_names = String[register_component_axis!(
-        reg,
-        sys,
-        meaning,
-        first(types),
-        first(labels),
-        dataset_name,
-        1,
-    )]
-    for position in 2:min(length(types), length(labels))
-        push!(
-            axis_names,
-            register_component_axis!(
-                reg,
-                sys,
-                types[position],
-                labels[position],
-                dataset_name,
-                position,
+)
+    if length(labels) != length(index.positions)
+        throw(
+            ArgumentError(
+                "Model $(reg.model), dataset $dataset_name: $(length(labels)) label " *
+                "vectors for $(length(index.positions)) index positions.",
             ),
         )
     end
-    append!(axis_names, _extra_axes!(reg, length(types), labels, dataset_name))
-    return axis_names
-end
-
-function _extra_axes!(
-    reg::AxisRegistry,
-    offset::Int,
-    labels::Vector{Vector{String}},
-    dataset_name::String,
-)
-    extra = labels[(offset + 1):end]
+    first_component = findfirst(_is_component_position, index.positions)
+    _check_entity_position(reg, meaning, first_component, dataset_name)
+    no_entity = KeyQualifiers(Dict{String, String}())
     axis_names = String[]
-    for (j, column) in enumerate(extra)
-        label_axis_name = _label_axis_name(dataset_name, offset + j, length(extra))
-        push!(axis_names, register_label_axis!(reg, column, label_axis_name, dataset_name))
+    for (i, position) in enumerate(index.positions)
+        push!(
+            axis_names,
+            _position_axis!(
+                reg,
+                sys,
+                i == first_component ? meaning : no_entity,
+                position,
+                labels[i],
+                dataset_name,
+                i,
+            ),
+        )
     end
     return axis_names
 end

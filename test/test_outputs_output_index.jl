@@ -1,0 +1,233 @@
+struct IndexCountVariable <: IOM.VariableType end
+struct IndexBoundVariable <: IOM.VariableType end
+struct IndexRenamedVariable <: IOM.VariableType end
+struct IndexBadRenamedVariable <: IOM.VariableType end
+struct IndexMiddleVariable <: IOM.VariableType end
+struct IndexTimeOutsideVariable <: IOM.VariableType end
+struct IndexAggregateVariable <: IOM.VariableType end
+for T in (
+    IndexCountVariable, IndexBoundVariable, IndexRenamedVariable, IndexBadRenamedVariable,
+    IndexMiddleVariable, IndexTimeOutsideVariable, IndexAggregateVariable,
+)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+end
+
+IOM.output_index(::IOM.VariableKey{IndexBoundVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("bound")), 3)
+IOM.output_index(::IOM.VariableKey{IndexRenamedVariable, MockComponentType}) =
+    IOM.OutputIndex(
+        (
+            MockComponentType,
+            IOM.RenamedLabelPosition("bound", Dict("lb" => "lower", "ub" => "upper")),
+        ),
+        3,
+    )
+IOM.output_index(::IOM.VariableKey{IndexBadRenamedVariable, MockComponentType}) =
+    IOM.OutputIndex(
+        (
+            MockComponentType,
+            IOM.RenamedLabelPosition("bound", Dict("lb" => "lower")),
+        ),
+        3,
+    )
+IOM.output_index(::IOM.VariableKey{IndexMiddleVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("step")), 2)
+IOM.output_index(::IOM.VariableKey{IndexTimeOutsideVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType,), 3)
+IOM.output_index(::IOM.VariableKey{IndexAggregateVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.AggregatePosition()), 3)
+
+function _index_error(f)
+    try
+        f()
+    catch e
+        e isa ArgumentError || rethrow()
+        return e.msg
+    end
+    return ""
+end
+
+function _index_store(key, arrays)
+    store = IOM.DecisionModelStore()
+    store.variables[key] = IOM.OrderedDict(
+        DateTime(2024, 1, 1) => arrays[1], DateTime(2024, 1, 2) => arrays[2],
+    )
+    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    return store
+end
+
+function _index_arrays(labels, second, steps::Int)
+    n = length(labels) * length(second) * steps
+    return [
+        DenseAxisArray(
+            e * 100.0 .+ reshape(collect(1.0:n), length(labels), length(second), steps),
+            labels, second, 1:steps,
+        ) for e in 1:2
+    ]
+end
+
+function _index_metadata(store, steps::Int)
+    return IOM.outputs_metadata(
+        NoHookTestModel(), "m", store, _test_params(2; horizon = steps), MockSystem(),
+        IOM.Settings(
+            MockSystem(); horizon = Hour(steps), interval = Hour(1), resolution = Hour(1),
+        ),
+        _TEST_PRODUCER, DateTime(2024, 1, 1),
+        first(IOM.optimizer_stats_table(store.optimizer_stats)),
+    )
+end
+
+@testset "Output index" begin
+    @testset "default index" begin
+        @test IOM.output_index(IOM.VariableKey(TestVariableType, MockComponentType)) ==
+              IOM.OutputIndex((MockComponentType,), 2)
+        @test IOM.output_index(
+            IOM.VariableKey(
+                TestVariableType,
+                IOM.ComponentPairKey{MockComponentType, MockReserve{MockUp}},
+            ),
+        ) == IOM.OutputIndex((MockReserve{MockUp}, MockComponentType), 3)
+    end
+
+    @testset "equality and hash follow the fields" begin
+        a = IOM.RenamedLabelPosition("bound", Dict("lb" => "lower", "ub" => "upper"))
+        b = IOM.RenamedLabelPosition("bound", Dict("ub" => "upper", "lb" => "lower"))
+        @test a == b
+        @test hash(a) == hash(b)
+        @test a != IOM.RenamedLabelPosition("bound", Dict("lb" => "lower"))
+        @test IOM.OutputIndex((MockComponentType, a), 3) ==
+              IOM.OutputIndex((MockComponentType, b), 3)
+        @test hash(IOM.OutputIndex((MockComponentType, a), 3)) ==
+              hash(IOM.OutputIndex((MockComponentType, b), 3))
+        @test IOM.OutputIndex((MockComponentType, a), 3) !=
+              IOM.OutputIndex((MockComponentType, a), 2)
+    end
+
+    @testset "position count must match" begin
+        key = IOM.VariableKey(IndexCountVariable, MockComponentType)
+        container = mock_output_container(1:2)
+        IOM.add_variable_container!(
+            container, IndexCountVariable, MockComponentType,
+            ["g1", "g2"], ["a", "b"], 1:2,
+        )
+        msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("output_index", msg)
+
+        store = _index_store(key, _index_arrays(["g1", "g2"], ["a", "b"], 3))
+        msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+        @test occursin("Model m", msg)
+        @test occursin(IOM.encode_key_as_string(key), msg)
+    end
+
+    @testset "a matching container passes" begin
+        container = mock_output_container(1:2)
+        IOM.add_variable_container!(
+            container, IndexBoundVariable, MockComponentType,
+            ["g1", "g2"], ["lb", "ub"], 1:2,
+        )
+        @test IOM.check_output_traits(MockOutputModel(container)) === nothing
+    end
+
+    @testset "time outside the positions" begin
+        key = IOM.VariableKey(IndexTimeOutsideVariable, MockComponentType)
+        container = mock_output_container(1:2)
+        IOM.add_variable_container!(
+            container, IndexTimeOutsideVariable, MockComponentType, ["g1", "g2"], 1:2,
+        )
+        msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("time", msg)
+    end
+
+    @testset "dense label position" begin
+        key = IOM.VariableKey(IndexBoundVariable, MockComponentType)
+        arrays = _index_arrays(["g1", "g2"], ["lb", "ub"], 3)
+        dir = _test_write(mktempdir(), _index_store(key, arrays), 2)
+        a = IS.open_outputs_reader(dir)
+        dataset = IS.get_dataset(IS.get_model(a, "m"), IOM.encode_key_as_string(key))
+        @test IS.get_axis_names(dataset) ==
+              ["execution", "MockComponentType", "bound", "horizon"]
+        @test IS.get_labels(IS.get_axis(a, "m", "bound")) == ["lb", "ub"]
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["horizon", "bound", "MockComponentType", "execution"]
+        @test vals[:, :, :, 2] == permutedims(arrays[2].data, (3, 2, 1))
+    end
+
+    @testset "renamed label position" begin
+        key = IOM.VariableKey(IndexRenamedVariable, MockComponentType)
+        arrays = _index_arrays(["g1", "g2"], ["lb", "ub"], 3)
+        dir = _test_write(mktempdir(), _index_store(key, arrays), 2)
+        a = IS.open_outputs_reader(dir)
+        @test IS.get_labels(IS.get_axis(a, "m", "bound")) == ["lower", "upper"]
+        (vals, _) = _read_key(a, key)
+        @test vals[:, :, :, 1] == permutedims(arrays[1].data, (3, 2, 1))
+
+        bad = IOM.VariableKey(IndexBadRenamedVariable, MockComponentType)
+        store = _index_store(bad, _index_arrays(["g1", "g2"], ["lb", "ub"], 3))
+        msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+        @test occursin("ub", msg)
+        @test occursin("Model m", msg)
+        @test occursin(IOM.encode_key_as_string(bad), msg)
+    end
+
+    @testset "time in the middle" begin
+        key = IOM.VariableKey(IndexMiddleVariable, MockComponentType)
+        arrays = [
+            DenseAxisArray(
+                e * 100.0 .+ reshape(collect(1.0:12.0), 2, 3, 2),
+                ["g1", "g2"], 1:3, ["s1", "s2"],
+            ) for e in 1:2
+        ]
+        dir = _test_write(mktempdir(), _index_store(key, arrays), 2)
+        a = IS.open_outputs_reader(dir)
+        dataset = IS.get_dataset(IS.get_model(a, "m"), IOM.encode_key_as_string(key))
+        @test IS.get_axis_names(dataset) ==
+              ["execution", "MockComponentType", "step", "horizon"]
+        (vals, _) = _read_key(a, key)
+        for e in 1:2
+            @test vals[:, :, :, e] == permutedims(arrays[e].data, (2, 3, 1))
+        end
+    end
+
+    @testset "time in the middle in an emulation store" begin
+        key = IOM.VariableKey(IndexMiddleVariable, MockComponentType)
+        data = reshape(collect(1.0:24.0), 2, 4, 3)
+        store = IOM.EmulationModelStore()
+        IOM.set_dataset!(
+            store.data_container, key,
+            IOM.InMemoryDataset(
+                DenseAxisArray(data, ["g1", "g2"], 1:4, ["s1", "s2", "s3"]),
+            ),
+        )
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4))
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["step", "MockComponentType", "time"]
+        @test vals == permutedims(data, (3, 1, 2))
+    end
+
+    @testset "dense pair entry has two component axes, service first" begin
+        key = IOM.VariableKey(
+            TestVariableType,
+            IOM.ComponentPairKey{MockComponentType, MockComponentType2},
+        )
+        arrays = _index_arrays(["s1", "s2"], ["g1", "g2", "g3"], 3)
+        store = _index_store(key, arrays)
+        (_, _, datasets) = _index_metadata(store, 3)
+        @test IS.get_axis_names(only(datasets).dataset) ==
+              ["execution", "MockComponentType2", "MockComponentType", "horizon"]
+    end
+
+    @testset "an aggregate position fails naming the key" begin
+        key = IOM.VariableKey(IndexAggregateVariable, MockComponentType)
+        store = _index_store(key, _index_arrays(["g1", "g2"], ["a", "b"], 3))
+        msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("Model m", msg)
+    end
+end

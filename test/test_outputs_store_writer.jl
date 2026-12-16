@@ -78,6 +78,17 @@ function IOM.output_key_meaning(
     return IOM.KeyQualifiers(Dict("marker" => lowercase(string(nameof(D)))))
 end
 
+struct TrancheVariable <: IOM.VariableType end
+struct TrancheVariable2 <: IOM.VariableType end
+for T in (TrancheVariable, TrancheVariable2)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+end
+IOM.output_index(::IOM.VariableKey{TrancheVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+IOM.output_index(::IOM.VariableKey{TrancheVariable2, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche_2")), 3)
+
 struct NoHookTestModel <: IOM.AbstractOptimizationModel end
 
 struct SettingsHookTestModel <: IOM.AbstractOptimizationModel
@@ -397,7 +408,7 @@ end
         end
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4))
         (vals, axes) = _read_key(a, key)
-        @test axes == ["MockComponentType2", "MockComponentType", "time"]
+        @test axes == ["MockComponentType", "MockComponentType2", "time"]
         @test size(vals) == (3, 2, 4)
         @test vals == permutedims(data, (2, 1, 3))
     end
@@ -423,7 +434,7 @@ end
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         dir = _test_write(mktempdir(), store, 2; horizon = 2)
         (vals, axes) = _read_key(IS.open_outputs_reader(dir), key)
-        @test axes == ["horizon", "MockComponentType2", "MockComponentType", "execution"]
+        @test axes == ["horizon", "MockComponentType", "MockComponentType2", "execution"]
         @test size(vals) == (2, 3, 2, 2)
         @test vals[:, :, :, 2] == permutedims(arrays[2].data, (3, 2, 1))
     end
@@ -644,6 +655,14 @@ end
             for key in keys
                 store.variables[key] = _test_executions(["g1", "g2"], 3)
             end
+            return _written_datasets(store)
+        end
+        function written_pair(key)
+            store = IOM.DecisionModelStore()
+            store.variables[key] = _test_executions(["g1", "g2"], ["h1", "h2", "h3"], 3)
+            return _written_datasets(store)
+        end
+        function _written_datasets(store)
             store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
             store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
@@ -677,7 +696,7 @@ end
             TestVariableType,
             IOM.ComponentPairKey{ParamComponent{ParamMarkerA}, MockComponentType2},
         )
-        @test written(pair) == named(pair => Dict{String, String}())
+        @test written_pair(pair) == named(pair => Dict{String, String}())
         upper = IOM.VariableKey(TestVariableType, MockComponentType, "ub")
         @test written(upper) == named(upper => Dict("bound" => "upper"))
         plain = IOM.VariableKey(TestVariableType, MockComponentType)
@@ -689,15 +708,15 @@ end
 
     @testset "tranche column is a label axis" begin
         store = IOM.DecisionModelStore()
-        key = IOM.VariableKey(TestVariableType, MockComponentType)
-        key2 = IOM.VariableKey(TestVariableType2, MockComponentType)
+        key = IOM.VariableKey(TrancheVariable, MockComponentType)
+        key2 = IOM.VariableKey(TrancheVariable2, MockComponentType)
         executions = _test_executions(["g1", "g2"], ["t1", "t2", "t3"], 3)
         store.variables[key] = executions
         store.variables[key2] = _test_executions(["g1", "g2"], ["u1", "u2", "u3"], 3)
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2))
-        snake = "testvariabletype__mockcomponenttype"
+        snake = "tranche"
         (vals, axes) = _read_key(a, key)
         @test axes == ["horizon", snake, "MockComponentType", "execution"]
         @test size(vals) == (3, 3, 2, 2)
@@ -705,7 +724,7 @@ end
               permutedims(last(collect(values(executions))).data, (3, 2, 1))
         for (name, labels) in (
             (snake, ["t1", "t2", "t3"]),
-            ("testvariabletype2__mockcomponenttype", ["u1", "u2", "u3"]),
+            ("tranche_2", ["u1", "u2", "u3"]),
         )
             axis = IS.get_axis(a, "m", name)
             @test typeof(axis) == IS.LabelAxis
@@ -883,23 +902,25 @@ end
     @testset "non-component rows fail naming the key" begin
         model = GroupsTestModel(Set(["grpA", "grpB"]))
         key = IOM.VariableKey(TestVariableType, MockComponentType)
-        stores = Pair{String, Any}[]
+        stores = Tuple{String, IOM.OptimizationContainerKey, Any}[]
         decision = IOM.DecisionModelStore()
         decision.variables[key] = _test_executions(["g1", "grpA", "g2", "grpB"], 3)
-        push!(stores, "decision" => decision)
+        push!(stores, ("decision", key, decision))
         tranche = IOM.DecisionModelStore()
-        tranche.variables[key] = _test_executions(["g1", "grpA", "g2"], ["t1", "t2"], 3)
-        push!(stores, "decision with a tranche axis" => tranche)
+        tranche_key = IOM.VariableKey(TrancheVariable, MockComponentType)
+        tranche.variables[tranche_key] =
+            _test_executions(["g1", "grpA", "g2"], ["t1", "t2"], 3)
+        push!(stores, ("decision with a tranche axis", tranche_key, tranche))
         only_groups = IOM.DecisionModelStore()
         only_groups.variables[key] = _test_executions(["grpA", "grpB"], 3)
-        push!(stores, "only group rows" => only_groups)
-        for (case, store) in stores
+        push!(stores, ("only group rows", key, only_groups))
+        for (case, store_key, store) in stores
             @testset "$case" begin
                 store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
                 store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
                 dir = mktempdir()
                 msg = _groups_error_message(dir, store, 2, model)
-                @test occursin(IOM.encode_key_as_string(key), msg)
+                @test occursin(IOM.encode_key_as_string(store_key), msg)
                 @test occursin("grpA", msg)
                 @test !isfile(joinpath(dir, "outputs.json"))
             end
@@ -909,13 +930,21 @@ end
     @testset "non-component rows fail in an emulation store" begin
         model = GroupsTestModel(Set(["grpA"]))
         key = IOM.VariableKey(TestVariableType, MockComponentType)
-        for data in (
-            DenseAxisArray(reshape(collect(1.0:12.0), 3, 4), ["g1", "grpA", "g2"], 1:4),
-            DenseAxisArray(
-                reshape(collect(1.0:36.0), 3, 3, 4),
-                ["g1", "grpA", "g2"],
-                ["t1", "t2", "t3"],
-                1:4,
+        for (key, data) in (
+            (
+                key,
+                DenseAxisArray(
+                    reshape(collect(1.0:12.0), 3, 4), ["g1", "grpA", "g2"], 1:4,
+                ),
+            ),
+            (
+                IOM.VariableKey(TrancheVariable, MockComponentType),
+                DenseAxisArray(
+                    reshape(collect(1.0:36.0), 3, 3, 4),
+                    ["g1", "grpA", "g2"],
+                    ["t1", "t2", "t3"],
+                    1:4,
+                ),
             ),
         )
             store = IOM.EmulationModelStore()

@@ -56,11 +56,15 @@ _rows_view(data::AbstractArray, ::Colon) = data
 _rows_view(data::AbstractArray, rows::Vector{Int}) = selectdim(data, 1, rows)
 
 """
-Return the values of one execution in Julia order of the dataset axes, without `execution`.
-`rows` selects rows of the first component axis: `:` or a `Vector{Int}`.
+Return the values of one execution in Julia order of the dataset axes, without `execution`:
+time first, then the other index positions in reverse order. `time` is the time position of
+`array`. `rows` selects rows of the first index position: `:` or a `Vector{Int}`.
 """
-function execution_slice(array::DenseAxisArray, rows = :)
-    return permutedims(_rows_view(array.data, rows), reverse(1:ndims(array)))
+function execution_slice(array::DenseAxisArray, time::Int, rows = :)
+    return permutedims(
+        _rows_view(array.data, rows),
+        (time, reverse(filter(!=(time), collect(1:ndims(array))))...),
+    )
 end
 
 const _MODEL_AXIS_NAMES = (
@@ -140,10 +144,11 @@ function _trailing_axes(
     ::DecisionModelStore,
     key::OptimizationContainerKey,
     array::DenseAxisArray,
+    time::Int,
     params::ModelStoreParams,
 )
     horizon = get_horizon_count(params)
-    steps = length(axes(array)[end])
+    steps = length(axes(array, time))
     if steps == horizon
         return [IS.axis_name(IS.HorizonAxis)]
     end
@@ -157,8 +162,13 @@ function _trailing_axes(
     )
 end
 
-_trailing_axes(::EmulationModelStore, ::OptimizationContainerKey, ::DenseAxisArray, ::Any) =
-    String[]
+_trailing_axes(
+    ::EmulationModelStore,
+    ::OptimizationContainerKey,
+    ::DenseAxisArray,
+    ::Int,
+    ::Any,
+) = String[]
 
 _data_axes(::DecisionModelStore, components::Vector{String}, trailing::Vector{String}) =
     vcat([IS.axis_name(IS.ExecutionAxis)], components, trailing)
@@ -166,12 +176,13 @@ _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) 
     vcat([IS.axis_name(IS.TimeAxis)], components)
 
 """
-A dataset of `key` and the rows of the first component axis of the key arrays that it holds.
-`rows` is `:` for every row, or a `Vector{Int}`.
+A dataset of `key`, the time position of the key arrays, and the rows of their first index
+position that the dataset holds. `rows` is `:` for every row, or a `Vector{Int}`.
 """
 struct KeyDataset{R <: Union{Colon, Vector{Int}}}
     key::OptimizationContainerKey
     dataset::IS.OutputDataset
+    time::Int
     rows::R
 end
 
@@ -252,11 +263,11 @@ function _key_dataset!(
     model,
 )
     array = first(store_arrays(store, key))
-    labels = column_labels(key, array)
-    trailing = _trailing_axes(store, key, array, params)
     name = encode_key_as_string(key)
     meaning = output_key_meaning(model, key)
-    if is_componentless(key, labels)
+    if is_componentless(key, array)
+        time = ndims(array)
+        trailing = _trailing_axes(store, key, array, time, params)
         axes = _data_axes_of(reg, store, String[], trailing)
         qualifiers = _componentless_qualifiers(key, meaning)
         return KeyDataset[KeyDataset(
@@ -268,11 +279,22 @@ function _key_dataset!(
                 axes = axes,
                 qualifiers = qualifiers,
             ),
+            time,
             :,
         )]
     end
+    index = output_index(key)
+    if !index_fits(index, ndims(array))
+        throw(
+            ArgumentError(
+                "Model $(reg.model): " * index_mismatch_message(key, index, ndims(array)),
+            ),
+        )
+    end
+    labels = column_labels(array, index)
+    trailing = _trailing_axes(store, key, array, index.time, params)
     _check_entity_rows(key, model, first(labels))
-    components = dataset_axes!(reg, sys, key, meaning, labels, name)
+    components = dataset_axes!(reg, sys, index, meaning, labels, name)
     axes = _data_axes_of(reg, store, components, trailing)
     return KeyDataset[KeyDataset(
         key,
@@ -283,6 +305,7 @@ function _key_dataset!(
             axes = axes,
             qualifiers = meaning.qualifiers,
         ),
+        index.time,
         :,
     )]
 end
@@ -334,12 +357,6 @@ function outputs_metadata(
     return (metadata, reg.data, datasets)
 end
 
-_time_last(data::AbstractMatrix) = data
-
-function _time_last(data::AbstractArray{T, N}) where {T, N}
-    return permutedims(data, (reverse(1:(N - 1))..., N))
-end
-
 function write_executions!(
     w::IS.OutputsWriter,
     model::String,
@@ -368,7 +385,7 @@ function _write_executions!(
             w,
             model,
             name,
-            _decision_values(execution_slice(array, kd.rows), has_horizon, flat),
+            _decision_values(execution_slice(array, kd.time, kd.rows), has_horizon, flat),
             i,
         )
     end
@@ -387,7 +404,13 @@ function write_executions!(
             w,
             model,
             IS.get_name(kd.dataset),
-            _dataset_values(kd.dataset, _time_last(_rows_view(array.data, kd.rows))),
+            _dataset_values(
+                kd.dataset,
+                permutedims(
+                    _rows_view(array.data, kd.rows),
+                    time_last_order(ndims(array), kd.time),
+                ),
+            ),
         )
     end
     flush(w)

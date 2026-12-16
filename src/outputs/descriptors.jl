@@ -9,10 +9,6 @@ function _type_params(::Type{T}) where {T}
     return String[_param_name(p) for p in _canonical_params(T)]
 end
 
-"Return the tuple of component types that form the axes of component type `U`."
-_axis_types(::Type{U}) where {U} = (U,)
-_axis_types(::Type{ComponentPairKey{A, B}}) where {A, B} = (A, B)
-
 """
 Return the `IS.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
 `qualifiers`. Its entry type is the name of the entry type of `key` without type parameters,

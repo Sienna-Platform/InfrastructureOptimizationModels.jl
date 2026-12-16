@@ -80,9 +80,24 @@ Check the output traits and the `output_key_meaning` of every key in `keys` that
 dataset, for the model `model`. Return `nothing` when none is missing. Otherwise throw one
 `ArgumentError` that lists each key type with each trait it lacks and each key string whose
 `output_key_meaning` fails, with its error. `natural_units` is checked only for keys whose
-unit system is `IS.NU`.
+unit system is `IS.NU`. With a `container`, also list each key whose `output_index` does not
+fit the number of index positions of its array in `container`.
 """
 function check_output_traits(keys, model)
+    (missing_traits, missing_meanings) = _trait_failures(keys, model)
+    return _throw_output_failures(missing_traits, missing_meanings, Dict{String, String}())
+end
+
+function check_output_traits(keys, model, container::OptimizationContainer)
+    (missing_traits, missing_meanings) = _trait_failures(keys, model)
+    return _throw_output_failures(
+        missing_traits,
+        missing_meanings,
+        _index_failures(keys, container),
+    )
+end
+
+function _trait_failures(keys, model)
     missing_traits = Dict{String, Vector{String}}()
     missing_meanings = Dict{String, String}()
     for key in keys
@@ -109,7 +124,35 @@ function check_output_traits(keys, model)
             missing_meanings[encode_key_as_string(key)] = e.msg
         end
     end
-    isempty(missing_traits) && isempty(missing_meanings) && return nothing
+    return (missing_traits, missing_meanings)
+end
+
+function _index_failures(keys, container::OptimizationContainer)
+    failures = Dict{String, String}()
+    for key in keys
+        writes_output_dataset(key) || continue
+        array = _container_array(container, key)
+        is_componentless(key, array) && continue
+        index = output_index(key)
+        count = _index_dims(array)
+        if !index_fits(index, count)
+            failures[encode_key_as_string(key)] = index_mismatch_message(key, index, count)
+        end
+    end
+    return failures
+end
+
+_container_array(container::OptimizationContainer, key::OptimizationContainerKey) =
+    _array_of(getfield(container, get_store_container_type(key))[key])
+_array_of(c::ParameterContainer) = get_parameter_array(c)
+_array_of(array) = array
+
+_index_dims(array::DenseAxisArray) = ndims(array)
+_index_dims(::SparseAxisArray{T, N}) where {T, N} = N
+
+function _throw_output_failures(missing_traits, missing_meanings, missing_indexes)
+    isempty(missing_traits) && isempty(missing_meanings) && isempty(missing_indexes) &&
+        return nothing
     sections = String[]
     if !isempty(missing_traits)
         lines = [
@@ -124,6 +167,12 @@ function check_output_traits(keys, model)
         ]
         push!(sections, "These output keys fail output_key_meaning:\n" * join(lines, "\n"))
     end
+    if !isempty(missing_indexes)
+        lines = [
+            "  $key: $message" for (key, message) in sort!(collect(missing_indexes))
+        ]
+        push!(sections, "These output keys fail output_index:\n" * join(lines, "\n"))
+    end
     throw(ArgumentError(join(sections, "\n")))
 end
 
@@ -132,7 +181,8 @@ Check the output traits of every key of the model's container. Call it before a 
 results are written as an outputs artifact; a model that writes none need not have the traits.
 """
 function check_output_traits(model::AbstractOptimizationModel)
-    return check_output_traits(get_container_keys(get_optimization_container(model)), model)
+    container = get_optimization_container(model)
+    return check_output_traits(get_container_keys(container), model, container)
 end
 
 # Output unit traits of the key types that IOM defines.
