@@ -84,3 +84,6 @@ positions, the order of the values that the writer hands to the dataset.
 function time_last_order(count::Int, time::Int)
     return (reverse(filter(!=(time), collect(1:count)))..., time)
 end
+
+"Return the dimension of the first index position that is not time."
+first_position_dim(time::Int) = isone(time) ? 2 : 1

@@ -116,3 +116,31 @@ end
         nothing,
     ) == IS.SU
 end
+
+struct SparseIndexVariable <: IOM.VariableType end
+IOM.output_unit_system(::Type{SparseIndexVariable}) = IS.SU
+IOM.quantity_kind(::Type{SparseIndexVariable}) = "ActivePower"
+
+@testset "check_output_traits on sparse containers" begin
+    container = mock_output_container(1:2)
+    IOM.add_variable_container!(
+        container, SparseIndexVariable, MockComponentType, ["g1", "g2"], 1:2;
+        sparse = true,
+    )
+    @test IOM.check_output_traits(MockOutputModel(container)) === nothing
+
+    key = IOM.VariableKey(SparseIndexVariable, MockComponentType2)
+    container = mock_output_container(1:2)
+    IOM.add_variable_container!(
+        container, SparseIndexVariable, MockComponentType2, ["g1"], ["a"], 1:2;
+        sparse = true,
+    )
+    err = try
+        IOM.check_output_traits(MockOutputModel(container))
+        nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin(IOM.encode_key_as_string(key), err.msg)
+end

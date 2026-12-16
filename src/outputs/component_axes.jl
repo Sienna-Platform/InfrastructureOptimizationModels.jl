@@ -29,6 +29,7 @@ function is_componentless(
 end
 
 is_componentless(::OptimizationContainerKey, ::DenseAxisArray) = false
+is_componentless(::OptimizationContainerKey, ::SparseAxisArray) = false
 
 """
 Return `true` if every label contains the name delimiter. A mix is plain names: a component

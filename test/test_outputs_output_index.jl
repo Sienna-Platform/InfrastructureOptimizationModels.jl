@@ -5,9 +5,11 @@ struct IndexBadRenamedVariable <: IOM.VariableType end
 struct IndexMiddleVariable <: IOM.VariableType end
 struct IndexTimeOutsideVariable <: IOM.VariableType end
 struct IndexAggregateVariable <: IOM.VariableType end
+struct IndexTimeFirstVariable <: IOM.VariableType end
 for T in (
     IndexCountVariable, IndexBoundVariable, IndexRenamedVariable, IndexBadRenamedVariable,
     IndexMiddleVariable, IndexTimeOutsideVariable, IndexAggregateVariable,
+    IndexTimeFirstVariable,
 )
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
@@ -37,6 +39,9 @@ IOM.output_index(::IOM.VariableKey{IndexTimeOutsideVariable, MockComponentType})
     IOM.OutputIndex((MockComponentType,), 3)
 IOM.output_index(::IOM.VariableKey{IndexAggregateVariable, MockComponentType}) =
     IOM.OutputIndex((MockComponentType, IOM.AggregatePosition()), 3)
+
+IOM.output_index(::IOM.VariableKey{IndexTimeFirstVariable, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType,), 1)
 
 function _index_error(f)
     try
@@ -229,5 +234,45 @@ end
         msg = _index_error(() -> _test_write(mktempdir(), store, 2))
         @test occursin(IOM.encode_key_as_string(key), msg)
         @test occursin("Model m", msg)
+    end
+
+    @testset "time first in a decision store" begin
+        key = IOM.VariableKey(IndexTimeFirstVariable, MockComponentType)
+        arrays = [
+            DenseAxisArray(
+                e * 100.0 .+ reshape(collect(1.0:6.0), 3, 2), 1:3, ["g1", "g2"],
+            ) for e in 1:2
+        ]
+        a = IS.open_outputs_reader(_test_write(mktempdir(), _index_store(key, arrays), 2))
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["horizon", "MockComponentType", "execution"]
+        for e in 1:2
+            @test vals[:, :, e] == arrays[e].data
+        end
+    end
+
+    @testset "time first in an emulation store" begin
+        key = IOM.VariableKey(IndexTimeFirstVariable, MockComponentType)
+        data = reshape(collect(1.0:8.0), 4, 2)
+        store = IOM.EmulationModelStore()
+        IOM.set_dataset!(
+            store.data_container, key,
+            IOM.InMemoryDataset(DenseAxisArray(data, 1:4, ["g1", "g2"])),
+        )
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4))
+        (vals, axes) = _read_key(a, key)
+        @test axes == ["MockComponentType", "time"]
+        @test vals == permutedims(data)
+    end
+
+    @testset "rows select the first position that is not time" begin
+        array = DenseAxisArray(reshape(collect(1.0:6.0), 3, 2), 1:3, ["g1", "g2"])
+        @test IOM.execution_slice(array, 1, [2]) == reshape([4.0, 5.0, 6.0], 3, 1)
+        @test IOM.execution_slice(array, 1) == array.data
+        array = DenseAxisArray(reshape(collect(1.0:6.0), 2, 3), ["g1", "g2"], 1:3)
+        @test IOM.execution_slice(array, 2, [2]) == reshape([2.0, 4.0, 6.0], 3, 1)
     end
 end

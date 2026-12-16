@@ -52,17 +52,18 @@ function store_arrays(store::EmulationModelStore, key::OptimizationContainerKey)
     return [container[key].values]
 end
 
-_rows_view(data::AbstractArray, ::Colon) = data
-_rows_view(data::AbstractArray, rows::Vector{Int}) = selectdim(data, 1, rows)
+_rows_view(data::AbstractArray, ::Int, ::Colon) = data
+_rows_view(data::AbstractArray, dim::Int, rows::Vector{Int}) = selectdim(data, dim, rows)
 
 """
 Return the values of one execution in Julia order of the dataset axes, without `execution`:
 time first, then the other index positions in reverse order. `time` is the time position of
-`array`. `rows` selects rows of the first index position: `:` or a `Vector{Int}`.
+`array`. `rows` selects rows of the first index position that is not time: `:` or a
+`Vector{Int}`.
 """
 function execution_slice(array::DenseAxisArray, time::Int, rows = :)
     return permutedims(
-        _rows_view(array.data, rows),
+        _rows_view(array.data, first_position_dim(time), rows),
         (time, reverse(filter(!=(time), collect(1:ndims(array))))...),
     )
 end
@@ -177,7 +178,7 @@ _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) 
 
 """
 A dataset of `key`, the time position of the key arrays, and the rows of their first index
-position that the dataset holds. `rows` is `:` for every row, or a `Vector{Int}`.
+non-time index position that the dataset holds. `rows` is `:` for every row, or a `Vector{Int}`.
 """
 struct KeyDataset{R <: Union{Colon, Vector{Int}}}
     key::OptimizationContainerKey
@@ -407,7 +408,7 @@ function write_executions!(
             _dataset_values(
                 kd.dataset,
                 permutedims(
-                    _rows_view(array.data, kd.rows),
+                    _rows_view(array.data, first_position_dim(kd.time), kd.rows),
                     time_last_order(ndims(array), kd.time),
                 ),
             ),
