@@ -94,9 +94,61 @@ function _entry_data(scatter::SparseScatter, array::DenseAxisArray)
     return reshape(values, Tuple(vcat(scatter.shape, steps)))
 end
 
+"""
+How the writer places the part rows of one entity type in the values of their dataset: the
+dimension `dim` of a store array becomes two, `entities` entities and then `parts` parts. The
+store row `store_rows[r]` goes to the cell `cells[r]` of those two, entity first. A cell that
+no row reaches holds the fill value.
+"""
+struct PartScatter
+    dim::Int
+    entities::Int
+    parts::Int
+    store_rows::Vector{Int}
+    cells::Vector{Int}
+end
+
+"Return the `PartScatter` of `group` at the dimension `dim`, whose store rows are `rows`."
+function _part_scatter(group::PartGroup, dim::Int, rows::Vector{Int})
+    return PartScatter(dim, length(group.ids), length(group.rows.labels), rows, group.cells)
+end
+
+"Return the store array `array` of a dense key with the dimension `scatter.dim` split in two."
+_entry_data(scatter::PartScatter, array::DenseAxisArray) = _part_values(scatter, array.data)
+
+function _part_values(scatter::PartScatter, data::AbstractArray{T, N}) where {T, N}
+    dims = size(data)
+    before = prod(i -> dims[i], 1:(scatter.dim - 1); init = 1)
+    after = prod(i -> dims[i], (scatter.dim + 1):N; init = 1)
+    source = reshape(data, before, dims[scatter.dim], after)
+    values = fill(_FILL_VALUE, before, scatter.entities * scatter.parts, after)
+    for (r, cell) in zip(scatter.store_rows, scatter.cells)
+        values[:, cell, :] .= view(source, :, r, :)
+    end
+    return reshape(values, ntuple(i -> _part_dim_length(dims, scatter, i), Val(N + 1)))
+end
+
+function _part_dim_length(dims::Tuple, scatter::PartScatter, i::Int)
+    if i < scatter.dim
+        return dims[i]
+    elseif i == scatter.dim
+        return scatter.entities
+    elseif i == scatter.dim + 1
+        return scatter.parts
+    end
+    return dims[i - 1]
+end
+
 "The index position of time in the values that `_entry_data` returns."
 _entry_time(::DenseEntry, time::Int) = time
 _entry_time(scatter::SparseScatter, ::Int) = length(scatter.shape) + 1
+
+function _entry_time(scatter::PartScatter, time::Int)
+    if time > scatter.dim
+        return time + 1
+    end
+    return time
+end
 
 const _MODEL_AXIS_NAMES = (
     IS.axis_name(IS.ExecutionAxis),
@@ -207,25 +259,79 @@ _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) 
     vcat([IS.axis_name(IS.TimeAxis)], components)
 
 """
-A dataset of `key`, the time position of its values, and the `selection` of the rows of the
-values that the dataset holds. `layout` is `DenseEntry()`, or the `SparseScatter` that turns a store array into the values.
+Where the values of a dataset come from: the store arrays of `key`, which `layout` turns into
+values (see `_entry_data`), with time at the dimension `time` of the values, and the rows of
+the values that `selection` takes. `layout` is `DenseEntry()`, a `SparseScatter`, or a
+`PartScatter`.
 """
-struct KeyDataset{L <: Union{DenseEntry, SparseScatter}}
+struct ValueSource{L}
     key::OptimizationContainerKey
-    dataset::IS.OutputDataset
     time::Int
     selection::PositionSelection
     layout::L
 end
 
-function _key_dataset!(
+"Return the values of `source` in the store array `array` of one execution, as `execution_slice` orders them."
+function _source_values(source::ValueSource, array::DenseAxisArray)
+    return execution_slice(_entry_data(source.layout, array), source.time, source.selection)
+end
+
+"Return the dimensions of the values of `source` except time, in order."
+_value_dims(source::ValueSource) =
+    filter(!=(source.time), collect(1:length(source.selection.rows)))
+
+"Return `source` with only the rows `rows` of the dimension `dim` of what it takes."
+function _take_rows(source::ValueSource, dim::Int, rows::Vector{Int})
+    selected = copy(source.selection.rows)
+    selected[dim] = _compose_rows(selected[dim], rows)
+    return ValueSource(source.key, source.time, PositionSelection(selected), source.layout)
+end
+
+"""
+A check that the store holds the same values at the rows that two keys share. `dropped` takes
+the rows that the dataset of a later key leaves out, and `kept` the same rows, in the same
+order, of the dataset `dataset`, which holds them. `rows` names each row, and `dim` is the
+dimension of the rows in what `_source_values` returns.
+"""
+struct SharedRowCheck{K, D}
+    kept::ValueSource{K}
+    dropped::ValueSource{D}
+    dataset::String
+    rows::Vector{String}
+    dim::Int
+end
+
+"""
+A dataset of a key, where its values come from, and the checks of the rows it holds that the
+datasets of later keys leave out.
+"""
+struct KeyDataset{L}
+    dataset::IS.OutputDataset
+    source::ValueSource{L}
+    shared::Vector{SharedRowCheck}
+end
+
+"""
+A dataset of a key before the writer adds its axes: its name and qualifiers, the planned axis
+of each dimension of its values except time, in order, its trailing model axes, and where its
+values come from.
+"""
+struct DatasetPlan
+    name::String
+    qualifiers::Dict{String, String}
+    axes::Vector{PlannedAxis}
+    trailing::Vector{String}
+    source::ValueSource
+end
+
+function _key_dataset_plans!(
     reg::AxisRegistry,
     store::AbstractModelStore,
     sys,
     key::OptimizationContainerKey,
     params::ModelStoreParams,
 )
-    return _key_dataset!(reg, store, sys, key, params, nothing)
+    return _key_dataset_plans!(reg, store, sys, key, params, nothing)
 end
 
 function _data_axes_of(
@@ -250,10 +356,10 @@ function _componentless_qualifiers(key::OptimizationContainerKey, ::KeyEntityQua
 end
 
 """
-Return the `KeyDataset`s of `key`. The dataset is named by the key string and has the
+Return the `DatasetPlan`s of `key`. The dataset is named by the key string and has the
 qualifiers of `output_key_meaning(model, key)`.
 """
-function _key_dataset!(
+function _key_dataset_plans!(
     reg::AxisRegistry,
     store::AbstractModelStore,
     sys,
@@ -267,26 +373,17 @@ function _key_dataset!(
     meaning = output_key_meaning(model, key)
     if is_componentless(key, array)
         time = ndims(array)
-        trailing = _trailing_axes(store, key, array, time, params)
-        axes = _data_axes_of(reg, store, String[], trailing)
-        qualifiers = _componentless_qualifiers(key, meaning)
-        return KeyDataset[KeyDataset(
-            key,
-            dataset_descriptor(
-                key,
-                model;
-                name = name,
-                axes = axes,
-                qualifiers = qualifiers,
-            ),
-            time,
-            PositionSelection(ndims(array)),
-            DenseEntry(),
+        return DatasetPlan[DatasetPlan(
+            name,
+            _componentless_qualifiers(key, meaning),
+            PlannedAxis[],
+            _trailing_axes(store, key, array, time, params),
+            ValueSource(key, time, PositionSelection(ndims(array)), DenseEntry()),
         )]
     end
     index = output_index(key)
     layout = entry_layout(container_array, reg.model, key, index)
-    return _entry_datasets!(
+    return _entry_dataset_plans!(
         reg, store, sys, key, params, model, array, index, meaning, layout,
     )
 end
@@ -325,7 +422,7 @@ function _check_index_fits(
     return
 end
 
-function _entry_datasets!(
+function _entry_dataset_plans!(
     reg::AxisRegistry,
     store::AbstractModelStore,
     sys,
@@ -341,36 +438,50 @@ function _entry_datasets!(
     _check_index_fits(reg, key, index, _layout_count(layout, array))
     labels = column_labels(array, index)
     trailing = _trailing_axes(store, key, array, index.time, params)
-    datasets = KeyDataset[]
-    for (suffix, types, rows) in _dense_splits(model, reg.model, key, index, labels)
+    plans = DatasetPlan[]
+    for (suffix, groups, rows) in _dense_splits(model, reg.model, key, index, labels)
         dataset_name = dataset_name_with_suffix(name, suffix)
-        components = dataset_axes!(
+        axes = plan_dataset_axes!(
             reg,
             sys,
-            OutputIndex(Tuple(types), index.time),
+            OutputIndex(Tuple(groups), index.time),
             meaning,
             Vector{String}[_select_labels(r, l) for (r, l) in zip(rows, labels)],
             dataset_name,
         )
-        axes = _data_axes_of(reg, store, components, trailing)
-        push!(
-            datasets,
-            KeyDataset(
-                key,
-                dataset_descriptor(
-                    key,
-                    model;
-                    name = dataset_name,
-                    axes = axes,
-                    qualifiers = meaning.qualifiers,
-                ),
-                index.time,
-                PositionSelection(ndims(array), index.time, rows),
-                layout,
-            ),
-        )
+        source = _dense_source(key, ndims(array), index.time, groups, rows)
+        push!(plans, DatasetPlan(dataset_name, meaning.qualifiers, axes, trailing, source))
     end
-    return datasets
+    return plans
+end
+
+"""
+Return the `ValueSource` of a dataset of the dense key `key`, whose store arrays have `count`
+dimensions with time at `time`. `groups` and `rows` give what the dataset writes at each
+index position and the rows it takes there. A `PartGroup` splits the dimension of its
+position in two.
+"""
+function _dense_source(
+    key::OptimizationContainerKey,
+    count::Int,
+    time::Int,
+    groups::Vector{Any},
+    rows::Vector{Union{Colon, Vector{Int}}},
+)
+    selection = PositionSelection(count, time, rows)
+    part_at = findall(_is_part_group, groups)
+    if isempty(part_at)
+        return ValueSource(key, time, selection, DenseEntry())
+    end
+    p = only(part_at)
+    scatter = _part_scatter(groups[p], _position_dim(p, time), rows[p])
+    d = scatter.dim
+    split = vcat(
+        selection.rows[1:(d - 1)],
+        Union{Colon, Vector{Int}}[Colon(), Colon()],
+        selection.rows[(d + 1):end],
+    )
+    return ValueSource(key, _entry_time(scatter, time), PositionSelection(split), scatter)
 end
 
 _select_labels(::Colon, labels::Vector{String}) = labels
@@ -382,8 +493,8 @@ suffix parts, what the dataset writes at each index position except time (see
 `position_groups`), and the rows of each such position that it takes. There is one dataset
 per combination of the groups of the positions, in order of suffix. `model_label` names the
 model in errors. Throw an `ArgumentError` that names the model, `key` and the positions when
-more than one index position has aggregate rows, counting an `AggregatePosition`: a dataset
-name does not say which position holds them.
+more than one index position has aggregate rows or part rows, counting an
+`AggregatePosition`: a dataset name does not say which position holds them.
 """
 function _dense_splits(
     model,
@@ -396,13 +507,13 @@ function _dense_splits(
         position_groups(model, model_label, key, index, p, labels[p]) for
         p in eachindex(index.positions)
     ]
-    aggregate_at = findall(groups -> any(_is_aggregate_group, groups), groups_at)
-    if length(aggregate_at) > 1
+    split_at = findall(groups -> any(_is_split_group, groups), groups_at)
+    if length(split_at) > 1
         throw(
             ArgumentError(
                 "Model $model_label, key $(encode_key_as_string(key)): index positions " *
-                "$aggregate_at have aggregate rows. The writer writes aggregate rows at " *
-                "one index position of a key at most.",
+                "$split_at have aggregate rows or part rows. The writer writes aggregate " *
+                "rows and part rows at one index position of a key at most.",
             ),
         )
     end
@@ -420,9 +531,10 @@ function _dense_splits(
     return sort!(splits; by = first)
 end
 
-_is_aggregate_group(group::_PositionGroup) = _is_aggregate_rows(group[2])
-_is_aggregate_rows(::AggregateRows) = true
-_is_aggregate_rows(::Any) = false
+_is_split_group(group::_PositionGroup) = _splits_off(group[2])
+_splits_off(::AggregateRows) = true
+_splits_off(::PartGroup) = true
+_splits_off(::Any) = false
 
 "Throw an `ArgumentError` that names the model and `key` when a store array of `key` has other columns than `layout`."
 function _check_sparse_columns(
@@ -444,7 +556,7 @@ function _check_sparse_columns(
     return
 end
 
-function _entry_datasets!(
+function _entry_dataset_plans!(
     reg::AxisRegistry,
     store::AbstractModelStore,
     sys,
@@ -466,31 +578,21 @@ function _entry_datasets!(
     end
     entity_at = entity_positions(reg, index, name)
     trailing = _trailing_axes(store, key, array, ndims(array), params)
-    datasets = KeyDataset[]
+    plans = DatasetPlan[]
     for (suffix, types, part) in
         _concrete_splits(reg, model, key, index, entity_at, layout)
         dataset_name = dataset_name_with_suffix(name, suffix)
-        (components, scatter) =
-            dataset_axes!(reg, sys, index, meaning, part, dataset_name, types, layout)
-        axes = _data_axes_of(reg, store, components, trailing)
-        push!(
-            datasets,
-            KeyDataset(
-                key,
-                dataset_descriptor(
-                    key,
-                    model;
-                    name = dataset_name,
-                    axes = axes,
-                    qualifiers = meaning.qualifiers,
-                ),
-                _entry_time(scatter, ndims(array)),
-                PositionSelection(length(scatter.shape) + 1),
-                scatter,
-            ),
+        (axes, scatter) =
+            plan_dataset_axes!(reg, sys, index, meaning, part, dataset_name, types, layout)
+        source = ValueSource(
+            key,
+            _entry_time(scatter, ndims(array)),
+            PositionSelection(length(scatter.shape) + 1),
+            scatter,
         )
+        push!(plans, DatasetPlan(dataset_name, meaning.qualifiers, axes, trailing, source))
     end
-    return datasets
+    return plans
 end
 
 """
@@ -532,8 +634,143 @@ function _concrete_splits(
 end
 
 """
+The datasets written so far that share an entry type, qualifiers, and axis signature, and have
+one component or aggregate axis: each dataset with the dimension of that axis in its values,
+and the dataset and axis row that hold each row, by the row key of `_row_key`.
+"""
+struct SharedRowGroup
+    written::Vector{Tuple{KeyDataset, Int}}
+    holder::Dict{Vector{Int64}, Tuple{Int, Int}}
+end
+
+SharedRowGroup() =
+    SharedRowGroup(Tuple{KeyDataset, Int}[], Dict{Vector{Int64}, Tuple{Int, Int}}())
+
+"Add the axes of `plan` to `reg`. Return its `KeyDataset`."
+function _register_dataset!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    model,
+    plan::DatasetPlan,
+)
+    names = String[register_planned_axis!(reg, axis, plan.name) for axis in plan.axes]
+    dataset = dataset_descriptor(
+        plan.source.key,
+        model;
+        name = plan.name,
+        axes = _data_axes_of(reg, store, names, plan.trailing),
+        qualifiers = plan.qualifiers,
+    )
+    return KeyDataset(dataset, plan.source, SharedRowCheck[])
+end
+
+"""
+Add the dataset of `plan` to `datasets`. IS rejects two datasets with the same entry type,
+qualifiers, and axis signature that share a row at every component and aggregate axis. A
+dataset with one such axis leaves out the rows that an earlier dataset of its group holds,
+and the holder gets a `SharedRowCheck` of them. A dataset left with no rows is not added.
+"""
+function _add_dataset!(
+    datasets::Vector{KeyDataset},
+    groups::Dict{Tuple{String, Dict{String, String}, Vector{String}}, SharedRowGroup},
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    model,
+    plan::DatasetPlan,
+)
+    entity_at = findall(_is_entity_axis, plan.axes)
+    if length(entity_at) != 1
+        push!(datasets, _register_dataset!(reg, store, model, plan))
+        return
+    end
+    signature =
+        _data_axes(store, String[_signature_part(a) for a in plan.axes], plan.trailing)
+    group = get!(groups, (entry_type_name(plan.source.key), plan.qualifiers, signature)) do
+        return SharedRowGroup()
+    end
+    e = only(entity_at)
+    dims = _value_dims(plan.source)
+    IS.@assert_op length(dims) == length(plan.axes)
+    kept = _leave_out_shared_rows!(group, plan, e, dims[e])
+    if isempty(kept)
+        return
+    end
+    if length(kept) < _row_count(plan.axes[e])
+        axes = copy(plan.axes)
+        axes[e] = _keep_rows(plan.axes[e], kept)
+        plan = DatasetPlan(
+            plan.name,
+            plan.qualifiers,
+            axes,
+            plan.trailing,
+            _take_rows(plan.source, dims[e], kept),
+        )
+    end
+    kd = _register_dataset!(reg, store, model, plan)
+    push!(datasets, kd)
+    push!(group.written, (kd, dims[e]))
+    for k in 1:_row_count(plan.axes[e])
+        group.holder[_row_key(plan.axes[e], k)] = (length(group.written), k)
+    end
+    return
+end
+
+"""
+Return the rows of the axis `e` of `plan` that no earlier dataset of `group` holds. Add a
+`SharedRowCheck` of the other rows to the dataset that holds them. `dim` is the dimension of
+the axis in the values of `plan`.
+"""
+function _leave_out_shared_rows!(
+    group::SharedRowGroup,
+    plan::DatasetPlan,
+    e::Int,
+    dim::Int,
+)
+    axis = plan.axes[e]
+    kept = Int[]
+    shared = Dict{Int, Tuple{Vector{Int}, Vector{Int}}}()
+    for k in 1:_row_count(axis)
+        row = _row_key(axis, k)
+        if haskey(group.holder, row)
+            (w, held) = group.holder[row]
+            (held_rows, dropped_rows) = get!(shared, w) do
+                return (Int[], Int[])
+            end
+            push!(held_rows, held)
+            push!(dropped_rows, k)
+        else
+            push!(kept, k)
+        end
+    end
+    for w in sort!(collect(keys(shared)))
+        (held_rows, dropped_rows) = shared[w]
+        (holder, holder_dim) = group.written[w]
+        dropped = _take_rows(plan.source, dim, dropped_rows)
+        push!(
+            holder.shared,
+            SharedRowCheck(
+                _take_rows(holder.source, holder_dim, held_rows),
+                dropped,
+                IS.get_name(holder.dataset),
+                String[_row_text(axis, k) for k in dropped_rows],
+                _slice_dim(dropped, dim),
+            ),
+        )
+    end
+    return kept
+end
+
+"Return the dimension of the values of `source` at `dim` in what `_source_values` returns."
+function _slice_dim(source::ValueSource, dim::Int)
+    others = _value_dims(source)
+    return 1 + length(others) - findfirst(==(dim), others)::Int + 1
+end
+
+"""
 Return the outputs metadata, the axis data, and the `KeyDataset`s of `store`.
-`table` is the `optimizer_stats` table description.
+`table` is the `optimizer_stats` table description. Datasets of one entry type, qualifiers,
+and axis signature with one component or aggregate axis write each row once: the first key,
+in order of key string, holds it, and the datasets of the later keys leave it out.
 """
 function outputs_metadata(
     model::AbstractOptimizationModel,
@@ -547,9 +784,14 @@ function outputs_metadata(
     table::IS.OutputTable,
 )
     reg = AxisRegistry(model_name, model_axes(store, params, initial_time))
-    datasets = KeyDataset[]
+    plans = DatasetPlan[]
     for key in _store_keys(store)
-        append!(datasets, _key_dataset!(reg, store, sys, key, params, model))
+        append!(plans, _key_dataset_plans!(reg, store, sys, key, params, model))
+    end
+    datasets = KeyDataset[]
+    groups = Dict{Tuple{String, Dict{String, String}, Vector{String}}, SharedRowGroup}()
+    for plan in plans
+        _add_dataset!(datasets, groups, reg, store, model, plan)
     end
     uuid = get_system_uuid(params)
     settings_values = settings_dict(settings, get_global_normalization_constant(params))
@@ -586,6 +828,7 @@ function write_executions!(
 )
     for kd in datasets
         _write_executions!(w, model, store, kd)
+        _check_shared_rows(model, store, kd)
     end
     flush(w)
     return
@@ -601,16 +844,12 @@ function _write_executions!(
     name = IS.get_name(d)
     has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
     flat = _is_flat(d)
-    for (i, array) in enumerate(store_arrays(store, kd.key))
+    for (i, array) in enumerate(store_arrays(store, kd.source.key))
         IS.write_execution!(
             w,
             model,
             name,
-            _decision_values(
-                execution_slice(_entry_data(kd.layout, array), kd.time, kd.selection),
-                has_horizon,
-                flat,
-            ),
+            _decision_values(_source_values(kd.source, array), has_horizon, flat),
             i,
         )
     end
@@ -624,8 +863,9 @@ function write_executions!(
     datasets,
 )
     for kd in datasets
-        array = only(store_arrays(store, kd.key))
-        data = _entry_data(kd.layout, array)
+        source = kd.source
+        array = only(store_arrays(store, source.key))
+        data = _entry_data(source.layout, array)
         IS.write_values!(
             w,
             model,
@@ -633,15 +873,70 @@ function write_executions!(
             _dataset_values(
                 kd.dataset,
                 permutedims(
-                    select_rows(data, kd.selection),
-                    time_last_order(ndims(data), kd.time),
+                    select_rows(data, source.selection),
+                    time_last_order(ndims(data), source.time),
                 ),
             ),
         )
+        _check_shared_rows(model, store, kd)
     end
     flush(w)
     return
 end
+
+"Run the `SharedRowCheck`s of `kd` on every execution of `store`."
+function _check_shared_rows(model::String, store::AbstractModelStore, kd::KeyDataset)
+    for check in kd.shared
+        kept = store_arrays(store, check.kept.key)
+        dropped = store_arrays(store, check.dropped.key)
+        for i in eachindex(kept, dropped)
+            _check_shared_values(model, store, check, kept[i], dropped[i], i)
+        end
+    end
+    return
+end
+
+# NaN is the fill value and a solver value, so two NaN are the same value.
+_same_value(a::Real, b::Real) = a == b || (isnan(a) && isnan(b))
+
+function _same_values(a::AbstractArray, b::AbstractArray)
+    IS.@assert_op size(a) == size(b)
+    return all(_same_value(x, y) for (x, y) in zip(a, b))
+end
+
+"""
+Throw an `ArgumentError` that names the model, both keys, the row, and the execution when the
+rows of `check` differ between `kept` and `dropped`, the store arrays of the two keys. `i` is
+the place of the arrays in `store_arrays`.
+"""
+function _check_shared_values(
+    model::String,
+    store::AbstractModelStore,
+    check::SharedRowCheck,
+    kept::DenseAxisArray,
+    dropped::DenseAxisArray,
+    i::Int,
+)
+    a = _source_values(check.kept, kept)
+    b = _source_values(check.dropped, dropped)
+    if _same_values(a, b)
+        return
+    end
+    at = findfirst(!, map(_same_value, a, b))::CartesianIndex
+    throw(
+        ArgumentError(
+            "Model $model: keys $(encode_key_as_string(check.kept.key)) and " *
+            "$(encode_key_as_string(check.dropped.key)) both hold the row " *
+            "$(check.rows[at[check.dim]]), which the outputs file writes in dataset " *
+            "$(check.dataset) only, but their values differ in execution " *
+            "$(_execution(store, i, at)): $(a[at]) and $(b[at]).",
+        ),
+    )
+end
+
+"Return the execution of the index `at` of the values of the `i`-th store array."
+_execution(::DecisionModelStore, i::Int, ::CartesianIndex) = i
+_execution(::EmulationModelStore, ::Int, at::CartesianIndex) = at[1]
 
 "Write one declared attachment of `model` into an HDF5 group. `IS.write_attachment!` calls it."
 struct OutputAttachmentWriter{M <: AbstractOptimizationModel} <: Function

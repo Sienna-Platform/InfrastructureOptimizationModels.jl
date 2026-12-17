@@ -9,6 +9,9 @@ function _type_params(::Type{T}) where {T}
     return String[_param_name(p) for p in _canonical_params(T)]
 end
 
+"Return the entry type that the dataset of `key` stores: the name of its entry type without type parameters."
+entry_type_name(::OptimizationContainerKey{T}) where {T} = string(nameof(T))
+
 """
 Return the `IS.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
 `qualifiers`. Its entry type is the name of the entry type of `key` without type parameters,
@@ -26,7 +29,7 @@ function dataset_descriptor(
     unit_system = output_unit_system(key, model)
     return IS.dataset_descriptor(
         name,
-        string(nameof(T)),
+        entry_type_name(key),
         axes;
         quantity_kind = quantity_kind(key, model),
         unit_system = unit_system,

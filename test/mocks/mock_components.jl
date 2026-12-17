@@ -162,7 +162,12 @@ IOM.supports_outages(::Type{MockSecurityConstrainedFormulation}) = true
 # Mock component type for use as type parameter in container keys
 # This replaces PSY.ThermalStandard etc. in tests that don't need real PSY types
 # Subtypes IS.InfrastructureSystemsComponent so it works with VariableKey, ConstraintKey, etc.
-struct MockComponentType <: IS.InfrastructureSystemsComponent end
+# Each instance carries its own id.
+struct MockComponentType <: IS.InfrastructureSystemsComponent
+    internal::IS.InfrastructureSystemsInternal
+end
+MockComponentType() = MockComponentType(IS.InfrastructureSystemsInternal())
+MockComponentType(id::Int) = MockComponentType(IS.InfrastructureSystemsInternal(; id = id))
 struct MockComponentType2 <: IS.InfrastructureSystemsComponent end
 
 struct MockBusType <: IS.InfrastructureSystemsComponent end

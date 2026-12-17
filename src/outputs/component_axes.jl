@@ -127,6 +127,152 @@ function _entity_rows(meaning::KeyEntityQualifiers, count::Int)
 end
 
 """
+An axis of a dataset before the writer adds it to an `AxisRegistry`. The writer leaves out the
+rows of an axis that an earlier dataset holds before it adds the axis (see
+`outputs_metadata`).
+"""
+abstract type PlannedAxis end
+
+"""
+A component axis: the component type of each column, the ids and labels of its rows, and the
+position of the axis in its dataset, which names a subset.
+"""
+struct PlannedComponentAxis <: PlannedAxis
+    columns::Vector{String}
+    data::IS.AxisData
+    position::Int
+end
+
+"""
+An aggregate axis: its name, the labels and members of its rows, and the position of the axis
+in its dataset, which names a subset.
+"""
+struct PlannedAggregateAxis <: PlannedAxis
+    name::String
+    data::IS.AggregateAxisData
+    position::Int
+end
+
+"A label axis: its name and labels."
+struct PlannedLabelAxis <: PlannedAxis
+    name::String
+    labels::Vector{String}
+end
+
+"Add the planned axis `axis` of the dataset `dataset_name` to `reg`. Return the axis name."
+function register_planned_axis!(
+    reg::AxisRegistry,
+    axis::PlannedComponentAxis,
+    dataset_name::String,
+)
+    return _register_entity_axis!(
+        reg,
+        [IS.ComponentAxisColumn(t) for t in axis.columns],
+        _row_count(axis),
+        axis.data,
+        dataset_name,
+        axis.position,
+    )
+end
+
+function register_planned_axis!(
+    reg::AxisRegistry,
+    axis::PlannedAggregateAxis,
+    dataset_name::String,
+)
+    return _register_entity_axis!(
+        reg, axis.name, _row_count(axis), axis.data, dataset_name, axis.position,
+    )
+end
+
+register_planned_axis!(reg::AxisRegistry, axis::PlannedLabelAxis, dataset_name::String) =
+    register_label_axis!(reg, axis.labels, axis.name, dataset_name)
+
+# The part of `IS.axis_signature` that the axis gives.
+_signature_part(axis::PlannedComponentAxis) = string("component:", join(axis.columns, ","))
+_signature_part(axis::PlannedAggregateAxis) = string("aggregate:", axis.name)
+_signature_part(axis::PlannedLabelAxis) = string("label:", axis.name)
+
+_is_entity_axis(::PlannedComponentAxis) = true
+_is_entity_axis(::PlannedAggregateAxis) = true
+_is_entity_axis(::PlannedLabelAxis) = false
+
+_row_count(axis::PlannedComponentAxis) = size(IS.get_ids(axis.data), 2)
+_row_count(axis::PlannedAggregateAxis) = length(IS.get_labels(axis.data))
+
+"""
+Return what tells the row `k` of `axis` apart from the rows of other datasets, as IS compares
+rows: the ids of its columns, or the sorted member ids of an aggregate row.
+"""
+_row_key(axis::PlannedComponentAxis, k::Int) = IS.get_ids(axis.data)[:, k]
+_row_key(axis::PlannedAggregateAxis, k::Int) =
+    sort!(collect(IS.get_member_ids(axis.data, k)))
+
+function _row_text(axis::PlannedComponentAxis, k::Int)
+    labels = join(repr.(IS.get_labels(axis.data)[:, k]), ", ")
+    return "($labels) with ids $(IS.get_ids(axis.data)[:, k])"
+end
+
+function _row_text(axis::PlannedAggregateAxis, k::Int)
+    return "($(repr(IS.get_labels(axis.data)[k]))) with member ids $(_row_key(axis, k))"
+end
+
+"Return `axis` with only the rows `keep`, in that order."
+function _keep_rows(axis::PlannedComponentAxis, keep::Vector{Int})
+    data = IS.AxisData(IS.get_ids(axis.data)[:, keep], IS.get_labels(axis.data)[:, keep])
+    return PlannedComponentAxis(axis.columns, data, axis.position)
+end
+
+function _keep_rows(axis::PlannedAggregateAxis, keep::Vector{Int})
+    data = IS.AggregateAxisData(
+        IS.get_labels(axis.data)[keep],
+        Vector{Int64}[collect(IS.get_member_ids(axis.data, k)) for k in keep],
+        Vector{String}[collect(IS.get_member_types(axis.data, k)) for k in keep],
+    )
+    return PlannedAggregateAxis(axis.name, data, axis.position)
+end
+
+"""
+Return the planned component axis for `labels`. Every label resolves to the id of a component
+of type `U`. A `KeyEntityQualifiers` `meaning` adds its entity as the first column, the same
+in every row. `position` is the position of the axis in the dataset `dataset_name`.
+"""
+function _plan_component_axis!(
+    reg::AxisRegistry,
+    sys,
+    meaning::OutputKeyMeaning,
+    ::Type{U},
+    labels::Vector{String},
+    dataset_name::String,
+    position::Int,
+) where {U}
+    (ids, names) = _resolve_labels!(reg, sys, U, labels, dataset_name)
+    return _planned_component_axis(
+        meaning,
+        [string(nameof(U))],
+        reshape(ids, 1, :),
+        reshape(names, 1, :),
+        position,
+    )
+end
+
+"Return the planned component axis of the columns `columns`, after the entity of `meaning`."
+function _planned_component_axis(
+    meaning::OutputKeyMeaning,
+    columns::Vector{String},
+    ids::Matrix{Int64},
+    labels::Matrix{String},
+    position::Int,
+)
+    (types, entity_ids, entity_labels) = _entity_rows(meaning, size(ids, 2))
+    return PlannedComponentAxis(
+        vcat(types, columns),
+        IS.AxisData(vcat(entity_ids, ids), vcat(entity_labels, labels)),
+        position,
+    )
+end
+
+"""
 Add a component axis for `labels` to `reg`. Return the axis name. Every label resolves to the
 id of a component of type `U`. A `KeyEntityQualifiers` `meaning` adds its entity as the first
 column, the same in every row. An axis with the same columns, ids, and labels is used again.
@@ -142,16 +288,8 @@ function register_component_axis!(
     dataset_name::String,
     position::Int,
 ) where {U}
-    (ids, names) = _resolve_labels!(reg, sys, U, labels, dataset_name)
-    (types, entity_ids, entity_labels) = _entity_rows(meaning, length(labels))
-    return _register_axis!(
-        reg,
-        vcat(types, [string(nameof(U))]),
-        vcat(entity_ids, reshape(ids, 1, :)),
-        vcat(entity_labels, reshape(names, 1, :)),
-        dataset_name,
-        position,
-    )
+    axis = _plan_component_axis!(reg, sys, meaning, U, labels, dataset_name, position)
+    return register_planned_axis!(reg, axis, dataset_name)
 end
 
 function register_component_axis!(
@@ -168,24 +306,6 @@ function register_component_axis!(
         KeyQualifiers(Dict{String, String}()),
         U,
         labels,
-        dataset_name,
-        position,
-    )
-end
-
-function _register_axis!(
-    reg::AxisRegistry,
-    column_types::Vector{String},
-    ids::Matrix{Int64},
-    labels::Matrix{String},
-    dataset_name::String,
-    position::Int,
-)
-    return _register_entity_axis!(
-        reg,
-        [IS.ComponentAxisColumn(t) for t in column_types],
-        size(ids, 2),
-        IS.AxisData(ids, labels),
         dataset_name,
         position,
     )
@@ -238,6 +358,28 @@ _entity_axis(name::String, length::Int, subset::String) =
     IS.AggregateAxis(name, length, subset)
 
 """
+Return the planned aggregate axis for `labels`. The axis is named `rows.axis`, and the members
+of the row of each label are `rows.members[label]`, stored by id and type name.
+"""
+function _plan_aggregate_axis(
+    reg::AxisRegistry,
+    rows::AggregateRows,
+    labels::Vector{String},
+    dataset_name::String,
+    position::Int,
+)
+    members = [rows.members[l] for l in labels]
+    data = _aggregate_axis_data(
+        reg,
+        labels,
+        [Int64[IS.get_id(m) for m in row] for row in members],
+        [String[string(nameof(typeof(m))) for m in row] for row in members],
+        dataset_name,
+    )
+    return PlannedAggregateAxis(rows.axis, data, position)
+end
+
+"""
 Add an aggregate axis for `labels` to `reg`. Return the axis name. The axis is named
 `rows.axis`, and the members of the row of each label are `rows.members[label]`, stored by
 id and type name. An axis with the same name and rows is used again. When the name holds
@@ -250,17 +392,8 @@ function register_aggregate_axis!(
     dataset_name::String,
     position::Int = 1,
 )
-    members = [rows.members[l] for l in labels]
-    data = _aggregate_axis_data(
-        reg,
-        labels,
-        [Int64[IS.get_id(m) for m in row] for row in members],
-        [String[string(nameof(typeof(m))) for m in row] for row in members],
-        dataset_name,
-    )
-    return _register_entity_axis!(
-        reg, rows.axis, length(labels), data, dataset_name, position,
-    )
+    axis = _plan_aggregate_axis(reg, rows, labels, dataset_name, position)
+    return register_planned_axis!(reg, axis, dataset_name)
 end
 
 function _aggregate_axis_data(
@@ -331,7 +464,13 @@ function _check_entity_position(
     return
 end
 
-function _position_axis!(
+"""
+Return the planned axes of the index position `position` of the dataset `dataset_name`, the
+`i`-th position, from `labels`, its labels: a component axis for a component type, a label
+axis for a label position, an aggregate axis for `AggregateRows`, and a component axis of the
+entities and a label axis of the parts for a `PartGroup`.
+"""
+function _plan_position!(
     reg::AxisRegistry,
     sys,
     meaning::OutputKeyMeaning,
@@ -340,22 +479,22 @@ function _position_axis!(
     dataset_name::String,
     i::Int,
 ) where {U}
-    return register_component_axis!(reg, sys, meaning, U, labels, dataset_name, i)
+    return PlannedAxis[_plan_component_axis!(reg, sys, meaning, U, labels, dataset_name, i)]
 end
 
-function _position_axis!(
-    reg::AxisRegistry,
+function _plan_position!(
+    ::AxisRegistry,
     ::Any,
     ::OutputKeyMeaning,
     position::LabelPosition,
     labels::Vector{String},
-    dataset_name::String,
+    ::String,
     ::Int,
 )
-    return register_label_axis!(reg, labels, position.name, dataset_name)
+    return PlannedAxis[PlannedLabelAxis(position.name, labels)]
 end
 
-function _position_axis!(
+function _plan_position!(
     reg::AxisRegistry,
     ::Any,
     ::OutputKeyMeaning,
@@ -377,10 +516,10 @@ function _position_axis!(
         end
         push!(written, position.labels[label])
     end
-    return register_label_axis!(reg, written, position.name, dataset_name)
+    return PlannedAxis[PlannedLabelAxis(position.name, written)]
 end
 
-function _position_axis!(
+function _plan_position!(
     reg::AxisRegistry,
     ::Any,
     ::OutputKeyMeaning,
@@ -389,10 +528,29 @@ function _position_axis!(
     dataset_name::String,
     i::Int,
 )
-    return register_aggregate_axis!(reg, rows, labels, dataset_name, i)
+    return PlannedAxis[_plan_aggregate_axis(reg, rows, labels, dataset_name, i)]
 end
 
-function _position_axis!(
+function _plan_position!(
+    ::AxisRegistry,
+    ::Any,
+    meaning::OutputKeyMeaning,
+    group::PartGroup,
+    ::Vector{String},
+    ::String,
+    i::Int,
+)
+    entities = _planned_component_axis(
+        meaning,
+        [string(nameof(group.type))],
+        reshape(group.ids, 1, :),
+        reshape(group.labels, 1, :),
+        i,
+    )
+    return PlannedAxis[entities, PlannedLabelAxis(group.rows.axis, group.rows.labels)]
+end
+
+function _plan_position!(
     reg::AxisRegistry,
     ::Any,
     ::OutputKeyMeaning,
@@ -410,13 +568,19 @@ function _position_axis!(
     )
 end
 
+"Return `meaning` for the position `i` when it is `first_component`, and no entity otherwise."
+function _meaning_at(i::Int, first_component, meaning::OutputKeyMeaning)
+    if i == first_component
+        return meaning
+    end
+    return KeyQualifiers(Dict{String, String}())
+end
+
 """
-Add one axis per position of `index` to `reg`, from `labels`, the labels of each position
-except time. A component type gives a component axis, and `meaning` adds its entity to the
-first of them. A label position gives a label axis, and an `AggregateRows` gives an
-aggregate axis. Return the axis names in index order.
+Return the planned axes of a dense dataset, one or two per position of `index`, in index
+order: see `dataset_axes!`.
 """
-function dataset_axes!(
+function plan_dataset_axes!(
     reg::AxisRegistry,
     sys,
     index::OutputIndex,
@@ -434,15 +598,14 @@ function dataset_axes!(
     end
     first_component = findfirst(_is_component_position, index.positions)
     _check_entity_position(reg, meaning, first_component, dataset_name)
-    no_entity = KeyQualifiers(Dict{String, String}())
-    axis_names = String[]
+    axes = PlannedAxis[]
     for (i, position) in enumerate(index.positions)
-        push!(
-            axis_names,
-            _position_axis!(
+        append!(
+            axes,
+            _plan_position!(
                 reg,
                 sys,
-                i == first_component ? meaning : no_entity,
+                _meaning_at(i, first_component, meaning),
                 position,
                 labels[i],
                 dataset_name,
@@ -450,7 +613,26 @@ function dataset_axes!(
             ),
         )
     end
-    return axis_names
+    return axes
+end
+
+"""
+Add one axis per position of `index` to `reg`, from `labels`, the labels of each position
+except time. A component type gives a component axis, and `meaning` adds its entity to the
+first of them. A label position gives a label axis, an `AggregateRows` gives an aggregate
+axis, and a `PartGroup` gives a component axis of its entities and a label axis of its parts.
+Return the axis names in index order.
+"""
+function dataset_axes!(
+    reg::AxisRegistry,
+    sys,
+    index::OutputIndex,
+    meaning::OutputKeyMeaning,
+    labels::Vector{Vector{String}},
+    dataset_name::String,
+)
+    axes = plan_dataset_axes!(reg, sys, index, meaning, labels, dataset_name)
+    return String[register_planned_axis!(reg, axis, dataset_name) for axis in axes]
 end
 
 """
@@ -500,7 +682,7 @@ function _first_appearance(values::Vector{String})
     return (distinct, places)
 end
 
-function _sparse_entity_axis!(
+function _plan_sparse_entity_axis!(
     reg::AxisRegistry,
     sys,
     meaning::OutputKeyMeaning,
@@ -518,13 +700,11 @@ function _sparse_entity_axis!(
         ids[j, :] = resolved_ids[places]
         names[j, :] = resolved_names[places]
     end
-    (entity_types, entity_ids, entity_labels) = _entity_rows(meaning, length(rows))
-    return _register_axis!(
-        reg,
-        vcat(entity_types, String[string(nameof(U)) for U in types]),
-        vcat(entity_ids, ids),
-        vcat(entity_labels, names),
-        dataset_name,
+    return _planned_component_axis(
+        meaning,
+        String[string(nameof(U)) for U in types],
+        ids,
+        names,
         position,
     )
 end
@@ -566,6 +746,26 @@ function dataset_axes!(
     types::Vector{DataType},
     whole::SparseEntry = layout,
 )
+    (axes, scatter) =
+        plan_dataset_axes!(reg, sys, index, meaning, layout, dataset_name, types, whole)
+    names = String[register_planned_axis!(reg, axis, dataset_name) for axis in axes]
+    return (names, scatter)
+end
+
+"""
+Return the planned axes of a sparse dataset, the component axis and then the label axes, and
+the `SparseScatter` that places the store columns in its values: see `dataset_axes!`.
+"""
+function plan_dataset_axes!(
+    reg::AxisRegistry,
+    sys,
+    index::OutputIndex,
+    meaning::OutputKeyMeaning,
+    layout::SparseEntry,
+    dataset_name::String,
+    types::Vector{DataType},
+    whole::SparseEntry,
+)
     entity_at = entity_positions(reg, index, dataset_name)
     label_at = setdiff(1:length(index.positions), entity_at)
     row_of = Dict{Vector{String}, Int}()
@@ -581,8 +781,8 @@ function dataset_axes!(
             end,
         )
     end
-    axis_names = String[
-        _sparse_entity_axis!(
+    axes = PlannedAxis[
+        _plan_sparse_entity_axis!(
         reg, sys, meaning, types, rows, dataset_name, first(entity_at),
     ),
     ]
@@ -593,9 +793,9 @@ function dataset_axes!(
         (labels, _) = _first_appearance(String[t[p] for t in whole.tuples])
         place_of = Dict{String, Int}(l => i for (i, l) in enumerate(labels))
         places = Int[place_of[t[p]] for t in layout.tuples]
-        push!(
-            axis_names,
-            _position_axis!(
+        append!(
+            axes,
+            _plan_position!(
                 reg, sys, no_entity, index.positions[p], labels, dataset_name, p,
             ),
         )
@@ -605,5 +805,5 @@ function dataset_axes!(
     end
     row_of_column = Dict{String, Int}(c => i for (i, c) in enumerate(whole.columns))
     store_rows = Int[row_of_column[c] for c in layout.columns]
-    return (axis_names, SparseScatter(layout.columns, shape, cells, store_rows))
+    return (axes, SparseScatter(layout.columns, shape, cells, store_rows))
 end
