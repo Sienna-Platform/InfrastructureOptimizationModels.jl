@@ -259,10 +259,13 @@ get_optimizer_stats(container::OptimizationContainer) = container.optimizer_stat
 get_parameters(container::OptimizationContainer) = container.parameters
 get_resolution(container::OptimizationContainer) = get_resolution(container.settings)
 """
-Step length in hours. Costs and penalties given per hour multiply by it.
+Step length in hours. Costs and penalties given per hour multiply by it, and the outputs
+writer divides a dual per model step by it (see `dual_scales_with_resolution`).
 """
+get_resolution_in_hours(settings::Settings) =
+    Dates.value(get_resolution(settings)) / MILLISECONDS_IN_HOUR
 get_resolution_in_hours(container::OptimizationContainer) =
-    Dates.value(get_resolution(container)) / MILLISECONDS_IN_HOUR
+    get_resolution_in_hours(container.settings)
 get_settings(container::OptimizationContainer) = container.settings
 get_time_steps(container::OptimizationContainer) = container.time_steps
 get_variables(container::OptimizationContainer) = container.variables

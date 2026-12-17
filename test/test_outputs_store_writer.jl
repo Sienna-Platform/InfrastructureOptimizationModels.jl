@@ -5,12 +5,17 @@ function _test_stats(objective, gap)
     )
 end
 
-function _test_params(num_executions::Int; horizon::Int = 3, interval::Int = 1)
+function _test_params(
+    num_executions::Int;
+    horizon::Int = 3,
+    interval::Int = 1,
+    resolution::Dates.Period = Hour(1),
+)
     return IOM.ModelStoreParams(
         num_executions,
         horizon,
         Millisecond(Hour(interval)),
-        Millisecond(Hour(1)),
+        Millisecond(resolution),
         100.0,
         Base.UUID(UInt128(1)),
         IOM.OptimizationContainerMetadata(),
@@ -52,6 +57,7 @@ end
 struct WriterBoundConstraint <: IOM.ConstraintType end
 IOM.output_unit_system(::Type{WriterBoundConstraint}) = IS.SU
 IOM.quantity_kind(::Type{WriterBoundConstraint}) = "ActivePower"
+IOM.dual_scales_with_resolution(::Type{WriterBoundConstraint}) = false
 
 struct EntityTestVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{EntityTestVariable}) = IS.SU
@@ -198,6 +204,7 @@ function _test_write(
     horizon::Int = 3,
     interval::Int = 1,
     model::IOM.AbstractOptimizationModel = NoHookTestModel(),
+    resolution::Dates.Period = Hour(1),
 )
     mkpath(joinpath(dir, IOM.make_system_dirname(Base.UUID(UInt128(1)))))
     _register_dense_keys!(model, store)
@@ -206,13 +213,18 @@ function _test_write(
         dir,
         "m",
         store,
-        _test_params(num_executions; horizon = horizon, interval = interval),
+        _test_params(
+            num_executions;
+            horizon = horizon,
+            interval = interval,
+            resolution = resolution,
+        ),
         MockSystem(),
         IOM.Settings(
             MockSystem();
-            horizon = Hour(horizon),
+            horizon = resolution * horizon,
             interval = Hour(interval),
-            resolution = Hour(1),
+            resolution = resolution,
         ),
         _TEST_PRODUCER,
         DateTime(2024, 1, 1),
@@ -3303,5 +3315,195 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         end
         @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
+    end
+end
+
+# A row in power, whose dual the objective's step weighting makes per step; a row in energy,
+# where the step length cancels; and a constraint type that declares no dual scaling.
+struct RateDualConstraint <: IOM.ConstraintType end
+struct EnergyDualConstraint <: IOM.ConstraintType end
+struct UndeclaredDualConstraint <: IOM.ConstraintType end
+for T in (RateDualConstraint, EnergyDualConstraint, UndeclaredDualConstraint)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "CostPerEnergy"
+end
+IOM.dual_scales_with_resolution(::Type{RateDualConstraint}) = true
+IOM.dual_scales_with_resolution(::Type{EnergyDualConstraint}) = false
+
+const _RATE_DUAL_KEY = IOM.ConstraintKey(RateDualConstraint, MockComponentType)
+const _ENERGY_DUAL_KEY = IOM.ConstraintKey(EnergyDualConstraint, MockComponentType)
+
+# A model with its own container, so the keys it writes stay out of `_EMPTY_CONTAINER`.
+struct DualStepTestModel <: IOM.AbstractOptimizationModel
+    container::IOM.OptimizationContainer
+end
+DualStepTestModel() = DualStepTestModel(mock_output_container(1:3))
+IOM.get_optimization_container(m::DualStepTestModel) = m.container
+IOM.get_name(::DualStepTestModel) = :dual_step_test_model
+IOM.output_document_check(::DualStepTestModel) = _noop_check
+IOM.get_system(::DualStepTestModel) = MockSystem()
+_register_dense_keys!(m::DualStepTestModel, store) = _add_store_keys!(m.container, store)
+
+"Return the `ArgumentError` message that `f()` throws, or an empty string."
+function _argument_error_message_of(f)
+    try
+        f()
+    catch e
+        e isa ArgumentError || rethrow()
+        return e.msg
+    end
+    return ""
+end
+
+@testset "Outputs writer duals per model step" begin
+    resolution = Minute(5)
+    steps_per_hour = Hour(1) / resolution
+    @test steps_per_hour == 12.0
+
+    @testset "a decision dual per step is written per hour in every execution" begin
+        # Twelve steps of five minutes fill the one-hour interval.
+        store = IOM.DecisionModelStore()
+        rate = _test_executions(["g1", "g2"], 12)
+        energy = _test_executions(["g1", "g2"], 12)
+        raw = deepcopy(rate)
+        store.duals[_RATE_DUAL_KEY] = rate
+        store.duals[_ENERGY_DUAL_KEY] = energy
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        dir = _test_write(
+            mktempdir(), store, 2;
+            horizon = 12, model = DualStepTestModel(), resolution = resolution,
+        )
+        a = IS.open_outputs_reader(dir)
+        (vals, axes) = _read_key(a, _RATE_DUAL_KEY)
+        @test axes == ["horizon", "MockComponentType", "execution"]
+        # g1 at the first step of the first execution holds the raw dual 11.
+        @test vals[1, 1, 1] ≈ 11.0 * 12
+        for (e, array) in enumerate(values(raw))
+            @test vals[:, :, e] ≈ permutedims(array.data) .* steps_per_hour
+        end
+        (vals, _) = _read_key(a, _ENERGY_DUAL_KEY)
+        for (e, array) in enumerate(values(energy))
+            @test vals[:, :, e] == permutedims(array.data)
+        end
+        # The store keeps the raw JuMP dual.
+        @test [x.data for x in IOM.store_arrays(store, _RATE_DUAL_KEY)] ==
+              [x.data for x in values(raw)]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "an emulation dual per step is written per hour" begin
+        store = IOM.EmulationModelStore()
+        rate = DenseAxisArray(reshape(1.0:8.0, 2, 4), ["g1", "g2"], 1:4)
+        energy = DenseAxisArray(reshape(11.0:18.0, 2, 4), ["g1", "g2"], 1:4)
+        IOM.set_dataset!(store.data_container, _RATE_DUAL_KEY, IOM.InMemoryDataset(rate))
+        IOM.set_dataset!(
+            store.data_container, _ENERGY_DUAL_KEY, IOM.InMemoryDataset(energy),
+        )
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(
+            _test_write(
+                mktempdir(), store, 4; model = DualStepTestModel(),
+                resolution = resolution,
+            ),
+        )
+        (vals, axes) = _read_key(a, _RATE_DUAL_KEY)
+        @test axes == ["MockComponentType", "time"]
+        @test vals[2, 4] ≈ 8.0 * 12
+        @test vals ≈ collect(reshape(1.0:8.0, 2, 4)) .* steps_per_hour
+        (vals, _) = _read_key(a, _ENERGY_DUAL_KEY)
+        @test vals == collect(reshape(11.0:18.0, 2, 4))
+        @test only(IOM.store_arrays(store, _RATE_DUAL_KEY)).data ==
+              collect(reshape(1.0:8.0, 2, 4))
+    end
+
+    @testset "a sparse dual per step is written per hour" begin
+        U = IOM.ComponentPairKey{MockComponentType, MockService}
+        key = IOM.ConstraintKey(RateDualConstraint, U)
+        tuples = [("s1", "g1"), ("s1", "g2"), ("s2", "g1")]
+        container = mock_output_container(1:12)
+        IOM.add_dual_container!(
+            container, RateDualConstraint, U, ["s1", "s2"], ["g1", "g2"], 1:12;
+            sparse = true,
+        )
+        for tuple in tuples, t in 1:12
+            container.duals[key][(tuple..., t)] = 0.0
+        end
+        labels = ["s1__g1", "s1__g2", "s2__g1"]
+        store = IOM.DecisionModelStore()
+        raw = _test_executions(labels, 12)
+        store.duals[key] = deepcopy(raw)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(
+            _test_write(
+                mktempdir(), store, 2;
+                horizon = 12,
+                model = SparseOutputTestModel(container),
+                resolution = resolution,
+            ),
+        )
+        (vals, axes) = _read_key(a, key)
+        @test axes ==
+              ["horizon", string(nameof(MockService)) * "__MockComponentType", "execution"]
+        for (e, array) in enumerate(values(raw)), (row, label) in enumerate(labels)
+            @test vals[:, row, e] ≈ collect(array[label, :]) .* steps_per_hour
+        end
+    end
+
+    @testset "a dual per step at a one-hour resolution is written unchanged" begin
+        store = IOM.DecisionModelStore()
+        rate = _test_executions(["g1", "g2"], 3)
+        store.duals[_RATE_DUAL_KEY] = rate
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 2; model = DualStepTestModel()),
+        )
+        (vals, _) = _read_key(a, _RATE_DUAL_KEY)
+        for (e, array) in enumerate(values(rate))
+            @test vals[:, :, e] == permutedims(array.data)
+        end
+    end
+
+    @testset "a written dual without dual_scales_with_resolution fails before the solve" begin
+        container = mock_output_container(1:2)
+        undeclared = IOM.ConstraintKey(UndeclaredDualConstraint, MockComponentType)
+        for key in (undeclared, _RATE_DUAL_KEY)
+            IOM.get_duals(container)[key] =
+                DenseAxisArray(zeros(2, 2), ["g1", "g2"], 1:2)
+        end
+        model = MockOutputModel(container)
+        name = IOM.encode_key_as_string(undeclared)
+        for msg in (
+            _check_error_message(model),
+            _argument_error_message_of(
+                () -> IOM.check_output_traits([undeclared, _RATE_DUAL_KEY], model),
+            ),
+        )
+            @test startswith(msg, "Model mock_output_model:")
+            @test occursin(
+                "These output keys fail dual_scales_with_resolution:\n  $name: ",
+                msg,
+            )
+            @test occursin("UndeclaredDualConstraint", msg)
+            @test !occursin(IOM.encode_key_as_string(_RATE_DUAL_KEY), msg)
+        end
+    end
+
+    @testset "writing a dual without dual_scales_with_resolution fails naming the model" begin
+        store = IOM.DecisionModelStore()
+        undeclared = IOM.ConstraintKey(UndeclaredDualConstraint, MockComponentType)
+        store.duals[undeclared] = _test_executions(["g1", "g2"], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        msg = _argument_error_message(mktempdir(), store, 2, DualStepTestModel())
+        @test startswith(
+            msg,
+            "Model m, key $(IOM.encode_key_as_string(undeclared)): ",
+        )
+        @test occursin("dual_scales_with_resolution", msg)
     end
 end

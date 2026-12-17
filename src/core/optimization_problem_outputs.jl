@@ -598,6 +598,8 @@ end
 """
 Return the values for the requested dual key for a problem.
 Accepts a vector of keys for the return of the values.
+The values are the raw JuMP duals. The outputs file divides a dual per model step by the
+step length in hours (see `dual_scales_with_resolution`); these values do not.
 
 # Arguments
 

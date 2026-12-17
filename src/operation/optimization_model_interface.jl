@@ -357,6 +357,11 @@ function list_names(
     )
 end
 
+"""
+Return the duals of `key` in the store of `model`: the raw JuMP duals. The outputs file
+divides a dual per model step by the step length in hours (see
+`dual_scales_with_resolution`); these values do not.
+"""
 read_dual(model::AbstractOptimizationModel, key::ConstraintKey) = _read_outputs(model, key)
 read_parameter(model::AbstractOptimizationModel, key::ParameterKey) =
     _read_outputs(model, key)

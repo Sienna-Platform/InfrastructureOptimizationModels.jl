@@ -57,6 +57,33 @@ function natural_units(
 end
 
 """
+Return whether the dual of a constraint type is per model step. A row in power is: the
+objective weighs a cost per hour by the step length in hours (`get_resolution_in_hours`), so
+its dual is a cost per unit power per step. The outputs writer divides such a dual by the
+step length in hours of the model's settings, so the outputs file holds a cost per unit
+energy at any resolution. A row that multiplies power by the step length, such as an energy
+balance, has a dual per unit energy already: return `false` for it. The model store,
+`read_dual`, and the outputs that read the store keep the raw JuMP dual.
+
+There is no default: the package that defines a constraint type whose dual can be written
+must define it, and `check_output_traits` lists each written dual whose type does not.
+"""
+function dual_scales_with_resolution(::Type{T}) where {T <: ConstraintType}
+    throw(ArgumentError("No `dual_scales_with_resolution` method for $T."))
+end
+
+"""
+Return `dual_scales_with_resolution(T)` for the key `key` of the constraint type `T` and the
+model `model`. See `output_unit_system(key, model)`.
+"""
+function dual_scales_with_resolution(
+    ::ConstraintKey{T, U},
+    model,
+) where {T <: ConstraintType, U}
+    return dual_scales_with_resolution(T)
+end
+
+"""
 Return the name of the output container that stores values of an output key type.
 """
 function container_name end
@@ -79,30 +106,34 @@ _natural_units(::Any, ::OptimizationContainerKey, ::Any) = ""
 Check the output traits and the `output_key_meaning` of every key in `keys` that writes a
 dataset, for the model `model`. Return `nothing` when none is missing. Otherwise throw one
 `ArgumentError` that names the model by `get_name(model)` and lists each key type with each
-trait it lacks and each key string whose `output_key_meaning` fails, with its error.
-`natural_units` is checked only for keys whose unit system is `IS.NU`. With a `container`,
-also list each key whose `output_index` throws or does not fit the number of index positions
-of its array in `container`, and each key, dense or sparse, whose index positions do not
-split into datasets: `output_aggregate_rows`, `output_part_rows`, or `output_concrete_types`
-fails on the labels of its array, or gives results that the writer rejects. The check plans
-the axes of the datasets with a component or aggregate axis of each entry type that has a
-dataset of two or more such axes, of cells that hold the fill value (a sparse entry, or part
-rows), or of a label axis, resolving labels with `get_system(model)`: it lists each key
-whose rows do not resolve to axes, and each key that shares rows with an earlier key, in
-order of key string, that the writer cannot leave out (see `_leave_out_shared_rows`).
+trait it lacks, each key string whose `output_key_meaning` fails, and each dual key whose
+`dual_scales_with_resolution` fails, with its error. `natural_units` is checked only for
+keys whose unit system is `IS.NU`. With a `container`, also list each key whose
+`output_index` throws or does not fit the number of index positions of its array in
+`container`, and each key, dense or sparse, whose index positions do not split into
+datasets: `output_aggregate_rows`, `output_part_rows`, or `output_concrete_types` fails on
+the labels of its array, or gives results that the writer rejects. The check plans the axes
+of the datasets with a component or aggregate axis of each entry type that has a dataset of
+two or more such axes, of cells that hold the fill value (a sparse entry, or part rows), or
+of a label axis, resolving labels with `get_system(model)`: it lists each key whose rows do
+not resolve to axes, and each key that shares rows with an earlier key, in order of key
+string, that the writer cannot leave out (see `_leave_out_shared_rows`).
 """
 function check_output_traits(keys, model)
-    (missing_traits, missing_meanings) = _trait_failures(keys, model)
+    (missing_traits, missing_meanings, missing_dual_scaling) = _trait_failures(keys, model)
     return _throw_output_failures(
         string(get_name(model)),
         missing_traits,
-        ["These output keys fail output_key_meaning:" => missing_meanings],
+        [
+            "These output keys fail output_key_meaning:" => missing_meanings,
+            _DUAL_SCALING_HEADING => missing_dual_scaling,
+        ],
     )
 end
 
 function check_output_traits(keys, model, container::OptimizationContainer)
     model_label = string(get_name(model))
-    (missing_traits, missing_meanings) = _trait_failures(keys, model)
+    (missing_traits, missing_meanings, missing_dual_scaling) = _trait_failures(keys, model)
     (indexed, index_failures) =
         _key_indices(keys, model, model_label, container, missing_meanings)
     (position_failures, axis_failures, shared_failures) =
@@ -112,6 +143,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
         missing_traits,
         [
             "These output keys fail output_key_meaning:" => missing_meanings,
+            _DUAL_SCALING_HEADING => missing_dual_scaling,
             "These output keys fail output_index:" => index_failures,
             "These output keys fail output_aggregate_rows, output_part_rows, or " *
             "output_concrete_types:" => position_failures,
@@ -123,9 +155,12 @@ function check_output_traits(keys, model, container::OptimizationContainer)
     )
 end
 
+const _DUAL_SCALING_HEADING = "These output keys fail dual_scales_with_resolution:"
+
 function _trait_failures(keys, model)
     missing_traits = Dict{String, Vector{String}}()
     missing_meanings = Dict{String, String}()
+    missing_dual_scaling = Dict{String, String}()
     for key in keys
         writes_output_dataset(key) || continue
         T = get_entry_type(key)
@@ -149,8 +184,21 @@ function _trait_failures(keys, model)
             e isa ArgumentError || rethrow()
             missing_meanings[encode_key_as_string(key)] = e.msg
         end
+        _check_dual_scaling!(missing_dual_scaling, key, model)
     end
-    return (missing_traits, missing_meanings)
+    return (missing_traits, missing_meanings, missing_dual_scaling)
+end
+
+_check_dual_scaling!(::Dict{String, String}, ::OptimizationContainerKey, ::Any) = nothing
+
+function _check_dual_scaling!(failures::Dict{String, String}, key::ConstraintKey, model)
+    try
+        dual_scales_with_resolution(key, model)::Bool
+    catch e
+        e isa ArgumentError || rethrow()
+        failures[encode_key_as_string(key)] = e.msg
+    end
+    return
 end
 
 # Return `(key, index)` for each key of `keys` that writes a dataset, has a component axis,

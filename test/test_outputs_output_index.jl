@@ -415,6 +415,7 @@ IOM.should_write_resulting_value(::Type{IndexBreakpointParameter}) = true
 IOM.output_unit_system(::Type{IndexWidthConstraint}) = IS.NU
 IOM.quantity_kind(::Type{IndexWidthConstraint}) = "CostPerEnergy"
 IOM.natural_units(::Type{IndexWidthConstraint}) = "USD/MWh"
+IOM.dual_scales_with_resolution(::Type{IndexWidthConstraint}) = true
 
 @testset "Piecewise linear entries index their blocks, tranches, and breakpoints" begin
     @test IOM.output_index(IOM.ParameterKey(IndexSlopeParameter, MockComponentType)) ==
