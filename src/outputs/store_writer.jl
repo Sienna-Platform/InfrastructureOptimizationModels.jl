@@ -260,38 +260,65 @@ _data_axes(::EmulationModelStore, components::Vector{String}, ::Vector{String}) 
 
 """
 Where the values of a dataset come from: the store arrays of `key`, which `layout` turns into
-values (see `_entry_data`) divided by `divisor`, with time at the dimension `time` of the
-values, and the rows of the values that `selection` takes. `layout` is `DenseEntry()`, a
-`SparseScatter`, or a `PartScatter`. `divisor` is the step length in hours for a dual per
-model step (see `dual_scales_with_resolution`), and 1 otherwise.
+values (see `_entry_data`) times `scale`, with time at the dimension `time` of the values,
+and the rows of the values that `selection` takes. `layout` is `DenseEntry()`, a
+`SparseScatter`, or a `PartScatter`. `scale` is `output_value_factor` of the key, divided by
+the step length in hours for a dual per model step (see `dual_scales_with_resolution`).
 """
 struct ValueSource{L}
     key::OptimizationContainerKey
     time::Int
     selection::PositionSelection
     layout::L
-    divisor::Float64
+    scale::Float64
 end
 
 # The one point where store values become the values of a dataset, for every execution of a
 # decision or an emulation model.
 function _source_data(source::ValueSource, array::DenseAxisArray)
     data = _entry_data(source.layout, array)
-    if isone(source.divisor)
+    if isone(source.scale)
         return data
     end
-    return data ./ source.divisor
+    return data .* source.scale
 end
 
 function _source_values(source::ValueSource, array::DenseAxisArray)
     return execution_slice(_source_data(source, array), source.time, source.selection)
 end
 
-# A dual per model step is divided by the step length in hours, the inverse of the weight
-# that the objective gives a cost per hour (`get_resolution_in_hours`).
-_value_divisor(::String, ::OptimizationContainerKey, ::Any, ::Float64) = 1.0
+# The factor of a key times, for a dual per model step, the inverse of the step length in
+# hours: the objective gives a cost per hour the weight `get_resolution_in_hours`.
+function _value_scale(
+    model_label::String,
+    key::OptimizationContainerKey,
+    model,
+    step_hours::Float64,
+)
+    factor = try
+        output_value_factor(key, model)::Float64
+    catch e
+        e isa ArgumentError || rethrow()
+        throw(
+            ArgumentError(
+                "Model $model_label, key $(encode_key_as_string(key)): $(e.msg)",
+            ),
+        )
+    end
+    if !(isfinite(factor) && factor > 0.0)
+        throw(
+            ArgumentError(
+                "Model $model_label, key $(encode_key_as_string(key)): " *
+                "output_value_factor is $factor, expected a positive finite number.",
+            ),
+        )
+    end
+    return factor / _step_divisor(model_label, key, model, step_hours)
+end
 
-function _value_divisor(
+_step_divisor(::String, ::OptimizationContainerKey, ::Any, ::Float64) = 1.0
+
+function _step_divisor(
     model_label::String,
     key::ConstraintKey,
     model,
@@ -330,7 +357,7 @@ function _take_rows(source::ValueSource, dims::Vector{Int}, rows::Vector{Vector{
         selected[dim] = _compose_rows(selected[dim], r)
     end
     return ValueSource(
-        source.key, source.time, PositionSelection(selected), source.layout, source.divisor,
+        source.key, source.time, PositionSelection(selected), source.layout, source.scale,
     )
 end
 
@@ -415,7 +442,7 @@ function _key_dataset_plans!(
     name = encode_key_as_string(key)
     container_array = _checked_container_array(reg, model, key)
     meaning = output_key_meaning(model, key)
-    divisor = _value_divisor(reg.model, key, model, step_hours)
+    scale = _value_scale(reg.model, key, model, step_hours)
     if is_componentless(key, array)
         time = ndims(array)
         return DatasetPlan[DatasetPlan(
@@ -424,7 +451,7 @@ function _key_dataset_plans!(
             PlannedAxis[],
             trues(()),
             _trailing_axes(reg.model, store, key, array, time, params),
-            ValueSource(key, time, PositionSelection(ndims(array)), DenseEntry(), divisor),
+            ValueSource(key, time, PositionSelection(ndims(array)), DenseEntry(), scale),
         )]
     end
     index = output_index(model, key)
@@ -441,7 +468,7 @@ function _key_dataset_plans!(
         _store_index(index),
         meaning,
         layout,
-        divisor,
+        scale,
     )
     for plan in plans
         _check_distinct_labels(reg.model, key, plan.name, plan.axes)
@@ -524,7 +551,7 @@ function _entry_dataset_plans!(
     index::OutputIndex,
     meaning::OutputKeyMeaning,
     layout::DenseEntry,
-    divisor::Float64,
+    scale::Float64,
 )
     name = encode_key_as_string(key)
     labels = column_labels(array, index)
@@ -533,7 +560,7 @@ function _entry_dataset_plans!(
     for (suffix, groups, rows) in _dense_splits(model, reg.model, key, index, labels)
         dataset_name = dataset_name_with_suffix(name, suffix)
         planned = _split_axes(reg, sys, index, meaning, labels, dataset_name, groups, rows)
-        source = _dense_source(key, ndims(array), index.time, groups, rows, divisor)
+        source = _dense_source(key, ndims(array), index.time, groups, rows, scale)
         push!(
             plans,
             DatasetPlan(
@@ -552,12 +579,12 @@ function _dense_source(
     time::Int,
     groups::Vector{Any},
     rows::Vector{Union{Colon, Vector{Int}}},
-    divisor::Float64,
+    scale::Float64,
 )
     selection = PositionSelection(count, time, rows)
     part_at = findall(_is_part_group, groups)
     if isempty(part_at)
-        return ValueSource(key, time, selection, DenseEntry(), divisor)
+        return ValueSource(key, time, selection, DenseEntry(), scale)
     end
     p = only(part_at)
     scatter = _part_scatter(groups[p], _position_dim(p, time), rows[p])
@@ -568,7 +595,7 @@ function _dense_source(
         selection.rows[(d + 1):end],
     )
     return ValueSource(
-        key, _entry_time(scatter, time), PositionSelection(split), scatter, divisor,
+        key, _entry_time(scatter, time), PositionSelection(split), scatter, scale,
     )
 end
 
@@ -825,7 +852,7 @@ function _entry_dataset_plans!(
     index::OutputIndex,
     meaning::OutputKeyMeaning,
     layout::SparseEntry,
-    divisor::Float64,
+    scale::Float64,
 )
     name = encode_key_as_string(key)
     _check_sparse_columns(reg, store, key, layout)
@@ -841,7 +868,7 @@ function _entry_dataset_plans!(
             _entry_time(scatter, ndims(array)),
             PositionSelection(length(scatter.shape) + 1),
             scatter,
-            divisor,
+            scale,
         )
         push!(
             plans,

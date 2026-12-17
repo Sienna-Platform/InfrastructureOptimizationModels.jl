@@ -13,6 +13,7 @@ for T in (
 )
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 
 IOM.output_index(::IOM.VariableKey{IndexBoundVariable, MockComponentType}) =
@@ -303,6 +304,7 @@ end
 struct IndexModelVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{IndexModelVariable}) = IS.SU
 IOM.quantity_kind(::Type{IndexModelVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{IndexModelVariable}) = 1.0
 
 "A model whose `output_index` gives `IndexModelVariable` a label position."
 struct IndexHookModel <: IOM.AbstractOptimizationModel
@@ -357,6 +359,7 @@ struct IndexKeyErrorVariable <: IOM.VariableType end
 for T in (IndexThrowVariable, IndexKeyErrorVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 
 "A model whose `output_index` fails for some keys, as a domain index that reads the meta does."
@@ -414,6 +417,7 @@ IOM.should_write_resulting_value(::Type{IndexSlopeParameter}) = true
 IOM.should_write_resulting_value(::Type{IndexBreakpointParameter}) = true
 IOM.output_unit_system(::Type{IndexWidthConstraint}) = IS.NU
 IOM.quantity_kind(::Type{IndexWidthConstraint}) = "CostPerEnergy"
+IOM.output_value_factor(::Type{IndexWidthConstraint}) = 1.0
 IOM.natural_units(::Type{IndexWidthConstraint}) = "USD/MWh"
 IOM.dual_scales_with_resolution(::Type{IndexWidthConstraint}) = true
 

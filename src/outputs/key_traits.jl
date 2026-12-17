@@ -23,6 +23,19 @@ function natural_units(::Type{T}) where {T <: OptimizationKeyType}
 end
 
 """
+Return the factor that turns a store value of an output key type into a value in the unit of
+its dataset's label: the label says m3, and the store holds km3, so the factor is 1e9. The
+outputs writer multiplies every value of the dataset by it (and divides a dual per model step
+by the step length in hours, see `dual_scales_with_resolution`). The model store,
+`read_variable`, `read_dual`, and the outputs that read the store keep the store values.
+There is no default: each key type that writes a dataset must define it, and
+`check_output_traits` lists each written key type that does not.
+"""
+function output_value_factor(::Type{T}) where {T <: OptimizationKeyType}
+    throw(ArgumentError("No `output_value_factor` method for $T."))
+end
+
+"""
 Return `output_unit_system(T)` for the key `key` of the entry type `T` and the model `model`.
 A domain package adds a method to change the unit system with the whole key (entry type,
 component type, and meta) or with the model, for example with the formulation of a device.
@@ -54,6 +67,18 @@ function natural_units(
     model,
 ) where {T <: OptimizationKeyType, U}
     return natural_units(T)
+end
+
+"""
+Return `output_value_factor(T)` for the key `key` of the entry type `T` and the model
+`model`. See `output_unit_system(key, model)`. A domain package adds a method when the label
+of the dataset, and so the factor, depends on the whole key.
+"""
+function output_value_factor(
+    ::OptimizationContainerKey{T, U},
+    model,
+) where {T <: OptimizationKeyType, U}
+    return output_value_factor(T)
 end
 
 """
@@ -169,6 +194,7 @@ function _trait_failures(keys, model)
             ("output_unit_system", () -> (unit_system = output_unit_system(key, model))),
             ("quantity_kind", () -> quantity_kind(key, model)),
             ("natural_units", () -> unit_system == IS.NU && natural_units(key, model)),
+            ("output_value_factor", () -> output_value_factor(key, model)),
         )
             try
                 check()
@@ -508,6 +534,57 @@ natural_units(::Type{StartUpCostExpression}) = "USD"
 output_unit_system(::Type{VOMCostExpression}) = IS.NU
 quantity_kind(::Type{VOMCostExpression}) = "Money"
 natural_units(::Type{VOMCostExpression}) = "USD"
+
+# Value factors: every IOM key type stores values in the unit of its label.
+
+output_value_factor(::Type{ActivePowerInVariable}) = 1.0
+output_value_factor(::Type{ActivePowerOutVariable}) = 1.0
+output_value_factor(::Type{ActivePowerVariable}) = 1.0
+output_value_factor(::Type{PowerAboveMinimumVariable}) = 1.0
+output_value_factor(::Type{RateofChangeConstraintSlackDown}) = 1.0
+output_value_factor(::Type{RateofChangeConstraintSlackUp}) = 1.0
+output_value_factor(::Type{DCVoltage}) = 1.0
+output_value_factor(::Type{BilinearProductVariable}) = 1.0
+output_value_factor(::Type{EpigraphVariable}) = 1.0
+output_value_factor(::Type{ManualSOS2BinaryVariable}) = 1.0
+output_value_factor(::Type{NMDTBinaryContinuousProductVariable}) = 1.0
+output_value_factor(::Type{NMDTBinaryVariable}) = 1.0
+output_value_factor(::Type{NMDTResidualProductVariable}) = 1.0
+output_value_factor(::Type{NMDTResidualVariable}) = 1.0
+output_value_factor(::Type{OnVariable}) = 1.0
+output_value_factor(::Type{PiecewiseMcCormickBinary}) = 1.0
+output_value_factor(::Type{PiecewiseMcCormickDisaggregated}) = 1.0
+output_value_factor(::Type{QuadraticVariable}) = 1.0
+output_value_factor(::Type{ReservationVariable}) = 1.0
+output_value_factor(::Type{SawtoothAuxVariable}) = 1.0
+output_value_factor(::Type{SawtoothBinaryVariable}) = 1.0
+output_value_factor(::Type{SawtoothTightenedVariable}) = 1.0
+output_value_factor(::Type{StartVariable}) = 1.0
+output_value_factor(::Type{StopVariable}) = 1.0
+output_value_factor(::Type{ActivePowerInTimeSeriesParameter}) = 1.0
+output_value_factor(::Type{ActivePowerOutTimeSeriesParameter}) = 1.0
+output_value_factor(::Type{ActivePowerTimeSeriesParameter}) = 1.0
+output_value_factor(::Type{<:AbstractPiecewiseLinearBreakpointParameter}) = 1.0
+output_value_factor(::Type{RequirementTimeSeriesParameter}) = 1.0
+output_value_factor(::Type{ReactivePowerTimeSeriesParameter}) = 1.0
+output_value_factor(::Type{FixValueParameter}) = 1.0
+output_value_factor(::Type{OnStatusParameter}) = 1.0
+output_value_factor(::Type{<:AbstractCostAtMinParameter}) = 1.0
+output_value_factor(::Type{FuelCostParameter}) = 1.0
+output_value_factor(::Type{ShutdownCostParameter}) = 1.0
+output_value_factor(::Type{<:AbstractPiecewiseLinearSlopeParameter}) = 1.0
+output_value_factor(::Type{ActivePowerBalance}) = 1.0
+output_value_factor(::Type{PostContingencyBranchFlow}) = 1.0
+output_value_factor(::Type{RawACE}) = 1.0
+output_value_factor(::Type{ReactivePowerBalance}) = 1.0
+output_value_factor(::Type{DCCurrentBalance}) = 1.0
+output_value_factor(::Type{CurtailmentCostExpression}) = 1.0
+output_value_factor(::Type{FixedCostExpression}) = 1.0
+output_value_factor(::Type{FuelCostExpression}) = 1.0
+output_value_factor(::Type{ProductionCostExpression}) = 1.0
+output_value_factor(::Type{ShutDownCostExpression}) = 1.0
+output_value_factor(::Type{StartUpCostExpression}) = 1.0
+output_value_factor(::Type{VOMCostExpression}) = 1.0
 
 # The outputs artifact skips a key when this is false. SiennaSchemas has no fuel quantity kind.
 writes_output_dataset(::Type{T}) where {T} = should_write_resulting_value(T)

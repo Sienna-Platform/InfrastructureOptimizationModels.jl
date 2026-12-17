@@ -57,11 +57,13 @@ end
 struct WriterBoundConstraint <: IOM.ConstraintType end
 IOM.output_unit_system(::Type{WriterBoundConstraint}) = IS.SU
 IOM.quantity_kind(::Type{WriterBoundConstraint}) = "ActivePower"
+IOM.output_value_factor(::Type{WriterBoundConstraint}) = 1.0
 IOM.dual_scales_with_resolution(::Type{WriterBoundConstraint}) = false
 
 struct EntityTestVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{EntityTestVariable}) = IS.SU
 IOM.quantity_kind(::Type{EntityTestVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{EntityTestVariable}) = 1.0
 
 const _TEST_SERVICE = MockReserve{MockUp}(
     "Reg_Up",
@@ -89,6 +91,7 @@ struct TrancheVariable2 <: IOM.VariableType end
 for T in (TrancheVariable, TrancheVariable2)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 IOM.output_index(::IOM.VariableKey{TrancheVariable, MockComponentType}) =
     IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
@@ -1179,6 +1182,7 @@ end
 struct SparseTrancheVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{SparseTrancheVariable}) = IS.SU
 IOM.quantity_kind(::Type{SparseTrancheVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{SparseTrancheVariable}) = 1.0
 IOM.output_index(::IOM.VariableKey{SparseTrancheVariable, MockComponentType}) =
     IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
 
@@ -1446,6 +1450,7 @@ struct OutageDenseTwiceVariable <: IOM.VariableType end
 for T in (OutageTestVariable, OutageNoHookVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
     @eval IOM.output_index(::IOM.VariableKey{$T, MockComponentType}) = IOM.OutputIndex(
         (MockService, MockComponentType, AbstractMockOutage),
         4,
@@ -1457,6 +1462,7 @@ IOM.output_index(::IOM.VariableKey{OutageLabelVariable, MockComponentType}) =
 for T in (OutageDenseVariable, OutageDenseTwiceVariable, OutageLabelVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 IOM.output_index(::IOM.VariableKey{OutageDenseVariable, MockComponentType}) =
     IOM.OutputIndex((AbstractMockOutage, MockComponentType), 3)
@@ -1661,6 +1667,7 @@ struct AggregateOutageVariable <: IOM.VariableType end
 for T in (SubnetworkVariable, SubnetworkBranchVariable, AggregateOutageVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 IOM.output_index(::IOM.VariableKey{SubnetworkVariable, MockComponentType}) =
     IOM.OutputIndex((IOM.AggregatePosition(),), 2)
@@ -1984,6 +1991,7 @@ _part_rows(axis::String, rows::Pair...) = IOM.PartRows(
 struct TimeFirstPartVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{TimeFirstPartVariable}) = IS.SU
 IOM.quantity_kind(::Type{TimeFirstPartVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{TimeFirstPartVariable}) = 1.0
 IOM.output_index(::IOM.VariableKey{TimeFirstPartVariable, MockComponentType}) =
     IOM.OutputIndex((MockComponentType,), 1)
 
@@ -2245,6 +2253,7 @@ struct SharedRowsDenseVariable <: IOM.VariableType end
 for T in (SharedRowsVariable, SharedRowsDenseVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 
 # The component types of two keys of one entry type.
@@ -2594,6 +2603,7 @@ IOM.resolve_ids_and_names(::MockSystem, ::Type{MockLine}, labels::Vector{String}
 struct MonitoredFlowVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{MonitoredFlowVariable}) = IS.SU
 IOM.quantity_kind(::Type{MonitoredFlowVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{MonitoredFlowVariable}) = 1.0
 for U in (MockKeyU1, MockKeyU2)
     @eval IOM.output_index(::IOM.VariableKey{MonitoredFlowVariable, $U}) =
         IOM.OutputIndex((AbstractMockOutage, AbstractMockBranch), 3)
@@ -3046,6 +3056,7 @@ struct RepeatedBoundVariable <: IOM.VariableType end
 for T in (SharedTrancheVariable, OutageTrancheVariable, RepeatedBoundVariable)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 for U in (MockKeyU1, MockKeyU2)
     @eval IOM.output_index(::IOM.VariableKey{SharedTrancheVariable, $U}) =
@@ -3326,6 +3337,7 @@ struct UndeclaredDualConstraint <: IOM.ConstraintType end
 for T in (RateDualConstraint, EnergyDualConstraint, UndeclaredDualConstraint)
     @eval IOM.output_unit_system(::Type{$T}) = IS.SU
     @eval IOM.quantity_kind(::Type{$T}) = "CostPerEnergy"
+    @eval IOM.output_value_factor(::Type{$T}) = 1.0
 end
 IOM.dual_scales_with_resolution(::Type{RateDualConstraint}) = true
 IOM.dual_scales_with_resolution(::Type{EnergyDualConstraint}) = false
@@ -3505,5 +3517,110 @@ end
             "Model m, key $(IOM.encode_key_as_string(undeclared)): ",
         )
         @test occursin("dual_scales_with_resolution", msg)
+    end
+end
+
+# A variable whose store values the writer scales into the unit of its label, a per-step dual
+# that it scales and divides by the step length, and a key type that declares no factor.
+struct FactorVariable <: IOM.VariableType end
+struct FactorRateDualConstraint <: IOM.ConstraintType end
+struct UndeclaredFactorVariable <: IOM.VariableType end
+for T in (FactorVariable, FactorRateDualConstraint, UndeclaredFactorVariable)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "CostPerEnergy"
+end
+IOM.output_value_factor(::Type{FactorVariable}) = 1000.0
+IOM.output_value_factor(::Type{FactorRateDualConstraint}) = 0.5
+IOM.dual_scales_with_resolution(::Type{FactorRateDualConstraint}) = true
+
+@testset "Outputs writer value factor" begin
+    factor_variable = IOM.VariableKey(FactorVariable, MockComponentType)
+    factor_dual = IOM.ConstraintKey(FactorRateDualConstraint, MockComponentType)
+    undeclared = IOM.VariableKey(UndeclaredFactorVariable, MockComponentType)
+
+    @testset "a variable is written times its factor, the store keeps the raw value" begin
+        store = IOM.DecisionModelStore()
+        raw = _test_executions(["g1", "g2"], 3)
+        store.variables[factor_variable] = deepcopy(raw)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 2; model = DualStepTestModel()),
+        )
+        (vals, _) = _read_key(a, factor_variable)
+        # g1 at the first step of the first execution holds the raw value 11.
+        @test vals[1, 1, 1] == 11.0 * 1000.0
+        for (e, array) in enumerate(values(raw))
+            @test vals[:, :, e] == permutedims(array.data) .* 1000.0
+        end
+        @test [x.data for x in IOM.store_arrays(store, factor_variable)] ==
+              [x.data for x in values(raw)]
+    end
+
+    @testset "a dual per step is written times its factor divided by the step hours" begin
+        store = IOM.DecisionModelStore()
+        raw = _test_executions(["g1", "g2"], 12)
+        store.duals[factor_dual] = deepcopy(raw)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        a = IS.open_outputs_reader(
+            _test_write(
+                mktempdir(), store, 2;
+                horizon = 12, model = DualStepTestModel(), resolution = Minute(5),
+            ),
+        )
+        (vals, _) = _read_key(a, factor_dual)
+        # 11 x 0.5 / (5 / 60 hours)
+        @test vals[1, 1, 1] ≈ 11.0 * 0.5 * 12
+        for (e, array) in enumerate(values(raw))
+            @test vals[:, :, e] ≈ permutedims(array.data) .* (0.5 * 12)
+        end
+    end
+
+    @testset "an emulation variable is written times its factor" begin
+        store = IOM.EmulationModelStore()
+        values_in = DenseAxisArray(reshape(1.0:8.0, 2, 4), ["g1", "g2"], 1:4)
+        IOM.set_dataset!(
+            store.data_container, factor_variable, IOM.InMemoryDataset(values_in),
+        )
+        for i in 1:4
+            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+        end
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), store, 4; model = DualStepTestModel()),
+        )
+        (vals, _) = _read_key(a, factor_variable)
+        @test vals == collect(reshape(1.0:8.0, 2, 4)) .* 1000.0
+    end
+
+    @testset "a written key without a factor fails before the solve naming model and key" begin
+        container = mock_output_container(1:2)
+        IOM.get_variables(container)[undeclared] =
+            DenseAxisArray(zeros(2, 2), ["g1", "g2"], 1:2)
+        model = MockOutputModel(container)
+        for msg in (
+            _check_error_message(model),
+            _argument_error_message_of(
+                () -> IOM.check_output_traits([undeclared, factor_variable], model),
+            ),
+        )
+            @test startswith(msg, "Model mock_output_model:")
+            @test occursin("UndeclaredFactorVariable: output_value_factor", msg)
+            @test !occursin("  FactorVariable", msg)
+        end
+    end
+
+    @testset "writing a key without a factor fails naming the model and key" begin
+        store = IOM.DecisionModelStore()
+        store.variables[undeclared] = _test_executions(["g1", "g2"], 3)
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        msg = _argument_error_message(mktempdir(), store, 2, DualStepTestModel())
+        @test startswith(msg, "Model m, key $(IOM.encode_key_as_string(undeclared)): ")
+        @test occursin("output_value_factor", msg)
+    end
+
+    @testset "the key-level factor defaults to the type-level one" begin
+        @test IOM.output_value_factor(factor_variable, nothing) == 1000.0
     end
 end

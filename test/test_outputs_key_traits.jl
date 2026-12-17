@@ -7,6 +7,7 @@ function _trait_failures(::Type{T}) where {T}
         try
             system = IOM.output_unit_system(type)
             IOM.quantity_kind(type)
+            IOM.output_value_factor(type)
             if system == IS.NU
                 IOM.natural_units(type)
             end
@@ -38,9 +39,11 @@ IOM.output_unit_system(::Type{NoKindVariable}) = IS.SU
 struct NoNaturalUnitsVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{NoNaturalUnitsVariable}) = IS.NU
 IOM.quantity_kind(::Type{NoNaturalUnitsVariable}) = "Money"
+IOM.output_value_factor(::Type{NoNaturalUnitsVariable}) = 1.0
 struct SuVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{SuVariable}) = IS.SU
 IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{SuVariable}) = 1.0
 
 @testset "check_output_traits" begin
     key(T, U = MockComponentType) = IOM.VariableKey(T, U)
@@ -122,6 +125,7 @@ end
 struct SparseIndexVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{SparseIndexVariable}) = IS.SU
 IOM.quantity_kind(::Type{SparseIndexVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{SparseIndexVariable}) = 1.0
 
 @testset "check_output_traits on sparse containers" begin
     container = mock_output_container(1:2)
@@ -151,6 +155,7 @@ struct LabelTimeSeriesParameter <: IOM.TimeSeriesParameter end
 IOM.should_write_resulting_value(::Type{LabelTimeSeriesParameter}) = true
 IOM.output_unit_system(::Type{LabelTimeSeriesParameter}) = IS.SU
 IOM.quantity_kind(::Type{LabelTimeSeriesParameter}) = "ActivePower"
+IOM.output_value_factor(::Type{LabelTimeSeriesParameter}) = 1.0
 
 # The labels that the concrete types hook of `LabelTimeSeriesParameter` was asked about.
 const _TIME_SERIES_PARAMETER_LABELS = String[]

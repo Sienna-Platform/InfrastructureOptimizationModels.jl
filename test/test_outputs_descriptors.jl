@@ -1,6 +1,7 @@
 struct LabelTestVariable <: IOM.VariableType end
 IOM.output_unit_system(::Type{LabelTestVariable}) = IS.SU
 IOM.quantity_kind(::Type{LabelTestVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{LabelTestVariable}) = 1.0
 
 struct UnitParamTag end
 struct UnitParamComponent{T, U <: IS.AbstractUnitSystem} <:
