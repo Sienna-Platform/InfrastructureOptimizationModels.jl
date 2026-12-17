@@ -2986,24 +2986,22 @@ end
     (n1, n2) = (IOM.encode_key_as_string(t1), IOM.encode_key_as_string(t2))
     same_values(::IOM.OptimizationContainerKey, ::String, e::Int) = [1.0, 2.0, 3.0] .+ e
     other_labels = [t1 => [("g1", "1")], t2 => [("g1", "2")]]
+    # The label axis of `t2` when `tranche` holds other labels.
+    renamed = "tranche_sharedtranchevariable__mockkeyu2"
+    shared_row =
+        "dataset $n1 of key $n1 and dataset $n2 of key $n2 both hold the row " *
+        "(\"g1\") with ids [1]"
+    uncovered_cell =
+        "key $n2 has a value at the cell [(\"g1\") with ids [1]; tranche \"2\"], " *
+        "which no earlier key holds"
 
-    for (case, tuples, value, place, earlier, later) in (
-        ("other labels", other_labels, _same_row_values, 1, "\"1\"", "\"2\""),
-        (
-            "other labels and the same values",
-            other_labels,
-            same_values,
-            1,
-            "\"1\"",
-            "\"2\"",
-        ),
+    for (case, tuples, value) in (
+        ("other labels", other_labels, _same_row_values),
+        ("other labels and the same values", other_labels, same_values),
         (
             "more labels",
             [t1 => [("g1", "1")], t2 => [("g1", "1"), ("g1", "2")]],
             _same_row_values,
-            2,
-            "no label",
-            "\"2\"",
         ),
     )
         @testset "a shared row with $case fails before the solve" begin
@@ -3013,45 +3011,145 @@ end
             check_msg = _check_error_message(model)
             @test occursin("Model AggregateTestModel:", check_msg)
             for msg in (write_msg, check_msg)
-                @test occursin(
-                    "dataset $n1 of key $n1 and dataset $n2 of key $n2 both cover " *
-                    "the row (\"g1\") with ids [1]",
-                    msg,
-                )
-                @test occursin(
-                    "label axis tranche differs at place $place: $earlier in dataset $n1 " *
-                    "and $later in dataset $n2",
-                    msg,
-                )
+                @test occursin(shared_row, msg)
+                @test occursin(uncovered_cell, msg)
             end
         end
     end
 
-    @testset "a shared row of dense keys with other labels fails before the solve" begin
+    # A model and a decision store that hold each dense key of `grids`,
+    # `key => (components, tranches)`.
+    function dense_fixture(grids)
         model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
         store = IOM.DecisionModelStore()
-        for (key, tranches) in ((t1, ["1"]), (t2, ["2"]))
+        for (key, (components, tranches)) in grids
             IOM.add_variable_container!(
                 IOM.get_optimization_container(model),
                 IOM.get_entry_type(key),
                 IOM.get_component_type(key),
-                ["g1"],
+                components,
                 tranches,
                 1:3,
             )
-            store.variables[key] = _test_executions(["g1"], tranches, 3)
+            store.variables[key] = _test_executions(components, tranches, 3)
         end
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        return (model, store)
+    end
+
+    @testset "a shared row of dense keys with other labels fails before the solve" begin
+        (model, store) = dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g1"], ["2"])])
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         check_msg = _check_error_message(model)
         for msg in (write_msg, check_msg)
-            @test occursin(
-                "dataset $n1 of key $n1 and dataset $n2 of key $n2 both cover the row " *
-                "(\"g1\") with ids [1], but their label axis tranche differs at place 1",
-                msg,
-            )
+            @test occursin(shared_row, msg)
+            @test occursin(uncovered_cell, msg)
         end
+    end
+
+    @testset "label axis renamed on a clash" begin
+        (model, store) = _monitored_fixture([t1 => [("g1", "1")], t2 => [("g2", "2")]])
+        @test isnothing(IOM.check_output_traits(model))
+        dir = mktempdir()
+        @test _argument_error_message(dir, store, 2, model) == ""
+        a = IS.open_outputs_reader(dir)
+        @test _dataset_names(a) == [n1, n2]
+        entry = IS.get_model(a, "m")
+        @test IS.get_axis_names(IS.get_dataset(entry, n1))[3] == "tranche"
+        @test IS.get_axis_names(IS.get_dataset(entry, n2))[3] == renamed
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
+        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        for (name, label) in ((n1, "g1__1"), (n2, "g2__2")), e in 1:2
+            (vals, _) = IS.read_dataset(a, "m", name)
+            @test size(vals) == (3, 1, 1, 2)
+            @test vals[:, 1, 1, e] == _row_values(label, e)
+        end
+    end
+
+    @testset "dense label axis renamed on a clash" begin
+        (model, store) = dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g2"], ["2"])])
+        @test isnothing(IOM.check_output_traits(model))
+        dir = mktempdir()
+        @test _argument_error_message(dir, store, 2, model) == ""
+        a = IS.open_outputs_reader(dir)
+        @test _dataset_names(a) == [n1, n2]
+        entry = IS.get_model(a, "m")
+        @test IS.get_axis_names(IS.get_dataset(entry, n1))[3] == "tranche"
+        @test IS.get_axis_names(IS.get_dataset(entry, n2))[3] == renamed
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
+        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        for key in (t1, t2)
+            written = collect(values(store.variables[key]))
+            (vals, _) = _read_key(a, key)
+            @test size(vals) == (3, 1, 1, 2)
+            for e in 1:2
+                @test vals[:, 1, 1, e] == written[e].data[1, 1, :]
+            end
+        end
+    end
+
+    @testset "later key with fewer labels is left out" begin
+        tuples = [t1 => [("g1", "1"), ("g1", "2")], t2 => [("g1", "1")]]
+        (model, store) = _monitored_fixture(tuples)
+        @test isnothing(IOM.check_output_traits(model))
+        dir = mktempdir()
+        @test _argument_error_message(dir, store, 2, model) == ""
+        a = IS.open_outputs_reader(dir)
+        @test _dataset_names(a) == [n1]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+
+        dir = mktempdir()
+        (model, store) =
+            _monitored_fixture(tuples; value = _differing_values(t2, "g1__1", 2))
+        msg = _argument_error_message(dir, store, 2, model)
+        @test occursin("Model m:", msg)
+        @test occursin("the tuple [(\"g1\") with ids [1]; tranche \"1\"]", msg)
+        @test occursin("execution 2", msg)
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+
+    @testset "later key keeps rows outside the earlier cells" begin
+        (model, store) = _monitored_fixture([
+            t1 => [("g1", "1")],
+            t2 => [("g1", "1"), ("g2", "3")],
+        ])
+        @test isnothing(IOM.check_output_traits(model))
+        dir = mktempdir()
+        @test _argument_error_message(dir, store, 2, model) == ""
+        a = IS.open_outputs_reader(dir)
+        @test _dataset_names(a) == [n1, n2]
+        entry = IS.get_model(a, "m")
+        (_, components, tranche, _) = IS.get_axis_names(IS.get_dataset(entry, n2))
+        @test tranche == renamed
+        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["3"]
+        @test IS.get_labels(IS.read_axis_data(a, "m", components)) == reshape(["g2"], 1, 1)
+        (vals, _) = IS.read_dataset(a, "m", n2)
+        @test size(vals) == (3, 1, 1, 2)
+        for e in 1:2
+            @test vals[:, 1, 1, e] == _row_values("g2__3", e)
+        end
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "values-differ error names the cell" begin
+        # The label "2" is the first label of `t2` and the second of `t1`.
+        tuples = [t1 => [("g1", "1"), ("g1", "2")], t2 => [("g1", "2")]]
+        (model, store) =
+            _monitored_fixture(tuples; value = _differing_values(t2, "g1__2", 1))
+        dir = mktempdir()
+        msg = _argument_error_message(dir, store, 2, model)
+        kept = _row_values("g1__2", 1)[1]
+        @test occursin(
+            "Model m: keys $n1 and $n2 both hold the tuple " *
+            "[(\"g1\") with ids [1]; tranche \"2\"], which the outputs file writes in " *
+            "dataset $n1 and leaves out of dataset $n2, but their values differ in " *
+            "execution 1: $kept and $(kept + 1.0)",
+            msg,
+        )
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 
     @testset "a shared row with the same labels is left out" begin

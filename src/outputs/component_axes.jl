@@ -202,12 +202,14 @@ _row_count(axis::PlannedAggregateAxis) = length(IS.get_labels(axis.data))
 _row_count(axis::PlannedLabelAxis) = length(axis.labels)
 
 """
-Return what tells the row `k` of `axis` apart from the rows of other datasets, as IS compares
-rows: the ids of its columns, or the sorted member ids of an aggregate row.
+Return what tells the row `k` of `axis` apart from the rows of other datasets: the ids of its
+columns, or the sorted member ids of an aggregate row, as IS compares rows, and the text of a
+label, as the writer matches cells.
 """
 _row_key(axis::PlannedComponentAxis, k::Int) = IS.get_ids(axis.data)[:, k]
 _row_key(axis::PlannedAggregateAxis, k::Int) =
     sort!(collect(IS.get_member_ids(axis.data, k)))
+_row_key(axis::PlannedLabelAxis, k::Int) = axis.labels[k]
 
 function _row_text(axis::PlannedComponentAxis, k::Int)
     labels = join(repr.(IS.get_labels(axis.data)[:, k]), ", ")
@@ -234,6 +236,9 @@ function _keep_rows(axis::PlannedAggregateAxis, keep::Vector{Int})
     )
     return PlannedAggregateAxis(axis.name, data, axis.position)
 end
+
+_keep_rows(axis::PlannedLabelAxis, keep::Vector{Int}) =
+    PlannedLabelAxis(axis.name, axis.labels[keep])
 
 """
 Return the planned component axis for `labels`. Every label resolves to the id of a component
@@ -422,23 +427,31 @@ end
 _has_labels(axis::IS.LabelAxis, labels::Vector{String}) = IS.get_labels(axis) == labels
 _has_labels(::IS.OutputAxis, ::Vector{String}) = false
 
-"Add a label axis for `labels` to `reg` under `name`. Return `name`."
+"""
+Add a label axis for `labels` to `reg`. Return the axis name: `name`, or, when an axis named
+`name` holds other labels, `name` and the lower snake of `dataset_name`. An axis of that
+name with the same labels is used again.
+"""
 function register_label_axis!(
     reg::AxisRegistry,
     labels::Vector{String},
     name::String,
     dataset_name::String,
 )
-    if !haskey(reg.axes, name)
-        reg.axes[name] = IS.LabelAxis(name, labels)
-        return name
-    end
-    if _has_labels(reg.axes[name], labels)
-        return name
+    renamed = string(name, "_", _lower_snake(dataset_name))
+    for axis_name in (name, renamed)
+        if !haskey(reg.axes, axis_name)
+            reg.axes[axis_name] = IS.LabelAxis(axis_name, labels)
+            return axis_name
+        end
+        if _has_labels(reg.axes[axis_name], labels)
+            return axis_name
+        end
     end
     throw(
         ArgumentError(
-            "Label axis $name already exists with different labels. Dataset: $dataset_name.",
+            "Model $(reg.model), dataset $dataset_name: the label axes $name and " *
+            "$renamed already exist with other labels than $labels.",
         ),
     )
 end

@@ -293,21 +293,21 @@ function _take_rows(source::ValueSource, dims::Vector{Int}, rows::Vector{Vector{
 end
 
 """
-A check that the store holds the same values at the tuples of rows that two keys share.
-`dropped` takes the tuples that the dataset of a later key leaves out, and `kept` the same
-tuples, in the same order, of the dataset `dataset`, which holds them. For each component or
-aggregate axis, `rows` names the rows that `dropped` takes, and `dims` is the dimension of
-the axis in what `_source_values` returns. `held` marks the cells of `dropped` that the
-later key has rows for, in the order of `_source_values` with one place for time; the check
-compares only those.
+A check that the store holds the same values at the cells that two keys share. `dropped`
+takes the cells that the dataset `left_out` of a later key leaves out, and `kept` the same
+cells, in the same order, of the dataset `dataset`, which holds them. For each axis, `rows`
+names the rows or labels that `dropped` takes, and `dims` is the dimension of the axis in
+what `_source_values` returns. `held` marks the cells of `dropped` that the later key has a
+value at, in the order of `_source_values` without time; the check compares only those.
 """
-struct SharedRowCheck{K, D}
+struct SharedRowCheck{K, D, N}
     kept::ValueSource{K}
     dropped::ValueSource{D}
     dataset::String
+    left_out::String
     rows::Vector{Vector{String}}
     dims::Vector{Int}
-    held::BitArray
+    held::BitArray{N}
 end
 
 """
@@ -825,7 +825,7 @@ function _entry_dataset_plans!(
     return plans
 end
 
-"A dataset written so far, and the dimension of each of its component and aggregate axes in its values."
+"A dataset written so far, and the dimension of each of its axes in its values."
 struct WrittenDataset
     dataset::KeyDataset
     dims::Vector{Int}
@@ -844,26 +844,27 @@ _written_key(dataset::CheckedDataset) = dataset.key
 _written_name(dataset::CheckedDataset) = dataset.name
 
 """
-The datasets so far that share an entry type, qualifiers, and axis signature: for each one,
-what the caller keeps of it, its axes, the cells of them that its key has rows for (see
-`_held_cells`), and the axis row of each row key (see `_row_key`) of each of its component
-and aggregate axes. No two of their grids cover the same tuple of rows.
+The datasets so far that share an entry type, qualifiers, and axis signature, with label
+axes named by their label positions: for each one, what the caller keeps of it, its axes,
+the cells of them that its key has values at (see `_held_cells`), and, for each of its
+axes, the place of each row key (see `_row_key`). No two of their grids share a tuple of
+component and aggregate rows.
 """
 struct SharedRowGroup{W}
     written::Vector{W}
     axes::Vector{Vector{PlannedAxis}}
     held::Vector{BitArray}
-    rows::Vector{Vector{Dict{Vector{Int64}, Int}}}
+    rows::Vector{Vector{Dict}}
 end
 
 SharedRowGroup{W}() where {W} = SharedRowGroup{W}(
     W[],
     Vector{Vector{PlannedAxis}}(),
     BitArray[],
-    Vector{Vector{Dict{Vector{Int64}, Int}}}(),
+    Vector{Vector{Dict}}(),
 )
 
-"Add `written`, whose axes are `axes` and whose cells with rows are `held`, to `group`."
+"Add `written`, whose axes are `axes` and whose cells with values are `held`, to `group`."
 function _record_rows!(
     group::SharedRowGroup{W},
     written::W,
@@ -875,18 +876,15 @@ function _record_rows!(
     push!(group.held, held)
     push!(
         group.rows,
-        [
-            Dict(_row_key(axis, k) => k for k in 1:_row_count(axis)) for
-            axis in axes if _is_entity_axis(axis)
-        ],
+        Dict[Dict(_row_key(axis, k) => k for k in 1:_row_count(axis)) for axis in axes],
     )
     return
 end
 
 """
-The tuples of rows of a later dataset that the grid of the dataset `written` of a group
-covers: for each component or aggregate axis, the rows of the later dataset, and the same
-rows in `written`. The tuples are every combination of those rows.
+The cells of a later dataset that the grid of the dataset `written` of a group also has: for
+each axis, the rows or labels of the later dataset that `written` has, and the same rows or
+labels in `written`. The cells are every combination of those rows and labels.
 """
 struct SharedTuples
     written::Int
@@ -897,14 +895,14 @@ end
 """
 Return the rows of each component and aggregate axis of `axes`, the axes of the later
 dataset `dataset_name` of `key`, that the dataset keeps, and the `SharedTuples` of each
-dataset of `group` whose grid covers some of its tuples. `held` marks the cells of `axes`
-that `key` has rows for. A row is left out when the grids of `group` cover each cell of it
-that `key` has a row for; a cell without a row needs no cover. Throw an `ArgumentError` that
-names the model, both datasets and their keys, and the tuple when a dataset of `group` whose
-grid covers some of the tuples has other labels on a label axis (see `_check_label_axes`),
-when a grid of `group` covers a cell that `key` has a row for and the earlier key has none
-(see `_check_fill_cells`), or when a grid of `group` covers a tuple of rows that are all
-kept.
+dataset of `group` whose grid has some of its tuples of component and aggregate rows. A cell
+is such a tuple and one label per label axis, matched by label text. `held` marks the cells
+of `axes` that `key` has values at. A row is left out when the datasets of `group` hold each
+cell of it where `key` has a value; a dataset holds only the cells where its key has a
+value. Throw an `ArgumentError` that names the model, both datasets and their keys, and the
+cell when a grid of `group` has a cell where `key` has a value and the earlier key has none
+(see `_check_fill_cells`), or when a grid of `group` has a tuple whose rows are all kept (see
+`_check_left_out`).
 """
 function _leave_out_shared_rows(
     group::SharedRowGroup,
@@ -915,43 +913,27 @@ function _leave_out_shared_rows(
     dataset_name::String,
 )
     entity_at = findall(_is_entity_axis, axes)
-    entity_axes = axes[entity_at]
     shared = SharedTuples[]
-    for (w, held_rows) in enumerate(group.rows)
-        tuples = _shared_tuples(w, held_rows, entity_axes)
-        if all(!isempty, tuples.rows)
+    for w in eachindex(group.written)
+        tuples = _shared_tuples(w, group.rows[w], axes)
+        if all(d -> !isempty(tuples.rows[d]), entity_at)
             push!(shared, tuples)
         end
     end
     if isempty(shared)
-        return ([collect(1:_row_count(axis)) for axis in entity_axes], shared)
+        return ([collect(1:_row_count(axes[d])) for d in entity_at], shared)
     end
     covered = falses(size(held))
     for tuples in shared
-        _check_label_axes(group, tuples, axes, entity_at, model_label, key, dataset_name)
-        _check_fill_cells(
-            group, tuples, axes, held, entity_at, model_label, key, dataset_name,
-        )
-        covered[_cell_index(ndims(held), entity_at, tuples.rows)...] .= true
+        _check_fill_cells(group, tuples, axes, held, model_label, key, dataset_name)
+        covered[tuples.rows...] .|= group.held[tuples.written][tuples.held...]
     end
     uncovered = held .& .!covered
     kept = [_rows_with_cells(uncovered, d) for d in entity_at]
     for tuples in shared
-        remaining = [intersect(tuples.rows[p], kept[p]) for p in eachindex(entity_axes)]
-        if all(!isempty, remaining)
-            text = _tuple_text(entity_axes, Int[first(r) for r in remaining])
-            written = group.written[tuples.written]
-            throw(
-                ArgumentError(
-                    "Model $model_label: the grids of dataset $(_written_name(written)) " *
-                    "of key $(encode_key_as_string(_written_key(written))) and dataset " *
-                    "$dataset_name of key $(encode_key_as_string(key)) both cover $text. " *
-                    "The outputs file leaves out a row of the later key only when the " *
-                    "earlier keys hold each cell of the row that the later key has a row " *
-                    "for.",
-                ),
-            )
-        end
+        _check_left_out(
+            group, tuples, axes, uncovered, entity_at, kept, model_label, key, dataset_name,
+        )
     end
     return (kept, shared)
 end
@@ -961,81 +943,59 @@ _rows_with_cells(cells::BitArray, d::Int) =
     findall(r -> any(selectdim(cells, d, r)), 1:size(cells, d))
 
 """
-Throw an `ArgumentError` that names the model, both datasets and their keys, a tuple that
-both cover, the label axis, and the first place where the labels differ when a label axis of
-`axes`, the axes of the later dataset `dataset_name` of `key`, has other labels than the
-same axis of the dataset `tuples.written` of `group`. `entity_at` gives the places of the
-component and aggregate axes. The outputs file writes one label axis of a name, so the cells
-of the two datasets line up only when their labels do.
+Throw an `ArgumentError` that names the model, both datasets and their keys, the tuple, and a
+cell of `uncovered`, when the later dataset keeps every row of a tuple that the dataset
+`tuples.written` of `group` holds.
 """
-function _check_label_axes(
+function _check_left_out(
     group::SharedRowGroup,
     tuples::SharedTuples,
     axes::Vector{PlannedAxis},
+    uncovered::BitArray,
     entity_at::Vector{Int},
+    kept::Vector{Vector{Int}},
     model_label::String,
     key::OptimizationContainerKey,
     dataset_name::String,
 )
-    earlier_axes = group.axes[tuples.written]
-    for d in setdiff(eachindex(axes), entity_at)
-        (later, earlier) = (axes[d], earlier_axes[d])
-        if _same_labels(later, earlier)
-            continue
-        end
-        place = _first_label_difference(later, earlier)
-        written = group.written[tuples.written]
-        text = _tuple_text(axes[entity_at], Int[first(r) for r in tuples.rows])
-        throw(
-            ArgumentError(
-                "Model $model_label: dataset $(_written_name(written)) of key " *
-                "$(encode_key_as_string(_written_key(written))) and dataset " *
-                "$dataset_name of key $(encode_key_as_string(key)) both cover $text, but " *
-                "their label axis $(_axis_name(later)) differs at place $place: " *
-                "$(_label_text(earlier, place)) in dataset $(_written_name(written)) and " *
-                "$(_label_text(later, place)) in dataset $dataset_name. The outputs file " *
-                "writes one label axis of a name, so datasets that cover a tuple of rows " *
-                "in common need the same labels on it.",
-            ),
-        )
+    remaining = [intersect(tuples.rows[d], kept[p]) for (p, d) in enumerate(entity_at)]
+    if any(isempty, remaining)
+        return
     end
-    return
-end
-
-_same_labels(later::PlannedLabelAxis, earlier::PlannedLabelAxis) =
-    later.labels == earlier.labels
-
-_axis_name(axis::PlannedLabelAxis) = axis.name
-
-"Return the first place where the labels of `later` and `earlier` differ."
-function _first_label_difference(later::PlannedLabelAxis, earlier::PlannedLabelAxis)
-    places = 1:max(length(later.labels), length(earlier.labels))
-    return findfirst(k -> _label_text(later, k) != _label_text(earlier, k), places)::Int
-end
-
-"Return the text of the label at the place `k` of `axis`."
-function _label_text(axis::PlannedLabelAxis, k::Int)
-    if k > length(axis.labels)
-        return "no label"
-    end
-    return repr(axis.labels[k])
+    tuple_rows = Int[first(r) for r in remaining]
+    (d, row) = (first(entity_at), first(tuple_rows))
+    # `row` is kept, so it has a cell in `uncovered`.
+    at = findfirst(
+        c -> uncovered[c] && c[d] == row,
+        CartesianIndices(uncovered),
+    )::CartesianIndex
+    written = group.written[tuples.written]
+    later_key = encode_key_as_string(key)
+    throw(
+        ArgumentError(
+            "Model $model_label: dataset $(_written_name(written)) of key " *
+            "$(encode_key_as_string(_written_key(written))) and dataset $dataset_name of " *
+            "key $later_key both hold $(_tuple_text(axes[entity_at], tuple_rows)), and " *
+            "key $later_key has a value at $(_cell_text(axes, collect(Tuple(at)))), " *
+            "which no earlier key holds. The outputs file leaves out a row of the later " *
+            "key only when the earlier keys hold each cell of the row where the later key " *
+            "has a value.",
+        ),
+    )
 end
 
 """
 Throw an `ArgumentError` that names the model, both datasets and their keys, and the cell
-when the later dataset `dataset_name` of `key` has a row at a cell that the grid of the
-dataset `tuples.written` of `group` covers without a row of its key there. `axes` are the
-axes of the later dataset, `held` the cells of them that `key` has rows for, and `entity_at`
-the places of its component and aggregate axes. The label axes of the two datasets have the
-same labels (see `_check_label_axes`). IS counts every cell of a grid as a row, so the later
-dataset can neither write the row nor leave it out.
+when the later dataset `dataset_name` of `key` has a value at a cell that the grid of the
+dataset `tuples.written` of `group` has without a value of its key there. `axes` are the
+axes of the later dataset and `held` the cells of them where `key` has a value. The later
+dataset can neither leave out the value nor write a row that the earlier dataset holds.
 """
 function _check_fill_cells(
     group::SharedRowGroup,
     tuples::SharedTuples,
     axes::Vector{PlannedAxis},
     held::BitArray,
-    entity_at::Vector{Int},
     model_label::String,
     key::OptimizationContainerKey,
     dataset_name::String,
@@ -1044,19 +1004,12 @@ function _check_fill_cells(
     if all(earlier_held)
         return
     end
-    n = ndims(held)
-    unwritable =
-        held[_cell_index(n, entity_at, tuples.rows)...] .&
-        .!earlier_held[_cell_index(n, entity_at, tuples.held)...]
+    unwritable = held[tuples.rows...] .& .!earlier_held[tuples.held...]
     if !any(unwritable)
         return
     end
     at = findfirst(unwritable)::CartesianIndex
-    rows = collect(Tuple(at))
-    for (p, d) in enumerate(entity_at)
-        rows[d] = tuples.rows[p][at[d]]
-    end
-    text = _tuple_text(axes, rows)
+    text = _tuple_text(axes, Int[tuples.rows[d][at[d]] for d in eachindex(axes)])
     written = group.written[tuples.written]
     throw(
         ArgumentError(
@@ -1064,25 +1017,21 @@ function _check_fill_cells(
             "$(encode_key_as_string(key)) holds $text, which the grid of dataset " *
             "$(_written_name(written)) of key " *
             "$(encode_key_as_string(_written_key(written))) covers without a row there. " *
-            "IS counts every cell of a grid as a row, so the outputs file can neither " *
-            "write the row in dataset $dataset_name nor leave it out.",
+            "The outputs file can neither leave out the value nor write in dataset " *
+            "$dataset_name a row that an earlier dataset holds.",
         ),
     )
 end
 
-function _shared_tuples(
-    w::Int,
-    held_rows::Vector{Dict{Vector{Int64}, Int}},
-    axes::Vector{PlannedAxis},
-)
+function _shared_tuples(w::Int, places::Vector{Dict}, axes::Vector{PlannedAxis})
     rows = [Int[] for _ in axes]
     held = [Int[] for _ in axes]
-    for (p, axis) in enumerate(axes)
+    for (d, axis) in enumerate(axes)
         for k in 1:_row_count(axis)
             row = _row_key(axis, k)
-            if haskey(held_rows[p], row)
-                push!(rows[p], k)
-                push!(held[p], held_rows[p][row])
+            if haskey(places[d], row)
+                push!(rows[d], k)
+                push!(held[d], places[d][row])
             end
         end
     end
@@ -1099,6 +1048,39 @@ function _tuple_text(parts::Vector{String})
         return "the row $(only(parts))"
     end
     return "the tuple [$(join(parts, "; "))]"
+end
+
+"Return the text of the cell of the row or label `rows[d]` of each of `axes`."
+_cell_text(axes::Vector{PlannedAxis}, rows::Vector{Int}) =
+    "the cell [$(join(String[_row_text(axis, k) for (axis, k) in zip(axes, rows)], "; "))]"
+
+"""
+Return the places of the axes of `axes` that lose rows, and the rows each keeps, when the
+component and aggregate axes at `entity_at` keep the rows `kept`. A label axis then keeps
+the labels with a cell of `held` in the kept rows. When no component or aggregate axis loses
+rows, no axis does.
+"""
+function _rows_to_keep(
+    axes::Vector{PlannedAxis},
+    held::BitArray,
+    entity_at::Vector{Int},
+    kept::Vector{Vector{Int}},
+)
+    lost = findall(p -> length(kept[p]) < _row_count(axes[entity_at[p]]), eachindex(kept))
+    at = entity_at[lost]
+    rows = kept[lost]
+    if isempty(at)
+        return (at, rows)
+    end
+    kept_held = _take_cells(held, at, rows)
+    for d in setdiff(eachindex(axes), entity_at)
+        labels = _rows_with_cells(kept_held, d)
+        if length(labels) < _row_count(axes[d])
+            push!(at, d)
+            push!(rows, labels)
+        end
+    end
+    return (at, rows)
 end
 
 "Add the axes of `plan` to `reg`. Return its `KeyDataset`."
@@ -1120,11 +1102,12 @@ function _register_dataset!(
 end
 
 """
-Add the dataset of `plan` to `datasets`. IS rejects two datasets with the same entry type,
-qualifiers, and axis signature that share a row at every component and aggregate axis. A
-dataset leaves out the rows that `_leave_out_shared_rows` leaves out, and each earlier
-dataset whose grid covers some of them gets a `SharedRowCheck` of the tuples it covers,
-which compares the cells that the later key has rows for. A dataset left with no rows is not
+Add the dataset of `plan` to `datasets`. The outputs file writes each cell of datasets with
+the same entry type, qualifiers, and axis signature once, with label axes named by their
+label positions. A dataset leaves out the rows that `_leave_out_shared_rows` leaves out, and
+then the labels with no value in the rows it keeps (see `_rows_to_keep`). Each earlier
+dataset whose grid has some of the left-out cells gets a `SharedRowCheck` of those cells,
+which compares the cells where the later key has a value. A dataset left with no rows is not
 added.
 """
 function _add_dataset!(
@@ -1148,10 +1131,8 @@ function _add_dataset!(
     group = get!(groups, (entry_type_name(plan.source.key), plan.qualifiers, signature)) do
         return SharedRowGroup{WrittenDataset}()
     end
-    all_dims = _value_dims(plan.source)
-    IS.@assert_op length(all_dims) == length(plan.axes)
-    dims = all_dims[entity_at]
-    entity_axes = plan.axes[entity_at]
+    dims = _value_dims(plan.source)
+    IS.@assert_op length(dims) == length(plan.axes)
     (kept, shared) = _leave_out_shared_rows(
         group, plan.axes, plan.held, reg.model, plan.source.key, plan.name,
     )
@@ -1163,29 +1144,29 @@ function _add_dataset!(
                 _take_rows(written.dataset.source, written.dims, tuples.held),
                 _take_rows(plan.source, dims, tuples.rows),
                 IS.get_name(written.dataset.dataset),
+                plan.name,
                 [
-                    String[_row_text(entity_axes[p], k) for k in tuples.rows[p]] for
-                    p in eachindex(entity_axes)
+                    String[_row_text(axis, k) for k in rows] for
+                    (axis, rows) in zip(plan.axes, tuples.rows)
                 ],
                 Int[_slice_dim(plan.source, d) for d in dims],
-                _slice_cells(_take_cells(plan.held, entity_at, tuples.rows)),
+                _slice_cells(plan.held[tuples.rows...]),
             ),
         )
     end
     if any(isempty, kept)
         return
     end
-    lost =
-        findall(p -> length(kept[p]) < _row_count(entity_axes[p]), eachindex(entity_axes))
-    if !isempty(lost)
-        (axes, held) = _keep_axis_rows(plan.axes, plan.held, entity_at[lost], kept[lost])
+    (at, rows) = _rows_to_keep(plan.axes, plan.held, entity_at, kept)
+    if !isempty(at)
+        (axes, held) = _keep_axis_rows(plan.axes, plan.held, at, rows)
         plan = DatasetPlan(
             plan.name,
             plan.qualifiers,
             axes,
             held,
             plan.trailing,
-            _take_rows(plan.source, dims[lost], kept[lost]),
+            _take_rows(plan.source, dims[at], rows),
         )
     end
     kd = _register_dataset!(reg, store, model, plan)
@@ -1196,12 +1177,9 @@ end
 
 """
 Return `held`, cells of the dimensions of some values except time, in the order of
-`_source_values`: time first, with one place, then the other dimensions in reverse order.
+`_source_values` without time: the dimensions in reverse order.
 """
-function _slice_cells(held::BitArray)
-    reversed = permutedims(held, reverse(ntuple(identity, ndims(held))))
-    return reshape(reversed, (1, size(reversed)...))
-end
+_slice_cells(held::BitArray) = permutedims(held, reverse(ntuple(identity, ndims(held))))
 
 "Return the dimension of the values of `source` at `dim` in what `_source_values` returns."
 function _slice_dim(source::ValueSource, dim::Int)
@@ -1303,7 +1281,8 @@ function _shared_row_failures(
             end
             if !any(isempty, kept)
                 entity_at = findall(_is_entity_axis, axes)
-                (kept_axes, kept_held) = _keep_axis_rows(axes, held, entity_at, kept)
+                (at, rows) = _rows_to_keep(axes, held, entity_at, kept)
+                (kept_axes, kept_held) = _keep_axis_rows(axes, held, at, rows)
                 _record_rows!(
                     group, CheckedDataset(entry.key, dataset_name), kept_axes, kept_held,
                 )
@@ -1316,8 +1295,9 @@ end
 """
 Return the outputs metadata, the axis data, and the `KeyDataset`s of `store`.
 `table` is the `optimizer_stats` table description. Datasets of one entry type, qualifiers,
-and axis signature write each tuple of rows once: the first key, in order of key string,
-holds it, and the datasets of the later keys leave it out (see `_leave_out_shared_rows`).
+and axis signature, with label axes named by their label positions, write each cell once:
+the first key, in order of key string, holds it, and the datasets of the later keys leave
+it out (see `_leave_out_shared_rows`).
 """
 function outputs_metadata(
     model::AbstractOptimizationModel,
@@ -1449,13 +1429,16 @@ end
 # NaN is the fill value and a solver value, so two NaN are the same value.
 _same_value(a::Real, b::Real) = a == b || (isnan(a) && isnan(b))
 
-# A cell that the later key has no row for holds the fill value there and is not compared.
-_same_held_value(a::Real, b::Real, held::Bool) = !held || _same_value(a, b)
+# A cell where the later key has no value holds the fill value there and is not compared.
+# `held` has the dimensions of the values without time, which comes first.
+_differs(a::AbstractArray, b::AbstractArray, held::BitArray, at::CartesianIndex) =
+    held[CartesianIndex(Base.tail(Tuple(at)))] && !_same_value(a[at], b[at])
 
 """
-Throw an `ArgumentError` that names the model, both keys, the row, and the execution when the
-rows of `check` differ between `kept` and `dropped`, the store arrays of the two keys, at a
-cell that the later key has a row for. `i` is the place of the arrays in `store_arrays`.
+Throw an `ArgumentError` that names the model, both keys, both datasets, the cell, the
+execution, and both values when the cells of `check` differ between `kept` and `dropped`, the
+store arrays of the two keys, at a cell where the later key has a value. `i` is the place of
+the arrays in `store_arrays`.
 """
 function _check_shared_values(
     model::String,
@@ -1468,18 +1451,18 @@ function _check_shared_values(
     a = _source_values(check.kept, kept)
     b = _source_values(check.dropped, dropped)
     IS.@assert_op size(a) == size(b)
-    same = broadcast(_same_held_value, a, b, check.held)
-    if all(same)
+    cells = CartesianIndices(a)
+    if !any(at -> _differs(a, b, check.held, at), cells)
         return
     end
-    at = findfirst(!, same)::CartesianIndex
+    at = findfirst(at -> _differs(a, b, check.held, at), cells)::CartesianIndex
     throw(
         ArgumentError(
             "Model $model: keys $(encode_key_as_string(check.kept.key)) and " *
             "$(encode_key_as_string(check.dropped.key)) both hold " *
             "$(_tuple_text(String[r[at[d]] for (r, d) in zip(check.rows, check.dims)])), " *
-            "which the outputs file writes in dataset " *
-            "$(check.dataset) only, but their values differ in execution " *
+            "which the outputs file writes in dataset $(check.dataset) and leaves out of " *
+            "dataset $(check.left_out), but their values differ in execution " *
             "$(_execution(store, i, at)): $(a[at]) and $(b[at]).",
         ),
     )

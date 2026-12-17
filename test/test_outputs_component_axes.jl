@@ -215,8 +215,29 @@ end
         )
         @test names == ["MockComponentType2", "MockComponentType", "name_x"]
         @test IS.get_labels(reg.axes["name_x"]) == ["t1", "t2", "t3"]
-        @test_throws ArgumentError IOM.dataset_axes!(
+        other = IOM.dataset_axes!(
             reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t9"]], "Other",
+        )
+        @test last(other) == "name_x_other"
+        @test IS.get_labels(reg.axes["name_x_other"]) == ["t9"]
+        @test last(
+            IOM.dataset_axes!(
+                reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t9"]], "Other",
+            ),
+        ) == "name_x_other"
+        err = try
+            IOM.dataset_axes!(
+                reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t8"]], "Other",
+            )
+            ""
+        catch e
+            e isa ArgumentError || rethrow()
+            e.msg
+        end
+        @test occursin(
+            "Model m, dataset Other: the label axes name_x and name_x_other already exist " *
+            "with other labels than [\"t8\"]",
+            err,
         )
         @test_throws ArgumentError IOM.dataset_axes!(
             reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"]], "Other",

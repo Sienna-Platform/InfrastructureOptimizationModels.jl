@@ -88,8 +88,8 @@ results that the writer rejects. The check plans the axes of the datasets with a
 or aggregate axis of each entry type that has a dataset of two or more such axes, of cells
 that hold the fill value (a sparse entry, or part rows), or of a label axis, resolving
 labels with `get_system(model)`: it lists each key whose rows do not resolve to axes, and
-each key that holds a tuple of rows of an earlier key, in order of key string, that the
-writer cannot leave out (see `_leave_out_shared_rows`).
+each key that shares rows with an earlier key, in order of key string, that the writer
+cannot leave out (see `_leave_out_shared_rows`).
 """
 function check_output_traits(keys, model)
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
@@ -217,7 +217,7 @@ end
 """
 Return whether the dataset of a split, whose positions are `split[2]`, may hold rows that
 the writer cannot leave out: it has two or more component or aggregate axes, cells that hold
-the fill value, or a label axis, whose labels a dataset that covers its rows must share.
+the fill value, or a label axis, whose cells a dataset that holds its rows may lack.
 """
 function _may_clash(split::Tuple)
     return _entity_axis_count(split[2], split[3]) > 1 ||
