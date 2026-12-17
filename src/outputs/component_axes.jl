@@ -199,6 +199,7 @@ _is_entity_axis(::PlannedLabelAxis) = false
 
 _row_count(axis::PlannedComponentAxis) = size(IS.get_ids(axis.data), 2)
 _row_count(axis::PlannedAggregateAxis) = length(IS.get_labels(axis.data))
+_row_count(axis::PlannedLabelAxis) = length(axis.labels)
 
 """
 Return what tells the row `k` of `axis` apart from the rows of other datasets, as IS compares
@@ -216,6 +217,8 @@ end
 function _row_text(axis::PlannedAggregateAxis, k::Int)
     return "($(repr(IS.get_labels(axis.data)[k]))) with member ids $(_row_key(axis, k))"
 end
+
+_row_text(axis::PlannedLabelAxis, k::Int) = "$(axis.name) $(repr(axis.labels[k]))"
 
 "Return `axis` with only the rows `keep`, in that order."
 function _keep_rows(axis::PlannedComponentAxis, keep::Vector{Int})
@@ -636,29 +639,11 @@ function dataset_axes!(
 end
 
 """
-Return the positions of `index` that are component types. Throw an `ArgumentError` that names
-the model and `dataset_name` when there is none.
-"""
-function entity_positions(reg::AxisRegistry, index::OutputIndex, dataset_name::String)
-    entity_at = findall(_is_component_position, index.positions)
-    if isempty(entity_at)
-        throw(
-            ArgumentError(
-                "Model $(reg.model), dataset $dataset_name: a sparse entry needs a " *
-                "component type among its index positions $(index.positions) to hold " *
-                "its rows.",
-            ),
-        )
-    end
-    return entity_at
-end
-
-"""
 How the writer places the store columns of a sparse key in the values of its dataset: the
 column named `columns[c]` goes to the cell `cells[c]` of an array whose leading dimensions
-have the lengths `shape`, the component rows and then each label axis. A cell that no column
-reaches holds the fill value. `store_rows[c]` is the row of the column `columns[c]` in the
-store array.
+have the lengths `shape`, one per axis of the dataset except the model axes, in order. A
+cell that no column reaches holds the fill value. `store_rows[c]` is the row of the column
+`columns[c]` in the store array.
 """
 struct SparseScatter
     columns::Vector{String}
@@ -668,9 +653,9 @@ struct SparseScatter
 end
 
 "Return the distinct values of `values` in order of first appearance, and the place of each."
-function _first_appearance(values::Vector{String})
-    place_of = Dict{String, Int}()
-    distinct = String[]
+function _first_appearance(values::Vector{T}) where {T}
+    place_of = Dict{T, Int}()
+    distinct = T[]
     places = Int[]
     for value in values
         place = get!(place_of, value) do
@@ -682,59 +667,186 @@ function _first_appearance(values::Vector{String})
     return (distinct, places)
 end
 
+"""
+A column of the component axis of a sparse dataset: its component type name, the ids and
+labels of its distinct entities, and the place among them of the entity of each tuple.
+"""
+struct SparseColumn
+    type::String
+    ids::Vector{Int64}
+    labels::Vector{String}
+    places::Vector{Int}
+end
+
+"""
+Return the `SparseColumn` of a component position of a sparse dataset whose labels, one per
+tuple, are `labels`: a component type, whose labels resolve to ids, or a `PartGroup`, whose
+labels each give a part of an entity.
+"""
+function _sparse_column(
+    reg::AxisRegistry,
+    sys,
+    ::Type{U},
+    labels::Vector{String},
+    dataset_name::String,
+) where {U}
+    (distinct, places) = _first_appearance(labels)
+    (ids, names) = _resolve_labels!(reg, sys, U, distinct, dataset_name)
+    return SparseColumn(string(nameof(U)), ids, names, places)
+end
+
+function _sparse_column(
+    ::AxisRegistry,
+    ::Any,
+    group::PartGroup,
+    labels::Vector{String},
+    ::String,
+)
+    place_of = Dict{Int64, Int}(id => i for (i, id) in enumerate(group.ids))
+    places = Int[place_of[IS.get_id(first(group.rows.rows[l]))] for l in labels]
+    return SparseColumn(string(nameof(group.type)), group.ids, group.labels, places)
+end
+
+"An axis of a sparse dataset and the place on it of each tuple of the dataset."
+struct PlacedAxis
+    axis::PlannedAxis
+    places::Vector{Int}
+end
+
+"""
+Return the component axis of a sparse dataset: a column for each position `entity_at` of
+`positions`, in index order, and a row per distinct tuple of their entities in `tuples`.
+`meaning` adds its entity as the first column.
+"""
 function _plan_sparse_entity_axis!(
     reg::AxisRegistry,
     sys,
     meaning::OutputKeyMeaning,
-    types::Vector{DataType},
-    rows::Vector{Vector{String}},
+    positions::Tuple,
+    entity_at::Vector{Int},
+    tuples::Vector{Vector{String}},
     dataset_name::String,
-    position::Int,
 )
-    ids = Matrix{Int64}(undef, length(types), length(rows))
-    names = Matrix{String}(undef, length(types), length(rows))
-    for (j, U) in enumerate(types)
-        (distinct, places) = _first_appearance(String[row[j] for row in rows])
-        (resolved_ids, resolved_names) =
-            _resolve_labels!(reg, sys, U, distinct, dataset_name)
-        ids[j, :] = resolved_ids[places]
-        names[j, :] = resolved_names[places]
+    columns = SparseColumn[
+        _sparse_column(reg, sys, positions[j], String[t[j] for t in tuples], dataset_name)
+        for j in entity_at
+    ]
+    (rows, row_places) = _first_appearance([
+        Int[column.places[c] for column in columns] for c in eachindex(tuples)
+    ])
+    ids = Matrix{Int64}(undef, length(columns), length(rows))
+    names = Matrix{String}(undef, length(columns), length(rows))
+    for (r, row) in enumerate(rows), (j, column) in enumerate(columns)
+        ids[j, r] = column.ids[row[j]]
+        names[j, r] = column.labels[row[j]]
     end
-    return _planned_component_axis(
+    axis = _planned_component_axis(
         meaning,
-        String[string(nameof(U)) for U in types],
+        String[column.type for column in columns],
         ids,
         names,
-        position,
+        first(entity_at),
     )
+    return PlacedAxis(axis, row_places)
 end
 
 """
-Add the axes of a sparse key to `reg`: one component axis with a column per component type
-of `index` and a row per distinct tuple of their labels in `layout`, then one label axis per
-other position of `index`. `meaning` adds its entity to the component axis as its first
-column. Return the axis names, and the `SparseScatter` that places the store columns in the
-values of the dataset.
+Return the axes that `position`, the `p`-th position of a sparse dataset, adds after the
+component axis, with the place of each tuple of `layout` on them: none for a component type,
+the label axis of the parts for a `PartGroup`, an aggregate axis of the aggregate rows in
+`layout` for `AggregateRows`, and a label axis of the labels of `whole` for a label
+position.
 """
-function dataset_axes!(
-    reg::AxisRegistry,
-    sys,
-    index::OutputIndex,
-    meaning::OutputKeyMeaning,
+_sparse_axes(
+    ::AxisRegistry,
+    ::Any,
+    ::Type,
+    ::Int,
+    ::SparseEntry,
+    ::SparseEntry,
+    ::String,
+) = PlacedAxis[]
+
+function _sparse_axes(
+    ::AxisRegistry,
+    ::Any,
+    group::PartGroup,
+    p::Int,
     layout::SparseEntry,
+    ::SparseEntry,
+    ::String,
+)
+    axis = PlannedLabelAxis(group.rows.axis, group.rows.labels)
+    return PlacedAxis[PlacedAxis(
+        axis,
+        Int[last(group.rows.rows[t[p]]) for t in layout.tuples],
+    )]
+end
+
+function _sparse_axes(
+    reg::AxisRegistry,
+    ::Any,
+    rows::AggregateRows,
+    p::Int,
+    layout::SparseEntry,
+    ::SparseEntry,
     dataset_name::String,
 )
-    entity_at = entity_positions(reg, index, dataset_name)
-    types = DataType[index.positions[j] for j in entity_at]
-    return dataset_axes!(reg, sys, index, meaning, layout, dataset_name, types)
+    (labels, places) = _first_appearance(String[t[p] for t in layout.tuples])
+    axis = _plan_aggregate_axis(reg, rows, labels, dataset_name, p)
+    return PlacedAxis[PlacedAxis(axis, places)]
+end
+
+function _sparse_axes(
+    reg::AxisRegistry,
+    sys,
+    position,
+    p::Int,
+    layout::SparseEntry,
+    whole::SparseEntry,
+    dataset_name::String,
+)
+    (labels, _) = _first_appearance(String[t[p] for t in whole.tuples])
+    place_of = Dict{String, Int}(l => i for (i, l) in enumerate(labels))
+    no_entity = KeyQualifiers(Dict{String, String}())
+    axis = only(_plan_position!(reg, sys, no_entity, position, labels, dataset_name, p))
+    return PlacedAxis[PlacedAxis(axis, Int[place_of[t[p]] for t in layout.tuples])]
 end
 
 """
-The same as `dataset_axes!` for a sparse key, with `types` as the component type of each
-component position of `index`, in index order. Use it for a position whose type is abstract:
-`types` holds the concrete type of its labels. `layout` may be a part of `whole`, the layout
-of the key: a label axis holds the labels of `whole`, so that the parts share it, and the
-store rows of the scatter are the rows of the columns in `whole`.
+Throw an `ArgumentError` that names the model and `dataset_name` when no position of `index`
+gives an axis to hold the rows of a sparse dataset: a component type, a `PartGroup`, or an
+`AggregateRows`.
+"""
+function _check_sparse_rows_axis(
+    reg::AxisRegistry,
+    index::OutputIndex,
+    dataset_name::String,
+)
+    if !any(p -> _is_component_position(p) || _is_aggregate_rows(p), index.positions)
+        throw(
+            ArgumentError(
+                "Model $(reg.model), dataset $dataset_name: a sparse entry needs a " *
+                "component type or aggregate rows among its index positions " *
+                "$(index.positions) to hold its rows.",
+            ),
+        )
+    end
+    return
+end
+
+"""
+Add the axes of a sparse key to `reg`. Return the axis names, and the `SparseScatter` that
+places the store columns of `layout` in the values of the dataset. Each position of `index`
+except time is a concrete component type, a label position, an `AggregateRows`, or a
+`PartGroup`. The component types and the part group share one component axis, with a column
+each in index order and a row per distinct tuple of their entities in `layout`, and
+`meaning` adds its entity as its first column. Then each other position adds an axis, in
+index order: a label axis of the labels of `whole`, an aggregate axis of the aggregate rows
+in `layout`, or the label axis of the parts of the part group. The dataset is dense over its
+axes, and a cell that no tuple reaches holds the fill value. `layout` may be a part of
+`whole`, the layout of the key: the parts of a key share a label axis, and the store rows of
+the scatter are the rows of the columns in `whole`.
 """
 function dataset_axes!(
     reg::AxisRegistry,
@@ -743,18 +855,18 @@ function dataset_axes!(
     meaning::OutputKeyMeaning,
     layout::SparseEntry,
     dataset_name::String,
-    types::Vector{DataType},
     whole::SparseEntry = layout,
 )
     (axes, scatter) =
-        plan_dataset_axes!(reg, sys, index, meaning, layout, dataset_name, types, whole)
+        plan_dataset_axes!(reg, sys, index, meaning, layout, dataset_name, whole)
     names = String[register_planned_axis!(reg, axis, dataset_name) for axis in axes]
     return (names, scatter)
 end
 
 """
-Return the planned axes of a sparse dataset, the component axis and then the label axes, and
-the `SparseScatter` that places the store columns in its values: see `dataset_axes!`.
+Return the planned axes of a sparse dataset, the component axis and then one axis per other
+position, and the `SparseScatter` that places the store columns of `layout` in its values:
+see `dataset_axes!`.
 """
 function plan_dataset_axes!(
     reg::AxisRegistry,
@@ -763,47 +875,36 @@ function plan_dataset_axes!(
     meaning::OutputKeyMeaning,
     layout::SparseEntry,
     dataset_name::String,
-    types::Vector{DataType},
     whole::SparseEntry,
 )
-    entity_at = entity_positions(reg, index, dataset_name)
-    label_at = setdiff(1:length(index.positions), entity_at)
-    row_of = Dict{Vector{String}, Int}()
-    rows = Vector{String}[]
-    cells = Int[]
-    for t in layout.tuples
-        entity = t[entity_at]
+    positions = index.positions
+    entity_at = findall(_is_component_position, positions)
+    placed = PlacedAxis[]
+    if isempty(entity_at)
+        _check_sparse_rows_axis(reg, index, dataset_name)
+        _check_entity_position(reg, meaning, nothing, dataset_name)
+    else
         push!(
-            cells,
-            get!(row_of, entity) do
-                push!(rows, entity)
-                return length(rows)
-            end,
-        )
-    end
-    axes = PlannedAxis[
-        _plan_sparse_entity_axis!(
-        reg, sys, meaning, types, rows, dataset_name, first(entity_at),
-    ),
-    ]
-    no_entity = KeyQualifiers(Dict{String, String}())
-    shape = Int[length(rows)]
-    stride = length(rows)
-    for p in label_at
-        (labels, _) = _first_appearance(String[t[p] for t in whole.tuples])
-        place_of = Dict{String, Int}(l => i for (i, l) in enumerate(labels))
-        places = Int[place_of[t[p]] for t in layout.tuples]
-        append!(
-            axes,
-            _plan_position!(
-                reg, sys, no_entity, index.positions[p], labels, dataset_name, p,
+            placed,
+            _plan_sparse_entity_axis!(
+                reg, sys, meaning, positions, entity_at, layout.tuples, dataset_name,
             ),
         )
-        cells = cells .+ (places .- 1) .* stride
-        stride *= length(labels)
-        push!(shape, length(labels))
+    end
+    for (p, position) in enumerate(positions)
+        append!(placed, _sparse_axes(reg, sys, position, p, layout, whole, dataset_name))
+    end
+    shape = Int[_row_count(x.axis) for x in placed]
+    cells = ones(Int, length(layout.tuples))
+    stride = 1
+    for (x, n) in zip(placed, shape)
+        cells .+= (x.places .- 1) .* stride
+        stride *= n
     end
     row_of_column = Dict{String, Int}(c => i for (i, c) in enumerate(whole.columns))
     store_rows = Int[row_of_column[c] for c in layout.columns]
-    return (axes, SparseScatter(layout.columns, shape, cells, store_rows))
+    return (
+        PlannedAxis[x.axis for x in placed],
+        SparseScatter(layout.columns, shape, cells, store_rows),
+    )
 end

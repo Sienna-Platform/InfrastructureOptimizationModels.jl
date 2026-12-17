@@ -1,11 +1,11 @@
 """
 Return one concrete type per label of an abstract index position of `key`: the type that
 resolves the label to an id. `position` indexes `output_index(key).positions`, and `labels`
-are the labels at that position, one per row of the sparse array that is present, without
-the aggregate rows that `output_aggregate_rows` gives members. Each type must be a concrete
-subtype of the position's abstract type. The writer writes one dataset per combination of
-the concrete types of the abstract positions of a key. A domain package adds a method for
-each key with an abstract position.
+are the distinct labels at that position, without the aggregate rows that
+`output_aggregate_rows` gives members and the part rows that `output_part_rows` gives. Each
+type must be a concrete subtype of the position's abstract type. The writer writes one
+dataset per combination of the concrete types of the abstract positions of a key. A domain
+package adds a method for each key with an abstract position.
 """
 function output_concrete_types(
     model,
@@ -41,8 +41,10 @@ indexes `output_index(key).positions`. At a component position, the rows whose l
 key of `members` go to the dataset named the key string plus `__aggregates`, on an aggregate
 axis named `axis`; the other rows stay component rows, and `output_concrete_types` sees only
 them. At an `AggregatePosition`, every label must be a key of `members`, and the dataset
-keeps the key string as its name. The default has no members. A domain package adds a method
-for each key with aggregate rows.
+keeps the key string as its name. In a sparse entry, the dataset holds the tuples of the
+other component positions on a component axis and the aggregate rows on the aggregate axis,
+dense over the two, with the fill value where a pair has no row. The default has no members.
+A domain package adds a method for each key with aggregate rows.
 """
 function output_aggregate_rows(model, key::OptimizationContainerKey, position::Int)
     return AggregateRows("", Dict{String, Vector{IS.InfrastructureSystemsType}}())
@@ -63,12 +65,14 @@ end
 
 """
 Return the `PartRows` of the index position `position` of `key` in `model`. `position`
-indexes `output_index(key).positions`. At a component position, the rows whose label is a key
-of `rows` go to one dataset per entity type, named the key string plus the entity type name,
-with a component axis of the entities, in the order their rows first appear, and a label
-axis named `axis` with `labels`. A part of an entity that no row gives holds the fill value.
-The other rows stay component rows, and `output_concrete_types` sees only them. The default
-has no rows. A domain package adds a method for each key with part rows.
+indexes `output_index(key).positions`. At a component position, the rows whose label is a
+key of `rows` go to one dataset per entity type, named the key string plus the entity type
+name, with a component axis of the entities, in the order their rows first appear, and a
+label axis named `axis` with `labels`. In a sparse entry, the component axis has a column
+for the entity and one for each other component position, and a row per tuple of them that
+the entry holds. A part of an entity that no row gives holds the fill value. The other rows
+stay component rows, and `output_concrete_types` sees only them. The default has no rows. A
+domain package adds a method for each key with part rows.
 """
 function output_part_rows(model, key::OptimizationContainerKey, position::Int)
     return PartRows("", String[], Dict{String, Tuple{IS.InfrastructureSystemsType, Int}}())
@@ -91,6 +95,9 @@ _is_component_position(::PartGroup) = true
 
 _is_part_group(::PartGroup) = true
 _is_part_group(::Any) = false
+
+_is_aggregate_rows(::AggregateRows) = true
+_is_aggregate_rows(::Any) = false
 
 "An index position whose type is concrete: it names the type of its labels."
 struct ConcretePosition end
@@ -160,13 +167,14 @@ function _position_concrete_types(
             ),
         )
     end
-    for T in types
+    for (label, T) in zip(labels, types)
         if !(isconcretetype(T) && T <: abstract_type)
             throw(
                 ArgumentError(
                     "Model $model_label, key $(encode_key_as_string(key)): " *
-                    "output_concrete_types returned $T at index position $position, which " *
-                    "is not a concrete subtype of $abstract_type.",
+                    "output_concrete_types returned $T for the label \"$label\" at " *
+                    "index position $position, which is not a concrete subtype of " *
+                    "$abstract_type.",
                 ),
             )
         end
@@ -517,87 +525,5 @@ function _concrete_type_groups(types::Vector{DataType})
     return sort!(
         _PositionGroup[([string(nameof(T))], T, rows) for (T, rows) in rows_of];
         by = first,
-    )
-end
-
-"""
-Throw an `ArgumentError` that names the model, `key`, and the labels when the sparse entry
-of `key` has aggregate rows or part rows at the index position `position` of `index`: an
-`AggregatePosition`, `labels` that `output_aggregate_rows` gives members, or `labels` that
-`output_part_rows` gives. The writer writes aggregate rows and part rows of dense entries
-only. `model_label` names the model.
-"""
-function check_sparse_position(
-    model,
-    model_label::String,
-    key::OptimizationContainerKey,
-    index::OutputIndex,
-    position::Int,
-    labels::Vector{String},
-)
-    _check_sparse_position(
-        index.positions[position], model, model_label, key, position, labels,
-    )
-    return
-end
-
-_check_sparse_position(
-    ::Any,
-    ::Any,
-    ::String,
-    ::OptimizationContainerKey,
-    ::Int,
-    ::Vector{String},
-) = nothing
-
-function _check_sparse_position(
-    ::Type,
-    model,
-    model_label::String,
-    key::OptimizationContainerKey,
-    position::Int,
-    labels::Vector{String},
-)
-    rows = output_aggregate_rows(model, key, position)
-    aggregate = String[l for l in labels if haskey(rows.members, l)]
-    if !isempty(aggregate)
-        throw(
-            _sparse_rows_error(
-                model_label,
-                key,
-                position,
-                "has the aggregate rows $aggregate",
-            ),
-        )
-    end
-    parts = output_part_rows(model, key, position)
-    part = String[l for l in labels if haskey(parts.rows, l)]
-    if !isempty(part)
-        throw(_sparse_rows_error(model_label, key, position, "has the part rows $part"))
-    end
-    return
-end
-
-function _check_sparse_position(
-    ::AggregatePosition,
-    ::Any,
-    model_label::String,
-    key::OptimizationContainerKey,
-    position::Int,
-    ::Vector{String},
-)
-    throw(_sparse_rows_error(model_label, key, position, "is an AggregatePosition"))
-end
-
-function _sparse_rows_error(
-    model_label::String,
-    key::OptimizationContainerKey,
-    position::Int,
-    what::String,
-)
-    return ArgumentError(
-        "Model $model_label, key $(encode_key_as_string(key)): index position $position " *
-        "of the sparse entry $what. The outputs writer writes aggregate rows and part " *
-        "rows of dense entries only.",
     )
 end

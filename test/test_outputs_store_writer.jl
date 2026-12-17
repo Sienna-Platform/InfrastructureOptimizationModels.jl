@@ -1871,20 +1871,35 @@ end
         end
     end
 
-    @testset "aggregate rows of a sparse entry fail" begin
+    @testset "aggregate rows of a sparse entry with a label position" begin
         key = IOM.VariableKey(SparseTrancheVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
         (sparse_model, store, _) = _sparse_fixture(key, [("g1", "1"), ("grp", "2")])
         model = AggregateTestModel(
             IOM.get_optimization_container(sparse_model),
             Dict(1 => group_rows),
         )
-        msg = _argument_error_message(mktempdir(), store, 2, model)
-        @test occursin("Model m", msg)
-        @test occursin(IOM.encode_key_as_string(key), msg)
-        @test occursin("\"grp\"", msg)
-        @test occursin("\"grp\"", _check_error_message(model))
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name, name * "__aggregates"]
+        entry = IS.get_model(a, "m")
+        @test IS.get_axis_names(IS.get_dataset(entry, name * "__aggregates")) ==
+              ["execution", "branch_aggregates", "tranche", "horizon"]
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1", "2"]
+        written = last(collect(values(store.variables[key])))
+        (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
+        @test size(vals) == (3, 2, 1, 2)
+        @test vals[:, 2, 1, 2] == collect(written["grp__2", :])
+        @test all(isnan, vals[:, 1, 1, :])
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test vals[:, 1, 1, 2] == collect(written["g1__1", :])
+        @test all(isnan, vals[:, 2, 1, :])
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+    end
 
+    @testset "aggregate position of a sparse entry" begin
         key = IOM.VariableKey(SubnetworkVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
         (sparse_model, store, _) = _sparse_fixture(key, [("101",), ("201",)])
         rows = _aggregate_rows(
             "subnetworks",
@@ -1895,11 +1910,15 @@ end
             IOM.get_optimization_container(sparse_model),
             Dict(1 => rows),
         )
-        msg = _argument_error_message(mktempdir(), store, 2, model)
-        @test occursin("Model m", msg)
-        @test occursin(IOM.encode_key_as_string(key), msg)
-        @test occursin("AggregatePosition", msg)
-        @test occursin("AggregatePosition", _check_error_message(model))
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [name]
+        @test IS.get_axis_names(IS.get_dataset(IS.get_model(a, "m"), name)) ==
+              ["execution", "subnetworks", "horizon"]
+        written = last(collect(values(store.variables[key])))
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test vals[:, 1, 2] == collect(written["101", :])
+        @test vals[:, 2, 2] == collect(written["201", :])
+        @test isnothing(IOM.check_output_traits(model))
     end
 end
 
@@ -2147,8 +2166,9 @@ end
         end
     end
 
-    @testset "part rows of a sparse entry fail" begin
+    @testset "part rows of a sparse entry with a label position" begin
         sparse_key = IOM.VariableKey(SparseTrancheVariable, MockComponentType)
+        sparse_name = IOM.encode_key_as_string(sparse_key)
         (sparse_model, store, _) =
             _sparse_fixture(sparse_key, [("g1", "1"), ("T1_winding_1", "2")])
         model = AggregateTestModel(
@@ -2156,11 +2176,21 @@ end
             no_rows,
             Dict(1 => _winding_rows()),
         )
-        msg = _argument_error_message(mktempdir(), store, 2, model)
-        @test occursin("Model m", msg)
-        @test occursin(IOM.encode_key_as_string(sparse_key), msg)
-        @test occursin("part rows [\"T1_winding_1\"]", msg)
-        @test occursin("\"T1_winding_1\"", _check_error_message(model))
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        part = sparse_name * "__MockTransformer3W"
+        @test _dataset_names(a) == [sparse_name, part]
+        @test IS.get_axis_names(IS.get_dataset(IS.get_model(a, "m"), part)) ==
+              ["execution", "MockTransformer3W", "winding", "tranche", "horizon"]
+        tranche = IS.get_labels(IS.get_axis(a, "m", "tranche"))
+        @test sort(tranche) == ["1", "2"]
+        written = last(collect(values(store.variables[sparse_key])))
+        (vals, _) = IS.read_dataset(a, "m", part)
+        @test size(vals) == (3, 2, 3, 1, 2)
+        j = findfirst(==("2"), tranche)
+        @test vals[:, j, 1, 1, 2] == collect(written["T1_winding_1__2", :])
+        @test count(!isnan, vals[1, :, :, 1, 2]) == 1
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
     end
 end
 
@@ -2474,5 +2504,443 @@ end
         @test occursin("the tuple [(\"o1\") with ids [201]; (\"g2\") with ids [2]]", msg)
         @test occursin("execution 2", msg)
         @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+end
+
+abstract type AbstractMockBranch <: IS.InfrastructureSystemsComponent end
+
+# A branch with a name and an id, for the monitored rows and the aggregate members of a
+# monitored position.
+struct MockLine <: AbstractMockBranch
+    name::String
+    internal::IS.InfrastructureSystemsInternal
+end
+MockLine(name::String, id::Int) =
+    MockLine(name, IS.InfrastructureSystemsInternal(; id = id))
+IOM.resolve_ids_and_names(::MockSystem, ::Type{MockLine}, labels::Vector{String}) =
+    ([800 + parse(Int, l[end:end]) for l in labels], labels)
+
+# Indexed (outage, monitored branch, time), as POM's security-constrained branch entries
+# are.
+struct MonitoredFlowVariable <: IOM.VariableType end
+IOM.output_unit_system(::Type{MonitoredFlowVariable}) = IS.SU
+IOM.quantity_kind(::Type{MonitoredFlowVariable}) = "ActivePower"
+for U in (MockKeyU1, MockKeyU2)
+    @eval IOM.output_index(::IOM.VariableKey{MonitoredFlowVariable, $U}) =
+        IOM.OutputIndex((AbstractMockOutage, AbstractMockBranch), 3)
+end
+
+# An outage with an odd number is a `MockOutageA`, any other a `MockOutageB`.
+function _numbered_outage_type(label::String)
+    if isodd(parse(Int, label[end:end]))
+        return MockOutageA
+    end
+    return MockOutageB
+end
+
+# A monitored label that starts with "L" is a line. Any other label gets a type that is not
+# a branch, which the writer rejects.
+function _monitored_type(label::String)
+    if startswith(label, "L")
+        return MockLine
+    end
+    return MockTransformer3W
+end
+
+function IOM.output_concrete_types(
+    ::AggregateTestModel,
+    ::IOM.VariableKey{MonitoredFlowVariable, U},
+    position::Int,
+    labels::Vector{String},
+) where {U}
+    if position == 1
+        return DataType[_numbered_outage_type(l) for l in labels]
+    end
+    return DataType[_monitored_type(l) for l in labels]
+end
+
+"""
+Return a model whose container holds each sparse key of `tuples_by_key` over its tuples, and
+whose `output_aggregate_rows` and `output_part_rows` give `rows` and `parts`; and a decision
+store with the values `value(key, store column, execution)`.
+"""
+function _monitored_fixture(
+    tuples_by_key::Vector{<:Pair};
+    rows::Dict{Int, IOM.AggregateRows} = Dict{Int, IOM.AggregateRows}(),
+    parts::Dict{Int, IOM.PartRows} = Dict{Int, IOM.PartRows}(),
+    value::Function = _same_row_values,
+)
+    container = mock_output_container(1:3)
+    labels_by_key = [
+        key => _add_sparse_key!(container, key, tuples) for (key, tuples) in tuples_by_key
+    ]
+    return (AggregateTestModel(container, rows, parts), _rows_store(labels_by_key, value))
+end
+
+@testset "Outputs writer sparse aggregate rows and part rows" begin
+    k1 = IOM.VariableKey(MonitoredFlowVariable, MockKeyU1)
+    k2 = IOM.VariableKey(MonitoredFlowVariable, MockKeyU2)
+    (n1, n2) = (IOM.encode_key_as_string(k1), IOM.encode_key_as_string(k2))
+    group = Dict(
+        2 => _aggregate_rows(
+            "branch_aggregates",
+            "grp" => [MockLine("L2", 802), MockAggregateMember(902)],
+        ),
+    )
+    two_groups = Dict(
+        2 => _aggregate_rows(
+            "branch_aggregates",
+            "grp" => [MockLine("L2", 802), MockAggregateMember(902)],
+            "grp2" => [MockAggregateMember(903)],
+        ),
+    )
+
+    @testset "sparse part rows" begin
+        (model, store) = _monitored_fixture(
+            [
+                k1 => [
+                    ("o1", "T1_winding_1"),
+                    ("o1", "T1_winding_2"),
+                    ("o2", "T1_winding_3"),
+                    ("o1", "L1"),
+                ],
+            ];
+            parts = Dict(2 => _winding_rows()),
+        )
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [
+            n1 * "__MockOutageA__MockLine",
+            n1 * "__MockOutageA__MockTransformer3W",
+            n1 * "__MockOutageB__MockTransformer3W",
+        ]
+        entry = IS.get_model(a, "m")
+        for (type, outage, id, present) in
+            (("MockOutageA", "o1", 201, [1, 2]), ("MockOutageB", "o2", 302, [3]))
+            name = n1 * "__" * type * "__MockTransformer3W"
+            axis = type * "__MockTransformer3W"
+            dataset = IS.get_dataset(entry, name)
+            @test IS.get_axis_names(dataset) == ["execution", axis, "winding", "horizon"]
+            @test IS.component_column_types(entry, dataset) == [[type, "MockTransformer3W"]]
+            data = IS.read_axis_data(a, "m", axis)
+            @test IS.get_labels(data) == reshape([outage, "T1"], 2, 1)
+            @test IS.get_ids(data) == reshape([id, 701], 2, 1)
+            (vals, _) = IS.read_dataset(a, "m", name)
+            @test size(vals) == (3, 3, 1, 2)
+            for k in 1:3, e in 1:2
+                if k in present
+                    @test vals[:, k, 1, e] == _row_values("$(outage)__T1_winding_$k", e)
+                else
+                    @test all(isnan, vals[:, k, 1, e])
+                end
+            end
+        end
+        @test IS.get_labels(IS.get_axis(a, "m", "winding")) == _WINDINGS
+        (vals, _) = IS.read_dataset(a, "m", n1 * "__MockOutageA__MockLine")
+        @test vals[:, 1, 2] == _row_values("o1__L1", 2)
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+    end
+
+    @testset "sparse aggregate rows" begin
+        (model, store) = _monitored_fixture(
+            [k1 => [("o1", "grp"), ("o2", "grp"), ("o1", "L1")]];
+            rows = group,
+        )
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [
+            n1 * "__MockOutageA__MockLine",
+            n1 * "__MockOutageA__aggregates",
+            n1 * "__MockOutageB__aggregates",
+        ]
+        entry = IS.get_model(a, "m")
+        for (type, outage, id) in (("MockOutageA", "o1", 201), ("MockOutageB", "o2", 302))
+            name = n1 * "__" * type * "__aggregates"
+            @test IS.get_axis_names(IS.get_dataset(entry, name)) ==
+                  ["execution", type, "branch_aggregates", "horizon"]
+            data = IS.read_axis_data(a, "m", type)
+            @test IS.get_labels(data) == reshape([outage], 1, 1)
+            @test IS.get_ids(data) == reshape([id], 1, 1)
+            (vals, _) = IS.read_dataset(a, "m", name)
+            @test size(vals) == (3, 1, 1, 2)
+            for e in 1:2
+                @test vals[:, 1, 1, e] == _row_values("$(outage)__grp", e)
+            end
+        end
+        data = IS.read_axis_data(a, "m", "branch_aggregates")
+        @test IS.get_labels(data) == ["grp"]
+        @test IS.get_member_ids(data, 1) == [802, 902]
+        @test IS.get_member_types(data, 1) == ["MockLine", "MockAggregateMember"]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+    end
+
+    @testset "a sparse aggregate dataset holds the fill value where a pair has no row" begin
+        (model, store) =
+            _monitored_fixture([k1 => [("o1", "grp"), ("o3", "grp2")]]; rows = two_groups)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        name = n1 * "__MockOutageA__aggregates"
+        @test _dataset_names(a) == [name]
+        @test IS.get_labels(IS.read_axis_data(a, "m", "MockOutageA")) == ["o1" "o3"]
+        @test IS.get_labels(IS.read_axis_data(a, "m", "branch_aggregates")) ==
+              ["grp", "grp2"]
+        (vals, _) = IS.read_dataset(a, "m", name)
+        @test size(vals) == (3, 2, 2, 2)
+        for e in 1:2
+            @test vals[:, 1, 1, e] == _row_values("o1__grp", e)
+            @test vals[:, 2, 2, e] == _row_values("o3__grp2", e)
+        end
+        @test all(isnan, vals[:, 2, 1, :])
+        @test all(isnan, vals[:, 1, 2, :])
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "aggregate rows and part rows at one position give separate datasets" begin
+        (model, store) = _monitored_fixture(
+            [k1 => [("o1", "grp"), ("o1", "T1_winding_2"), ("o1", "L1")]];
+            rows = group,
+            parts = Dict(2 => _winding_rows()),
+        )
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [
+            n1 * "__MockOutageA__MockLine",
+            n1 * "__MockOutageA__MockTransformer3W",
+            n1 * "__MockOutageA__aggregates",
+        ]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "sparse aggregate rows shared by two keys" begin
+        tuples = [k1 => [("o1", "grp"), ("o1", "L1")], k2 => [("o1", "grp"), ("o2", "grp")]]
+        (model, store) = _monitored_fixture(tuples; rows = group)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [
+            n1 * "__MockOutageA__MockLine",
+            n1 * "__MockOutageA__aggregates",
+            n2 * "__MockOutageB__aggregates",
+        ]
+        (vals, _) = IS.read_dataset(a, "m", n1 * "__MockOutageA__aggregates")
+        @test vals[:, 1, 1, 2] == _row_values("o1__grp", 2)
+        (vals, _) = IS.read_dataset(a, "m", n2 * "__MockOutageB__aggregates")
+        @test size(vals) == (3, 1, 1, 2)
+        @test vals[:, 1, 1, 2] == _row_values("o2__grp", 2)
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+
+        dir = mktempdir()
+        (model, store) = _monitored_fixture(
+            tuples;
+            rows = group,
+            value = _differing_values(k2, "o1__grp", 2),
+        )
+        msg = _argument_error_message(dir, store, 2, model)
+        @test occursin(n1, msg)
+        @test occursin(n2, msg)
+        @test occursin(n1 * "__MockOutageA__aggregates", msg)
+        @test occursin("(\"grp\") with member ids [802, 902]", msg)
+        @test occursin("execution 2", msg)
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+
+    @testset "sparse aggregate rows that two keys share in part fail before the solve" begin
+        (model, store) = _monitored_fixture(
+            [
+                k1 => [("o1", "grp")],
+                k2 => [("o1", "grp"), ("o1", "grp2"), ("o3", "grp")],
+            ];
+            rows = two_groups,
+        )
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m:", write_msg)
+        check_msg = _check_error_message(model)
+        @test occursin("Model AggregateTestModel:", check_msg)
+        for msg in (write_msg, check_msg)
+            @test occursin("dataset $(n1)__MockOutageA__aggregates of key $n1", msg)
+            @test occursin("dataset $(n2)__MockOutageA__aggregates of key $n2", msg)
+            @test occursin(
+                "the tuple [(\"o1\") with ids [201]; (\"grp\") with member ids [802, 902]]",
+                msg,
+            )
+        end
+    end
+
+    @testset "rows that split off at two positions of a sparse entry fail" begin
+        rows = Dict(
+            1 => _aggregate_rows("outage_aggregates", "oagg" => [MockAggregateMember(904)]),
+            2 => group[2],
+        )
+        (model, store) = _monitored_fixture([k1 => [("oagg", "grp"), ("o1", "L1")]]; rows)
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m,", write_msg)
+        for msg in (write_msg, _check_error_message(model))
+            @test occursin(n1, msg)
+            @test occursin("index positions [1, 2] have aggregate rows or part rows", msg)
+        end
+    end
+
+    @testset "check_output_traits reaches sparse splits" begin
+        t1 = MockTransformer3W("T1", 701)
+        parts = Dict(
+            2 => _part_rows(
+                "winding",
+                "T1_winding_1" => (t1, 1),
+                "T1_winding_2" => (t1, 2),
+            ),
+        )
+        (model, store) = _monitored_fixture(
+            [
+                k1 => [
+                    ("o1", "T1_winding_1"),
+                    ("o1", "T1_winding_2"),
+                    ("o1", "T1_winding_3"),
+                    ("o1", "grp"),
+                ],
+            ];
+            rows = group,
+            parts = parts,
+        )
+        check_msg = _check_error_message(model)
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m,", write_msg)
+        for msg in (check_msg, write_msg)
+            @test occursin(n1, msg)
+            @test occursin("\"T1_winding_3\"", msg)
+            @test occursin("AbstractMockBranch", msg)
+        end
+    end
+
+    @testset "a failing meaning is reported once and an unresolved label on its own" begin
+        failing = IOM.VariableKey(SharedRowsVariable, MockKeyU1, "zz")
+        model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
+        _register_dense_keys!(model, _grid_store([failing => (["o1"], ["g1"])]))
+        msg = _check_error_message(model)
+        meaning =
+            "No output_key_meaning method for key " * IOM.encode_key_as_string(failing)
+        @test length(findall(meaning, msg)) == 1
+        @test !occursin("cannot leave out", msg)
+
+        unresolved = IOM.VariableKey(SharedRowsVariable, MockKeyU1)
+        model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
+        _register_dense_keys!(model, _grid_store([unresolved => (["ox"], ["g1"])]))
+        msg = _check_error_message(model)
+        @test occursin(IOM.encode_key_as_string(unresolved), msg)
+        @test occursin("cannot resolve the MockOutageAttribute labels", msg)
+        @test !occursin("cannot leave out", msg)
+    end
+
+    @testset "a later row on a fill cell of an earlier aggregate grid fails" begin
+        # The grid of `k1` covers (o3, grp) without a row there.
+        (model, store) = _monitored_fixture(
+            [k1 => [("o1", "grp"), ("o3", "grp2")], k2 => [("o3", "grp")]];
+            rows = two_groups,
+        )
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m:", write_msg)
+        check_msg = _check_error_message(model)
+        @test occursin("Model AggregateTestModel:", check_msg)
+        for msg in (write_msg, check_msg)
+            @test occursin(
+                "dataset $(n2)__MockOutageA__aggregates of key $n2 holds the tuple " *
+                "[(\"o3\") with ids [203]; (\"grp\") with member ids [802, 902]]",
+                msg,
+            )
+            @test occursin(
+                "the grid of dataset $(n1)__MockOutageA__aggregates of key $n1 covers " *
+                "without a row there",
+                msg,
+            )
+            @test !occursin("values differ", msg)
+        end
+    end
+
+    @testset "a later part on a fill cell of an earlier part grid fails" begin
+        (model, store) = _monitored_fixture(
+            [
+                k1 => [("o1", "T1_winding_1"), ("o1", "T1_winding_2")],
+                k2 => [("o1", "T1_winding_3")],
+            ];
+            parts = Dict(2 => _winding_rows()),
+        )
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        check_msg = _check_error_message(model)
+        for msg in (write_msg, check_msg)
+            @test occursin(
+                "dataset $(n2)__MockOutageA__MockTransformer3W of key $n2 holds the " *
+                "tuple [(\"o1\", \"T1\") with ids [201, 701]; winding \"tertiary\"]",
+                msg,
+            )
+            @test occursin(
+                "the grid of dataset $(n1)__MockOutageA__MockTransformer3W of key $n1 " *
+                "covers without a row there",
+                msg,
+            )
+        end
+    end
+
+    @testset "a fill cell of a left-out row is not compared" begin
+        tuples = [
+            k1 => [("o1", "T1_winding_1"), ("o1", "T1_winding_2"), ("o1", "T1_winding_3")],
+            k2 => [("o1", "T1_winding_1"), ("o1", "T1_winding_2")],
+        ]
+        parts = Dict(2 => _winding_rows())
+        (model, store) = _monitored_fixture(tuples; parts = parts)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [n1 * "__MockOutageA__MockTransformer3W"]
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+
+        dir = mktempdir()
+        (model, store) = _monitored_fixture(
+            tuples;
+            parts = parts,
+            value = _differing_values(k2, "o1__T1_winding_2", 2),
+        )
+        msg = _argument_error_message(dir, store, 2, model)
+        @test occursin("(\"o1\", \"T1\") with ids [201, 701]", msg)
+        @test occursin("execution 2", msg)
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+
+    @testset "an emulation store writes a sparse aggregate dataset" begin
+        tuples =
+            [k1 => [("o1", "grp"), ("o3", "grp2"), ("o1", "L1")], k2 => [("o1", "grp")]]
+        (model, _) = _monitored_fixture(tuples; rows = two_groups)
+        emulation_row(label::String) = [sum(Int, label) + 10.0 * t for t in 1:4]
+        function emulation_store(differ::Bool)
+            store = IOM.EmulationModelStore()
+            for (key, key_tuples) in tuples
+                labels = sort!(String[join(t, "__") for t in key_tuples])
+                data = permutedims(reduce(hcat, [emulation_row(l) for l in labels]))
+                if differ && key == k2
+                    data[1, 3] += 1.0
+                end
+                IOM.set_dataset!(
+                    store.data_container,
+                    key,
+                    IOM.InMemoryDataset(DenseAxisArray(data, labels, 1:4)),
+                )
+            end
+            for i in 1:4
+                store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+            end
+            return store
+        end
+        a = IS.open_outputs_reader(
+            _test_write(mktempdir(), emulation_store(false), 4; model = model),
+        )
+        name = n1 * "__MockOutageA__aggregates"
+        @test _dataset_names(a) == [n1 * "__MockOutageA__MockLine", name]
+        (vals, axes) = IS.read_dataset(a, "m", name)
+        @test axes == ["branch_aggregates", "MockOutageA", "time"]
+        @test size(vals) == (2, 2, 4)
+        @test vals[1, 1, :] == emulation_row("o1__grp")
+        @test vals[2, 2, :] == emulation_row("o3__grp2")
+        @test all(isnan, vals[2, 1, :])
+        @test all(isnan, vals[1, 2, :])
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+
+        msg = _argument_error_message(mktempdir(), emulation_store(true), 4, model)
+        @test occursin(name, msg)
+        @test occursin("(\"grp\") with member ids [802, 902]", msg)
+        @test occursin("execution 3", msg)
     end
 end
