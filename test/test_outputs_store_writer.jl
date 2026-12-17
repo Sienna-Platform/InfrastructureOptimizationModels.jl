@@ -139,6 +139,7 @@ AggregateTestModel(rows::Dict{Int, IOM.AggregateRows}, parts::Dict{Int, IOM.Part
 
 IOM.get_optimization_container(m::AggregateTestModel) = m.container
 IOM.output_document_check(::AggregateTestModel) = _noop_check
+IOM.get_system(::AggregateTestModel) = MockSystem()
 
 function IOM.output_aggregate_rows(
     m::AggregateTestModel,
@@ -2226,6 +2227,46 @@ end
 "Return the name of the first component or aggregate axis of the dataset `name` of `entry`."
 _entity_axis_name(entry, name::String) = IS.get_axis_names(IS.get_dataset(entry, name))[2]
 
+# The values of the cell (`outage`, `component`) in execution `e`: the same in every key that
+# holds it.
+_cell_values(outage::String, component::String, e::Int) =
+    [100.0 * e + 10.0 * t + sum(Int, outage) + 0.5 * sum(Int, component) for t in 1:3]
+
+"""
+Return a decision store that holds each key of `grids`, `key => (outages, components)`, over
+those labels and three time steps, with the values of `_cell_values`. The cell `differ`,
+`(key, outage, component, execution)`, gets 1 added.
+"""
+function _grid_store(grids::Vector{<:Pair}, differ::Tuple = ())
+    store = IOM.DecisionModelStore()
+    for (key, (outages, components)) in grids
+        store.variables[key] = IOM.OrderedDict(
+            t => _grid_array(key, outages, components, e, differ) for
+            (e, t) in enumerate((DateTime(2024, 1, 1), DateTime(2024, 1, 2)))
+        )
+    end
+    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    return store
+end
+
+function _grid_array(
+    key,
+    outages::Vector{String},
+    components::Vector{String},
+    e::Int,
+    differ,
+)
+    data = Array{Float64}(undef, length(outages), length(components), 3)
+    for (i, o) in enumerate(outages), (j, g) in enumerate(components)
+        data[i, j, :] = _cell_values(o, g, e)
+        if (key, o, g, e) == differ
+            data[i, j, :] .+= 1.0
+        end
+    end
+    return DenseAxisArray(data, outages, components, 1:3)
+end
+
 @testset "Outputs writer shared rows" begin
     u1 = IOM.VariableKey(SharedRowsVariable, MockKeyU1)
     u2 = IOM.VariableKey(SharedRowsVariable, MockKeyU2)
@@ -2374,30 +2415,64 @@ _entity_axis_name(entry, name::String) = IS.get_axis_names(IS.get_dataset(entry,
         @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
-    # The writer leaves out rows of datasets with one component or aggregate axis only. IS
-    # rejects datasets with two such axes that share a row at both.
-    @testset "dense keys that share a row at both component axes fail" begin
-        function dense_store(first_labels, second_labels)
-            store = IOM.DecisionModelStore()
-            store.variables[u1] = _test_executions(first_labels..., 3)
-            store.variables[u2] = _test_executions(second_labels..., 3)
-            store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-            store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-            return store
+    # Dense keys over an outage axis and a component axis: the writer leaves out a row of the
+    # later key when the earlier keys hold every tuple it forms with the other axis.
+    @testset "a dense key leaves out an outage that an earlier key holds whole" begin
+        store = _grid_store([
+            u1 => (["o1"], ["g1", "g2"]),
+            u2 => (["o1", "o2"], ["g1", "g2"]),
+        ])
+        model = AggregateTestModel(no_rows)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [n1, n2]
+        entry = IS.get_model(a, "m")
+        (outages, components) = IS.get_axis_names(IS.get_dataset(entry, n2))[2:3]
+        @test IS.get_labels(IS.read_axis_data(a, "m", outages)) == reshape(["o2"], 1, 1)
+        @test IS.get_labels(IS.read_axis_data(a, "m", components)) == ["g1" "g2"]
+        (vals, _) = IS.read_dataset(a, "m", n2)
+        @test size(vals) == (3, 2, 1, 2)
+        for (j, g) in enumerate(["g1", "g2"]), e in 1:2
+            @test vals[:, j, 1, e] == _cell_values("o2", g, e)
         end
-        store = dense_store((["o1"], ["g1", "g2"]), (["o1", "o2"], ["g1"]))
-        msg = _argument_error_message(mktempdir(), store, 2, AggregateTestModel(no_rows))
-        @test occursin("model m", msg)
-        @test occursin(n1, msg)
-        @test occursin(n2, msg)
-        @test occursin("share a row", msg)
-        @test occursin("\"o1\"", msg)
-        @test occursin("\"g1\"", msg)
-        store = dense_store((["o1"], ["g1"]), (["o1"], ["g2"]))
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+        store = _grid_store([u1 => (["o1"], ["g1"]), u2 => (["o1"], ["g2"])])
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = AggregateTestModel(no_rows)),
         )
         @test _dataset_names(a) == [n1, n2]
         @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "dense keys that share part of an outage fail before the solve" begin
+        store = _grid_store([u1 => (["o1"], ["g1"]), u2 => (["o1", "o2"], ["g1", "g2"])])
+        model = AggregateTestModel(no_rows)
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin("Model m:", write_msg)
+        check_msg = _check_error_message(model)
+        @test occursin("Model AggregateTestModel:", check_msg)
+        for msg in (write_msg, check_msg)
+            @test occursin(n1, msg)
+            @test occursin(n2, msg)
+            @test occursin(
+                "the tuple [(\"o1\") with ids [201]; (\"g1\") with ids [1]]",
+                msg,
+            )
+        end
+    end
+
+    @testset "the values of a left-out outage must agree" begin
+        dir = mktempdir()
+        store = _grid_store(
+            [u1 => (["o1"], ["g1", "g2"]), u2 => (["o1", "o2"], ["g1", "g2"])],
+            (u2, "o1", "g2", 2),
+        )
+        msg = _argument_error_message(dir, store, 2, AggregateTestModel(no_rows))
+        @test occursin("Model m:", msg)
+        @test occursin(n1, msg)
+        @test occursin(n2, msg)
+        @test occursin("the tuple [(\"o1\") with ids [201]; (\"g2\") with ids [2]]", msg)
+        @test occursin("execution 2", msg)
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 end

@@ -280,25 +280,31 @@ end
 _value_dims(source::ValueSource) =
     filter(!=(source.time), collect(1:length(source.selection.rows)))
 
-"Return `source` with only the rows `rows` of the dimension `dim` of what it takes."
-function _take_rows(source::ValueSource, dim::Int, rows::Vector{Int})
+"""
+Return `source` with only the rows `rows[i]` of the dimension `dims[i]` of what it takes, for
+each `i`.
+"""
+function _take_rows(source::ValueSource, dims::Vector{Int}, rows::Vector{Vector{Int}})
     selected = copy(source.selection.rows)
-    selected[dim] = _compose_rows(selected[dim], rows)
+    for (dim, r) in zip(dims, rows)
+        selected[dim] = _compose_rows(selected[dim], r)
+    end
     return ValueSource(source.key, source.time, PositionSelection(selected), source.layout)
 end
 
 """
-A check that the store holds the same values at the rows that two keys share. `dropped` takes
-the rows that the dataset of a later key leaves out, and `kept` the same rows, in the same
-order, of the dataset `dataset`, which holds them. `rows` names each row, and `dim` is the
-dimension of the rows in what `_source_values` returns.
+A check that the store holds the same values at the tuples of rows that two keys share.
+`dropped` takes the tuples that the dataset of a later key leaves out, and `kept` the same
+tuples, in the same order, of the dataset `dataset`, which holds them. For each component or
+aggregate axis, `rows` names the rows that `dropped` takes, and `dims` is the dimension of the
+axis in what `_source_values` returns.
 """
 struct SharedRowCheck{K, D}
     kept::ValueSource{K}
     dropped::ValueSource{D}
     dataset::String
-    rows::Vector{String}
-    dim::Int
+    rows::Vector{Vector{String}}
+    dims::Vector{Int}
 end
 
 """
@@ -633,18 +639,138 @@ function _concrete_splits(
     return sort!(splits; by = first)
 end
 
-"""
-The datasets written so far that share an entry type, qualifiers, and axis signature, and have
-one component or aggregate axis: each dataset with the dimension of that axis in its values,
-and the dataset and axis row that hold each row, by the row key of `_row_key`.
-"""
-struct SharedRowGroup
-    written::Vector{Tuple{KeyDataset, Int}}
-    holder::Dict{Vector{Int64}, Tuple{Int, Int}}
+"A dataset written so far, and the dimension of each of its component and aggregate axes in its values."
+struct WrittenDataset
+    dataset::KeyDataset
+    dims::Vector{Int}
 end
 
-SharedRowGroup() =
-    SharedRowGroup(Tuple{KeyDataset, Int}[], Dict{Vector{Int64}, Tuple{Int, Int}}())
+_written_key(written::WrittenDataset) = written.dataset.source.key
+_written_key(key::OptimizationContainerKey) = key
+
+"""
+The datasets so far that share an entry type, qualifiers, and axis signature: for each one,
+what the caller keeps of it, and the axis row of each row key (see `_row_key`) of each of its
+component and aggregate axes. No two of them hold the same tuple of rows.
+"""
+struct SharedRowGroup{W}
+    written::Vector{W}
+    rows::Vector{Vector{Dict{Vector{Int64}, Int}}}
+end
+
+SharedRowGroup{W}() where {W} =
+    SharedRowGroup{W}(W[], Vector{Vector{Dict{Vector{Int64}, Int}}}())
+
+"Add `written`, whose component and aggregate axes are `axes`, to `group`."
+function _record_rows!(
+    group::SharedRowGroup{W},
+    written::W,
+    axes::Vector{PlannedAxis},
+) where {W}
+    push!(group.written, written)
+    push!(
+        group.rows,
+        [Dict(_row_key(axis, k) => k for k in 1:_row_count(axis)) for axis in axes],
+    )
+    return
+end
+
+"""
+The tuples of rows of a later dataset that the dataset `written` of a group holds: for each
+component or aggregate axis, the rows of the later dataset, and the same rows in `written`.
+The tuples are every combination of those rows.
+"""
+struct SharedTuples
+    written::Int
+    rows::Vector{Vector{Int}}
+    held::Vector{Vector{Int}}
+end
+
+"""
+Return the rows of each of `axes`, the component and aggregate axes of a later dataset of
+`key`, that the dataset keeps, and the `SharedTuples` of each dataset of `group` that holds
+some of its tuples. A row is left out when the datasets of `group` hold every tuple that it
+forms with the rows of the other axes. Throw an `ArgumentError` that names the model, both
+keys, and the tuple when a dataset of `group` holds a tuple of rows that are all kept.
+"""
+function _leave_out_shared_rows(
+    group::SharedRowGroup,
+    axes::Vector{PlannedAxis},
+    model_label::String,
+    key::OptimizationContainerKey,
+)
+    counts = Int[_row_count(axis) for axis in axes]
+    shared = SharedTuples[]
+    for (w, held_rows) in enumerate(group.rows)
+        tuples = _shared_tuples(w, held_rows, axes)
+        if all(!isempty, tuples.rows)
+            push!(shared, tuples)
+        end
+    end
+    if isempty(shared)
+        return ([collect(1:c) for c in counts], shared)
+    end
+    # The datasets of a group hold disjoint tuples, so the tuples held of a row add up.
+    covered = [zeros(Int, c) for c in counts]
+    for tuples in shared
+        sizes = length.(tuples.rows)
+        for p in eachindex(axes)
+            covered[p][tuples.rows[p]] .+= _product_except(sizes, p)
+        end
+    end
+    kept = [findall(<(_product_except(counts, p)), covered[p]) for p in eachindex(axes)]
+    for tuples in shared
+        remaining = [intersect(tuples.rows[p], kept[p]) for p in eachindex(axes)]
+        if all(!isempty, remaining)
+            text = _tuple_text(axes, Int[first(r) for r in remaining])
+            throw(
+                ArgumentError(
+                    "Model $model_label: keys " *
+                    "$(encode_key_as_string(_written_key(group.written[tuples.written]))) " *
+                    "and $(encode_key_as_string(key)) both hold $text. The " *
+                    "outputs file leaves out a row of the later key only when the earlier " *
+                    "keys hold every tuple that the row forms with the rows of its other " *
+                    "component and aggregate axes.",
+                ),
+            )
+        end
+    end
+    return (kept, shared)
+end
+
+function _shared_tuples(
+    w::Int,
+    held_rows::Vector{Dict{Vector{Int64}, Int}},
+    axes::Vector{PlannedAxis},
+)
+    rows = [Int[] for _ in axes]
+    held = [Int[] for _ in axes]
+    for (p, axis) in enumerate(axes)
+        for k in 1:_row_count(axis)
+            row = _row_key(axis, k)
+            if haskey(held_rows[p], row)
+                push!(rows[p], k)
+                push!(held[p], held_rows[p][row])
+            end
+        end
+    end
+    return SharedTuples(w, rows, held)
+end
+
+_product_except(sizes::Vector{Int}, p::Int) =
+    prod(sizes[q] for q in eachindex(sizes) if q != p; init = 1)
+
+"Return the text of the tuple of the row `rows[p]` of each of `axes`: a row for one axis."
+function _tuple_text(axes::Vector{PlannedAxis}, rows::Vector{Int})
+    return _tuple_text(String[_row_text(axis, k) for (axis, k) in zip(axes, rows)])
+end
+
+function _tuple_text(parts::Vector{String})
+    if isone(length(parts))
+        return "the row $(only(parts))"
+    end
+    return "the tuple [$(join(parts, "; "))]"
+end
 
 "Add the axes of `plan` to `reg`. Return its `KeyDataset`."
 function _register_dataset!(
@@ -667,97 +793,72 @@ end
 """
 Add the dataset of `plan` to `datasets`. IS rejects two datasets with the same entry type,
 qualifiers, and axis signature that share a row at every component and aggregate axis. A
-dataset with one such axis leaves out the rows that an earlier dataset of its group holds,
-and the holder gets a `SharedRowCheck` of them. A dataset left with no rows is not added.
+dataset leaves out the rows that `_leave_out_shared_rows` leaves out, and each earlier dataset
+that holds some of them gets a `SharedRowCheck` of the tuples it holds. A dataset left with no
+rows is not added.
 """
 function _add_dataset!(
     datasets::Vector{KeyDataset},
-    groups::Dict{Tuple{String, Dict{String, String}, Vector{String}}, SharedRowGroup},
+    groups::Dict{
+        Tuple{String, Dict{String, String}, Vector{String}},
+        SharedRowGroup{WrittenDataset},
+    },
     reg::AxisRegistry,
     store::AbstractModelStore,
     model,
     plan::DatasetPlan,
 )
     entity_at = findall(_is_entity_axis, plan.axes)
-    if length(entity_at) != 1
+    if isempty(entity_at)
         push!(datasets, _register_dataset!(reg, store, model, plan))
         return
     end
     signature =
         _data_axes(store, String[_signature_part(a) for a in plan.axes], plan.trailing)
     group = get!(groups, (entry_type_name(plan.source.key), plan.qualifiers, signature)) do
-        return SharedRowGroup()
+        return SharedRowGroup{WrittenDataset}()
     end
-    e = only(entity_at)
-    dims = _value_dims(plan.source)
-    IS.@assert_op length(dims) == length(plan.axes)
-    kept = _leave_out_shared_rows!(group, plan, e, dims[e])
-    if isempty(kept)
-        return
-    end
-    if length(kept) < _row_count(plan.axes[e])
-        axes = copy(plan.axes)
-        axes[e] = _keep_rows(plan.axes[e], kept)
-        plan = DatasetPlan(
-            plan.name,
-            plan.qualifiers,
-            axes,
-            plan.trailing,
-            _take_rows(plan.source, dims[e], kept),
-        )
-    end
-    kd = _register_dataset!(reg, store, model, plan)
-    push!(datasets, kd)
-    push!(group.written, (kd, dims[e]))
-    for k in 1:_row_count(plan.axes[e])
-        group.holder[_row_key(plan.axes[e], k)] = (length(group.written), k)
-    end
-    return
-end
-
-"""
-Return the rows of the axis `e` of `plan` that no earlier dataset of `group` holds. Add a
-`SharedRowCheck` of the other rows to the dataset that holds them. `dim` is the dimension of
-the axis in the values of `plan`.
-"""
-function _leave_out_shared_rows!(
-    group::SharedRowGroup,
-    plan::DatasetPlan,
-    e::Int,
-    dim::Int,
-)
-    axis = plan.axes[e]
-    kept = Int[]
-    shared = Dict{Int, Tuple{Vector{Int}, Vector{Int}}}()
-    for k in 1:_row_count(axis)
-        row = _row_key(axis, k)
-        if haskey(group.holder, row)
-            (w, held) = group.holder[row]
-            (held_rows, dropped_rows) = get!(shared, w) do
-                return (Int[], Int[])
-            end
-            push!(held_rows, held)
-            push!(dropped_rows, k)
-        else
-            push!(kept, k)
-        end
-    end
-    for w in sort!(collect(keys(shared)))
-        (held_rows, dropped_rows) = shared[w]
-        (holder, holder_dim) = group.written[w]
-        dropped = _take_rows(plan.source, dim, dropped_rows)
+    all_dims = _value_dims(plan.source)
+    IS.@assert_op length(all_dims) == length(plan.axes)
+    dims = all_dims[entity_at]
+    entity_axes = plan.axes[entity_at]
+    (kept, shared) = _leave_out_shared_rows(group, entity_axes, reg.model, plan.source.key)
+    for tuples in shared
+        written = group.written[tuples.written]
         push!(
-            holder.shared,
+            written.dataset.shared,
             SharedRowCheck(
-                _take_rows(holder.source, holder_dim, held_rows),
-                dropped,
-                IS.get_name(holder.dataset),
-                String[_row_text(axis, k) for k in dropped_rows],
-                _slice_dim(dropped, dim),
+                _take_rows(written.dataset.source, written.dims, tuples.held),
+                _take_rows(plan.source, dims, tuples.rows),
+                IS.get_name(written.dataset.dataset),
+                [
+                    String[_row_text(entity_axes[p], k) for k in tuples.rows[p]] for
+                    p in eachindex(entity_axes)
+                ],
+                Int[_slice_dim(plan.source, d) for d in dims],
             ),
         )
     end
-    return kept
+    if any(isempty, kept)
+        return
+    end
+    axes = copy(plan.axes)
+    for (p, e) in enumerate(entity_at)
+        if length(kept[p]) < _row_count(axes[e])
+            axes[e] = _keep_rows(axes[e], kept[p])
+        end
+    end
+    plan = DatasetPlan(
+        plan.name,
+        plan.qualifiers,
+        axes,
+        plan.trailing,
+        _take_rows(plan.source, dims, kept),
+    )
+    kd = _register_dataset!(reg, store, model, plan)
+    push!(datasets, kd)
+    _record_rows!(group, WrittenDataset(kd, dims), axes[entity_at])
+    return
 end
 
 "Return the dimension of the values of `source` at `dim` in what `_source_values` returns."
@@ -767,10 +868,96 @@ function _slice_dim(source::ValueSource, dim::Int)
 end
 
 """
+Return why a key holds rows of an earlier key, in order of key string, that the writer cannot
+leave out, for each dense key of `shared_axes` with a dataset of two or more component or
+aggregate axes. The writer groups datasets by the number of time steps as this check does,
+since the trailing model axes follow from it.
+"""
+function _shared_row_failures(shared_axes::Vector, model, model_label::String)
+    failures = Dict{String, String}()
+    if isempty(shared_axes)
+        return failures
+    end
+    sys = get_system(model)
+    reg = AxisRegistry(model_label, IS.OutputAxis[])
+    groups = Dict{
+        Tuple{String, Dict{String, String}, Vector{String}, Int},
+        SharedRowGroup{OptimizationContainerKey},
+    }()
+    for (key, array, index, splits) in
+        sort!(shared_axes; by = entry -> encode_key_as_string(first(entry)))
+        try
+            _leave_out_shared_rows!(
+                groups,
+                reg,
+                sys,
+                model,
+                model_label,
+                key,
+                array,
+                index,
+                splits,
+            )
+        catch e
+            e isa ArgumentError || rethrow()
+            failures[encode_key_as_string(key)] = e.msg
+        end
+    end
+    return failures
+end
+
+function _leave_out_shared_rows!(
+    groups::Dict{
+        Tuple{String, Dict{String, String}, Vector{String}, Int},
+        SharedRowGroup{OptimizationContainerKey},
+    },
+    reg::AxisRegistry,
+    sys,
+    model,
+    model_label::String,
+    key::OptimizationContainerKey,
+    array::DenseAxisArray,
+    index::OutputIndex,
+    splits::Vector,
+)
+    meaning = output_key_meaning(model, key)
+    labels = column_labels(array, index)
+    steps = length(axes(array, index.time))
+    for (suffix, positions, rows) in splits
+        if _entity_position_count(positions) < 2
+            continue
+        end
+        planned = plan_dataset_axes!(
+            reg,
+            sys,
+            OutputIndex(Tuple(positions), index.time),
+            meaning,
+            Vector{String}[_select_labels(r, l) for (r, l) in zip(rows, labels)],
+            dataset_name_with_suffix(encode_key_as_string(key), suffix),
+        )
+        entity_axes = planned[findall(_is_entity_axis, planned)]
+        signature = String[_signature_part(axis) for axis in planned]
+        group =
+            get!(groups, (entry_type_name(key), meaning.qualifiers, signature, steps)) do
+                return SharedRowGroup{OptimizationContainerKey}()
+            end
+        (kept, _) = _leave_out_shared_rows(group, entity_axes, model_label, key)
+        if !any(isempty, kept)
+            _record_rows!(
+                group,
+                key,
+                PlannedAxis[_keep_rows(axis, k) for (axis, k) in zip(entity_axes, kept)],
+            )
+        end
+    end
+    return
+end
+
+"""
 Return the outputs metadata, the axis data, and the `KeyDataset`s of `store`.
 `table` is the `optimizer_stats` table description. Datasets of one entry type, qualifiers,
-and axis signature with one component or aggregate axis write each row once: the first key,
-in order of key string, holds it, and the datasets of the later keys leave it out.
+and axis signature write each tuple of rows once: the first key, in order of key string,
+holds it, and the datasets of the later keys leave it out (see `_leave_out_shared_rows`).
 """
 function outputs_metadata(
     model::AbstractOptimizationModel,
@@ -789,7 +976,10 @@ function outputs_metadata(
         append!(plans, _key_dataset_plans!(reg, store, sys, key, params, model))
     end
     datasets = KeyDataset[]
-    groups = Dict{Tuple{String, Dict{String, String}, Vector{String}}, SharedRowGroup}()
+    groups = Dict{
+        Tuple{String, Dict{String, String}, Vector{String}},
+        SharedRowGroup{WrittenDataset},
+    }()
     for plan in plans
         _add_dataset!(datasets, groups, reg, store, model, plan)
     end
@@ -926,8 +1116,9 @@ function _check_shared_values(
     throw(
         ArgumentError(
             "Model $model: keys $(encode_key_as_string(check.kept.key)) and " *
-            "$(encode_key_as_string(check.dropped.key)) both hold the row " *
-            "$(check.rows[at[check.dim]]), which the outputs file writes in dataset " *
+            "$(encode_key_as_string(check.dropped.key)) both hold " *
+            "$(_tuple_text(String[r[at[d]] for (r, d) in zip(check.rows, check.dims)])), " *
+            "which the outputs file writes in dataset " *
             "$(check.dataset) only, but their values differ in execution " *
             "$(_execution(store, i, at)): $(a[at]) and $(b[at]).",
         ),

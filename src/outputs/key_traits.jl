@@ -83,7 +83,11 @@ dataset, for the model `model`. Return `nothing` when none is missing. Otherwise
 unit system is `IS.NU`. With a `container`, also list each key whose `output_index` does not
 fit the number of index positions of its array in `container`, and each key whose index
 positions do not split into datasets: `output_aggregate_rows` or `output_concrete_types`
-fails on the labels of its array, or gives results that the writer rejects.
+fails on the labels of its array, or gives results that the writer rejects. Also list each
+key with a dataset of two or more component or aggregate axes that holds a tuple of rows of
+an earlier key, in order of key string, that the writer cannot leave out (see
+`_leave_out_shared_rows`). That check resolves the labels of those datasets with
+`get_system(model)`.
 """
 function check_output_traits(keys, model)
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
@@ -92,16 +96,19 @@ function check_output_traits(keys, model)
         missing_meanings,
         Dict{String, String}(),
         Dict{String, String}(),
+        Dict{String, String}(),
     )
 end
 
 function check_output_traits(keys, model, container::OptimizationContainer)
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
+    (position_failures, shared_failures) = _position_failures(keys, model, container)
     return _throw_output_failures(
         missing_traits,
         missing_meanings,
         _index_failures(keys, container),
-        _position_failures(keys, model, container),
+        position_failures,
+        shared_failures,
     )
 end
 
@@ -158,11 +165,13 @@ _array_of(array) = array
 """
 Return why the index positions of a key do not split into datasets, for each key of `keys`
 whose `output_index` fits its array in `container`: the writer's aggregate rows and concrete
-types fail on the labels of the array.
+types fail on the labels of the array. Also return why a dense key holds rows of an earlier
+key that the writer cannot leave out.
 """
 function _position_failures(keys, model, container::OptimizationContainer)
     failures = Dict{String, String}()
     model_label = string(nameof(typeof(model)))
+    shared_axes = Tuple{OptimizationContainerKey, DenseAxisArray, OutputIndex, Vector}[]
     for key in keys
         writes_output_dataset(key) || continue
         array = _container_array(container, key)
@@ -170,14 +179,21 @@ function _position_failures(keys, model, container::OptimizationContainer)
         index = output_index(key)
         index_fits(index, _index_dims(array)) || continue
         try
-            _check_position_types(array, model, model_label, key, index)
+            splits = _check_position_types(array, model, model_label, key, index)
+            if any(split -> _entity_position_count(split[2]) > 1, splits)
+                push!(shared_axes, (key, array, index, splits))
+            end
         catch e
             e isa ArgumentError || rethrow()
             failures[encode_key_as_string(key)] = e.msg
         end
     end
-    return failures
+    return (failures, _shared_row_failures(shared_axes, model, model_label))
 end
+
+"Return the number of the `positions` of a dataset that give a component or aggregate axis."
+_entity_position_count(positions::Vector{Any}) =
+    count(p -> _is_component_position(p) || _splits_off(p), positions)
 
 function _check_position_types(
     array::DenseAxisArray,
@@ -186,8 +202,7 @@ function _check_position_types(
     key::OptimizationContainerKey,
     index::OutputIndex,
 )
-    _dense_splits(model, model_label, key, index, position_labels(array, index))
-    return
+    return _dense_splits(model, model_label, key, index, position_labels(array, index))
 end
 
 function _check_position_types(
@@ -205,7 +220,7 @@ function _check_position_types(
         _is_component_position(position) || continue
         position_concrete_types(model, model_label, key, index, j, labels[j])
     end
-    return
+    return Tuple{Vector{String}, Vector{Any}, Vector{Union{Colon, Vector{Int}}}}[]
 end
 
 "Return the distinct labels of each index position of `array` except time, in index order."
@@ -229,9 +244,10 @@ function _throw_output_failures(
     missing_meanings,
     missing_indexes,
     position_failures,
+    shared_failures,
 )
     isempty(missing_traits) && isempty(missing_meanings) && isempty(missing_indexes) &&
-        isempty(position_failures) && return nothing
+        isempty(position_failures) && isempty(shared_failures) && return nothing
     sections = String[]
     if !isempty(missing_traits)
         lines = [
@@ -260,6 +276,14 @@ function _throw_output_failures(
             sections,
             "These output keys fail output_aggregate_rows or output_concrete_types:\n" *
             join(lines, "\n"),
+        )
+    end
+    if !isempty(shared_failures)
+        lines = ["  $key: $message" for (key, message) in sort!(collect(shared_failures))]
+        push!(
+            sections,
+            "These output keys hold rows of an earlier key that the outputs file cannot " *
+            "leave out:\n" * join(lines, "\n"),
         )
     end
     throw(ArgumentError(join(sections, "\n")))
