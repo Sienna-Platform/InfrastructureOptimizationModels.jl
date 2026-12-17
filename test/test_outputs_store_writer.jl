@@ -1590,7 +1590,7 @@ end
         @test vals == permutedims(values_array.data[[2], :, :], (2, 1, 3))
     end
 
-    @testset "a label position keeps its labels in every split" begin
+    @testset "a label position holds the labels of its split" begin
         label_key = IOM.VariableKey(OutageLabelVariable, MockComponentType)
         label_name = IOM.encode_key_as_string(label_key)
         (model, store, _) = _sparse_fixture(
@@ -1606,10 +1606,13 @@ end
         @test vals[:, 2, 2, 2] == collect(written["a2__s2", :])
         @test all(isnan, vals[:, 2, 1, :])
         @test all(isnan, vals[:, 1, 2, :])
-        (vals, _) = IS.read_dataset(a, "m", label_name * "__MockOutageB")
-        @test size(vals) == (3, 2, 1, 2)
-        @test vals[:, 2, 1, 2] == collect(written["b1__s2", :])
-        @test all(isnan, vals[:, 1, 1, :])
+        renamed = "segment_outagelabelvariable__mockcomponenttype__mockoutageb"
+        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["s2"]
+        (vals, axes) = IS.read_dataset(a, "m", label_name * "__MockOutageB")
+        @test axes == ["horizon", renamed, "MockOutageB", "execution"]
+        @test size(vals) == (3, 1, 1, 2)
+        @test vals[:, 1, 1, 2] == collect(written["b1__s2", :])
+        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 end
 
@@ -1882,17 +1885,18 @@ end
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
         @test _dataset_names(a) == [name, name * "__aggregates"]
         entry = IS.get_model(a, "m")
+        renamed = "tranche_sparsetranchevariable__mockcomponenttype__aggregates"
         @test IS.get_axis_names(IS.get_dataset(entry, name * "__aggregates")) ==
-              ["execution", "branch_aggregates", "tranche", "horizon"]
-        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1", "2"]
+              ["execution", "branch_aggregates", renamed, "horizon"]
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
+        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
         written = last(collect(values(store.variables[key])))
         (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
-        @test size(vals) == (3, 2, 1, 2)
-        @test vals[:, 2, 1, 2] == collect(written["grp__2", :])
-        @test all(isnan, vals[:, 1, 1, :])
+        @test size(vals) == (3, 1, 1, 2)
+        @test vals[:, 1, 1, 2] == collect(written["grp__2", :])
         (vals, _) = IS.read_dataset(a, "m", name)
+        @test size(vals) == (3, 1, 1, 2)
         @test vals[:, 1, 1, 2] == collect(written["g1__1", :])
-        @test all(isnan, vals[:, 2, 1, :])
         @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
@@ -2179,15 +2183,16 @@ end
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
         part = sparse_name * "__MockTransformer3W"
         @test _dataset_names(a) == [sparse_name, part]
+        renamed = "tranche_sparsetranchevariable__mockcomponenttype__mocktransformer3w"
         @test IS.get_axis_names(IS.get_dataset(IS.get_model(a, "m"), part)) ==
-              ["execution", "MockTransformer3W", "winding", "tranche", "horizon"]
-        tranche = IS.get_labels(IS.get_axis(a, "m", "tranche"))
-        @test sort(tranche) == ["1", "2"]
+              ["execution", "MockTransformer3W", "winding", renamed, "horizon"]
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
+        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
+        @test IS.get_labels(IS.get_axis(a, "m", "winding")) == _WINDINGS
         written = last(collect(values(store.variables[sparse_key])))
         (vals, _) = IS.read_dataset(a, "m", part)
-        @test size(vals) == (3, 2, 3, 1, 2)
-        j = findfirst(==("2"), tranche)
-        @test vals[:, j, 1, 1, 2] == collect(written["T1_winding_1__2", :])
+        @test size(vals) == (3, 1, 3, 1, 2)
+        @test vals[:, 1, 1, 1, 2] == collect(written["T1_winding_1__2", :])
         @test count(!isnan, vals[1, :, :, 1, 2]) == 1
         @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
@@ -2443,6 +2448,29 @@ end
         @test IS.read_dataset(a, "m", m1 * "__aggregates")[1][:, 1, 2] ==
               _row_values("grp", 2)
         @test isnothing(IS.validate_document(IS.get_document(a)))
+    end
+
+    @testset "a dense part grid keeps every part when it leaves out rows" begin
+        t1_windings = ["T1_winding_1", "T1_winding_2", "T1_winding_3"]
+        store = _rows_store([d1 => t1_windings, d2 => vcat(t1_windings, "T2_winding_1")])
+        model = AggregateTestModel(no_rows, Dict(1 => _winding_rows()))
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        (p1, p2) = (m1 * "__MockTransformer3W", m2 * "__MockTransformer3W")
+        @test _dataset_names(a) == [p1, p2]
+        entry = IS.get_model(a, "m")
+        (_, transformers, winding, _) = IS.get_axis_names(IS.get_dataset(entry, p2))
+        @test winding == "winding"
+        @test IS.get_labels(IS.get_axis(a, "m", "winding")) == _WINDINGS
+        @test IS.get_labels(IS.read_axis_data(a, "m", transformers)) ==
+              reshape(["T2"], 1, 1)
+        (vals, _) = IS.read_dataset(a, "m", p2)
+        @test size(vals) == (3, 3, 1, 2)
+        for e in 1:2
+            @test vals[:, 1, 1, e] == _row_values("T2_winding_1", e)
+        end
+        @test all(isnan, vals[:, 2:3, 1, :])
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
     end
 
     # Dense keys over an outage axis and a component axis: the writer leaves out a row of the
@@ -2973,12 +3001,28 @@ end
 end
 
 struct SharedTrancheVariable <: IOM.VariableType end
-IOM.output_unit_system(::Type{SharedTrancheVariable}) = IS.SU
-IOM.quantity_kind(::Type{SharedTrancheVariable}) = "ActivePower"
+struct OutageTrancheVariable <: IOM.VariableType end
+struct RepeatedBoundVariable <: IOM.VariableType end
+for T in (SharedTrancheVariable, OutageTrancheVariable, RepeatedBoundVariable)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+end
 for U in (MockKeyU1, MockKeyU2)
     @eval IOM.output_index(::IOM.VariableKey{SharedTrancheVariable, $U}) =
         IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+    @eval IOM.output_index(::IOM.VariableKey{OutageTrancheVariable, $U}) = IOM.OutputIndex(
+        (MockOutageAttribute, MockComponentType, IOM.LabelPosition("tranche")),
+        4,
+    )
 end
+IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
+    IOM.OutputIndex(
+        (
+            MockComponentType,
+            IOM.RenamedLabelPosition("bound", Dict("lb" => "limit", "ub" => "limit")),
+        ),
+        3,
+    )
 
 @testset "Outputs writer label axes of shared rows" begin
     t1 = IOM.VariableKey(SharedTrancheVariable, MockKeyU1)
@@ -3150,6 +3194,69 @@ end
             msg,
         )
         @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+
+    @testset "the error names a cell of the tuple when the later key has one there" begin
+        # The later key has a value at (o1, g1, "2"), in the tuple, and at (o1, g2, "1"),
+        # off it.
+        model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
+        store = IOM.DecisionModelStore()
+        for (U, labels) in (
+            MockKeyU1 => (["o1"], ["g1"], ["1"]),
+            MockKeyU2 => (["o1", "o2"], ["g1", "g2"], ["1", "2"]),
+        )
+            key = IOM.VariableKey(OutageTrancheVariable, U)
+            IOM.add_variable_container!(
+                IOM.get_optimization_container(model),
+                OutageTrancheVariable,
+                U,
+                labels...,
+                1:3,
+            )
+            store.variables[key] = IOM.OrderedDict(
+                t => DenseAxisArray(fill(1.0, length.(labels)..., 3), labels..., 1:3)
+                for
+                t in (DateTime(2024, 1, 1), DateTime(2024, 1, 2))
+            )
+        end
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        check_msg = _check_error_message(model)
+        for msg in (write_msg, check_msg)
+            @test occursin(
+                "both hold the tuple [(\"o1\") with ids [201]; (\"g1\") with ids [1]]",
+                msg,
+            )
+            @test occursin(
+                "has a value at the cell [(\"o1\") with ids [201]; (\"g1\") with ids [1]; " *
+                "tranche \"2\"]",
+                msg,
+            )
+        end
+    end
+
+    @testset "a label axis that holds a label twice fails before the solve" begin
+        key = IOM.VariableKey(RepeatedBoundVariable, MockComponentType)
+        name = IOM.encode_key_as_string(key)
+        dense =
+            _aggregate_fixture(key, Dict{Int, IOM.AggregateRows}(), ["g1"], ["lb", "ub"])
+        sparse = _monitored_fixture([key => [("g1", "lb"), ("g2", "ub"), ("g2", "lb")]])
+        for (model, store) in (dense, sparse)
+            write_msg = _argument_error_message(mktempdir(), store, 2, model)
+            @test occursin("Model m, key $name, dataset $name: ", write_msg)
+            check_msg = _check_error_message(model)
+            @test occursin(
+                "Model AggregateTestModel, key $name, dataset $name: ",
+                check_msg,
+            )
+            for msg in (write_msg, check_msg)
+                @test occursin(
+                    "the label axis bound holds the label \"limit\" more than once",
+                    msg,
+                )
+            end
+        end
     end
 
     @testset "a shared row with the same labels is left out" begin

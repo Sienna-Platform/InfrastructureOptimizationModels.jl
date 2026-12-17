@@ -291,6 +291,14 @@ end
         @test names == ["MockComponentType", "tranche"]
         @test scatter.shape == [2, 2]
         @test scatter.cells == [1, 3, 2]
+
+        part = IOM.SparseEntry(3, ["g1__2"], [["g1", "2"]])
+        (names, scatter) =
+            IOM.dataset_axes!(reg, sys, labeled, _NO_QUALIFIERS, part, "D3", layout)
+        @test last(names) == "tranche_d3"
+        @test IS.get_labels(reg.axes["tranche_d3"]) == ["2"]
+        @test scatter.shape == [1, 1]
+        @test scatter.store_rows == [2]
     end
 
     @testset "sparse entry puts the entity first and needs a component position" begin

@@ -395,9 +395,55 @@ function _key_dataset_plans!(
     end
     index = output_index(key)
     layout = entry_layout(container_array, reg.model, key, index)
-    return _entry_dataset_plans!(
+    plans = _entry_dataset_plans!(
         reg, store, sys, key, params, model, array, index, meaning, layout,
     )
+    for plan in plans
+        _check_distinct_labels(reg.model, key, plan.name, plan.axes)
+    end
+    return plans
+end
+
+"""
+Throw an `ArgumentError` that names the model, `key`, the dataset `dataset_name`, the axis,
+and the label when a label axis of `axes` holds a label twice. The outputs file matches the
+cells of datasets by label text.
+"""
+function _check_distinct_labels(
+    model_label::String,
+    key::OptimizationContainerKey,
+    dataset_name::String,
+    axes::Vector{PlannedAxis},
+)
+    for axis in axes
+        _check_distinct_labels(model_label, key, dataset_name, axis)
+    end
+    return
+end
+
+_check_distinct_labels(::String, ::OptimizationContainerKey, ::String, ::PlannedAxis) =
+    nothing
+
+function _check_distinct_labels(
+    model_label::String,
+    key::OptimizationContainerKey,
+    dataset_name::String,
+    axis::PlannedLabelAxis,
+)
+    seen = Set{String}()
+    for label in axis.labels
+        if label in seen
+            throw(
+                ArgumentError(
+                    "Model $model_label, key $(encode_key_as_string(key)), dataset " *
+                    "$dataset_name: the label axis $(axis.name) holds the label " *
+                    "\"$label\" more than once. Each index label needs its own label.",
+                ),
+            )
+        end
+        push!(seen, label)
+    end
+    return
 end
 
 """
@@ -845,24 +891,18 @@ _written_name(dataset::CheckedDataset) = dataset.name
 
 """
 The datasets so far that share an entry type, qualifiers, and axis signature, with label
-axes named by their label positions: for each one, what the caller keeps of it, its axes,
-the cells of them that its key has values at (see `_held_cells`), and, for each of its
-axes, the place of each row key (see `_row_key`). No two of their grids share a tuple of
-component and aggregate rows.
+axes named by their label positions: for each one, what the caller keeps of it, the cells
+of its axes that its key has values at (see `_held_cells`), and, for each of its axes, the
+place of each row key (see `_row_key`). No two of their grids share a tuple of component and
+aggregate rows.
 """
 struct SharedRowGroup{W}
     written::Vector{W}
-    axes::Vector{Vector{PlannedAxis}}
     held::Vector{BitArray}
     rows::Vector{Vector{Dict}}
 end
 
-SharedRowGroup{W}() where {W} = SharedRowGroup{W}(
-    W[],
-    Vector{Vector{PlannedAxis}}(),
-    BitArray[],
-    Vector{Vector{Dict}}(),
-)
+SharedRowGroup{W}() where {W} = SharedRowGroup{W}(W[], BitArray[], Vector{Vector{Dict}}())
 
 "Add `written`, whose axes are `axes` and whose cells with values are `held`, to `group`."
 function _record_rows!(
@@ -872,7 +912,6 @@ function _record_rows!(
     held::BitArray,
 ) where {W}
     push!(group.written, written)
-    push!(group.axes, axes)
     push!(group.held, held)
     push!(
         group.rows,
@@ -938,6 +977,10 @@ function _leave_out_shared_rows(
     return (kept, shared)
 end
 
+"Return whether the row of the cell `c` at each dimension `entity_at[p]` is in `rows[p]`."
+_in_tuples(c::CartesianIndex, entity_at::Vector{Int}, rows::Vector{Vector{Int}}) =
+    all(p -> c[entity_at[p]] in rows[p], eachindex(entity_at))
+
 "Return the rows of the dimension `d` of `cells` that have a marked cell."
 _rows_with_cells(cells::BitArray, d::Int) =
     findall(r -> any(selectdim(cells, d, r)), 1:size(cells, d))
@@ -945,7 +988,7 @@ _rows_with_cells(cells::BitArray, d::Int) =
 """
 Throw an `ArgumentError` that names the model, both datasets and their keys, the tuple, and a
 cell of `uncovered`, when the later dataset keeps every row of a tuple that the dataset
-`tuples.written` of `group` holds.
+`tuples.written` of `group` holds. The cell is in the tuple when `uncovered` has one there.
 """
 function _check_left_out(
     group::SharedRowGroup,
@@ -962,13 +1005,16 @@ function _check_left_out(
     if any(isempty, remaining)
         return
     end
-    tuple_rows = Int[first(r) for r in remaining]
-    (d, row) = (first(entity_at), first(tuple_rows))
-    # `row` is kept, so it has a cell in `uncovered`.
-    at = findfirst(
-        c -> uncovered[c] && c[d] == row,
-        CartesianIndices(uncovered),
-    )::CartesianIndex
+    cells = CartesianIndices(uncovered)
+    at = findfirst(c -> uncovered[c] && _in_tuples(c, entity_at, remaining), cells)
+    if isnothing(at)
+        tuple_rows = Int[first(r) for r in remaining]
+        (d, row) = (first(entity_at), first(tuple_rows))
+        # `row` is kept, so it has a cell in `uncovered`.
+        at = findfirst(c -> uncovered[c] && c[d] == row, cells)::CartesianIndex
+    else
+        tuple_rows = Int[at[d] for d in entity_at]
+    end
     written = group.written[tuples.written]
     later_key = encode_key_as_string(key)
     throw(
@@ -1056,9 +1102,9 @@ _cell_text(axes::Vector{PlannedAxis}, rows::Vector{Int}) =
 
 """
 Return the places of the axes of `axes` that lose rows, and the rows each keeps, when the
-component and aggregate axes at `entity_at` keep the rows `kept`. A label axis then keeps
-the labels with a cell of `held` in the kept rows. When no component or aggregate axis loses
-rows, no axis does.
+component and aggregate axes at `entity_at` keep the rows `kept`. A `held_only` label axis
+then keeps the labels with a cell of `held` in the kept rows; another label axis keeps every
+label. When no component or aggregate axis loses rows, no axis does.
 """
 function _rows_to_keep(
     axes::Vector{PlannedAxis},
@@ -1073,7 +1119,7 @@ function _rows_to_keep(
         return (at, rows)
     end
     kept_held = _take_cells(held, at, rows)
-    for d in setdiff(eachindex(axes), entity_at)
+    for d in findall(_held_only, axes)
         labels = _rows_with_cells(kept_held, d)
         if length(labels) < _row_count(axes[d])
             push!(at, d)
@@ -1105,10 +1151,10 @@ end
 Add the dataset of `plan` to `datasets`. The outputs file writes each cell of datasets with
 the same entry type, qualifiers, and axis signature once, with label axes named by their
 label positions. A dataset leaves out the rows that `_leave_out_shared_rows` leaves out, and
-then the labels with no value in the rows it keeps (see `_rows_to_keep`). Each earlier
-dataset whose grid has some of the left-out cells gets a `SharedRowCheck` of those cells,
-which compares the cells where the later key has a value. A dataset left with no rows is not
-added.
+a sparse dataset then the labels of its label positions with no value in the rows it keeps
+(see `_rows_to_keep`). Each earlier dataset whose grid has some of the left-out cells gets a
+`SharedRowCheck` of those cells, which compares the cells where the later key has a value. A
+dataset left with no rows is not added.
 """
 function _add_dataset!(
     datasets::Vector{KeyDataset},
@@ -1218,6 +1264,7 @@ function _planned_split_axes(
         (axes, held) = _split_axes(
             reg, sys, entry.index, meaning, entry.source, dataset_name, positions, rows,
         )
+        _check_distinct_labels(reg.model, entry.key, dataset_name, axes)
         push!(planned, (dataset_name, axes, held))
     end
     return planned
@@ -1451,11 +1498,10 @@ function _check_shared_values(
     a = _source_values(check.kept, kept)
     b = _source_values(check.dropped, dropped)
     IS.@assert_op size(a) == size(b)
-    cells = CartesianIndices(a)
-    if !any(at -> _differs(a, b, check.held, at), cells)
+    at = findfirst(c -> _differs(a, b, check.held, c), CartesianIndices(a))
+    if isnothing(at)
         return
     end
-    at = findfirst(at -> _differs(a, b, check.held, at), cells)::CartesianIndex
     throw(
         ArgumentError(
             "Model $model: keys $(encode_key_as_string(check.kept.key)) and " *

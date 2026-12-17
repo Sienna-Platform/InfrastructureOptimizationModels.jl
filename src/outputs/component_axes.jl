@@ -153,11 +153,18 @@ struct PlannedAggregateAxis <: PlannedAxis
     position::Int
 end
 
-"A label axis: its name and labels."
+"""
+A label axis: its name and labels. A `held_only` axis, the axis of a label position of a
+sparse dataset, holds only the labels of cells where its dataset has a value.
+"""
 struct PlannedLabelAxis <: PlannedAxis
     name::String
     labels::Vector{String}
+    held_only::Bool
 end
+
+PlannedLabelAxis(name::String, labels::Vector{String}) =
+    PlannedLabelAxis(name, labels, false)
 
 "Add the planned axis `axis` of the dataset `dataset_name` to `reg`. Return the axis name."
 function register_planned_axis!(
@@ -238,7 +245,10 @@ function _keep_rows(axis::PlannedAggregateAxis, keep::Vector{Int})
 end
 
 _keep_rows(axis::PlannedLabelAxis, keep::Vector{Int}) =
-    PlannedLabelAxis(axis.name, axis.labels[keep])
+    PlannedLabelAxis(axis.name, axis.labels[keep], axis.held_only)
+
+_held_only(axis::PlannedLabelAxis) = axis.held_only
+_held_only(::PlannedAxis) = false
 
 """
 Return the planned component axis for `labels`. Every label resolves to the id of a component
@@ -766,19 +776,11 @@ end
 """
 Return the axes that `position`, the `p`-th position of a sparse dataset, adds after the
 component axis, with the place of each tuple of `layout` on them: none for a component type,
-the label axis of the parts for a `PartGroup`, an aggregate axis of the aggregate rows in
-`layout` for `AggregateRows`, and a label axis of the labels of `whole` for a label
-position.
+the label axis of every part for a `PartGroup`, an aggregate axis of the aggregate rows in
+`layout` for `AggregateRows`, and a `held_only` label axis of the labels in `layout` for a
+label position.
 """
-_sparse_axes(
-    ::AxisRegistry,
-    ::Any,
-    ::Type,
-    ::Int,
-    ::SparseEntry,
-    ::SparseEntry,
-    ::String,
-) = PlacedAxis[]
+_sparse_axes(::AxisRegistry, ::Any, ::Type, ::Int, ::SparseEntry, ::String) = PlacedAxis[]
 
 function _sparse_axes(
     ::AxisRegistry,
@@ -786,7 +788,6 @@ function _sparse_axes(
     group::PartGroup,
     p::Int,
     layout::SparseEntry,
-    ::SparseEntry,
     ::String,
 )
     axis = PlannedLabelAxis(group.rows.axis, group.rows.labels)
@@ -802,7 +803,6 @@ function _sparse_axes(
     rows::AggregateRows,
     p::Int,
     layout::SparseEntry,
-    ::SparseEntry,
     dataset_name::String,
 )
     (labels, places) = _first_appearance(String[t[p] for t in layout.tuples])
@@ -816,15 +816,15 @@ function _sparse_axes(
     position,
     p::Int,
     layout::SparseEntry,
-    whole::SparseEntry,
     dataset_name::String,
 )
-    (labels, _) = _first_appearance(String[t[p] for t in whole.tuples])
-    place_of = Dict{String, Int}(l => i for (i, l) in enumerate(labels))
+    (labels, places) = _first_appearance(String[t[p] for t in layout.tuples])
     no_entity = KeyQualifiers(Dict{String, String}())
     axis = only(_plan_position!(reg, sys, no_entity, position, labels, dataset_name, p))
-    return PlacedAxis[PlacedAxis(axis, Int[place_of[t[p]] for t in layout.tuples])]
+    return PlacedAxis[PlacedAxis(_held_only_axis(axis), places)]
 end
+
+_held_only_axis(axis::PlannedLabelAxis) = PlannedLabelAxis(axis.name, axis.labels, true)
 
 """
 Throw an `ArgumentError` that names the model and `dataset_name` when no position of `index`
@@ -855,11 +855,11 @@ except time is a concrete component type, a label position, an `AggregateRows`, 
 `PartGroup`. The component types and the part group share one component axis, with a column
 each in index order and a row per distinct tuple of their entities in `layout`, and
 `meaning` adds its entity as its first column. Then each other position adds an axis, in
-index order: a label axis of the labels of `whole`, an aggregate axis of the aggregate rows
-in `layout`, or the label axis of the parts of the part group. The dataset is dense over its
-axes, and a cell that no tuple reaches holds the fill value. `layout` may be a part of
-`whole`, the layout of the key: the parts of a key share a label axis, and the store rows of
-the scatter are the rows of the columns in `whole`.
+index order: a label axis of the labels in `layout`, an aggregate axis of the aggregate rows
+in `layout`, or the label axis of every part of the part group. The dataset is dense over
+its axes, and a cell that no tuple reaches holds the fill value. `layout` may be a part of
+`whole`, the layout of the key: the store rows of the scatter are the rows of the columns in
+`whole`.
 """
 function dataset_axes!(
     reg::AxisRegistry,
@@ -905,7 +905,7 @@ function plan_dataset_axes!(
         )
     end
     for (p, position) in enumerate(positions)
-        append!(placed, _sparse_axes(reg, sys, position, p, layout, whole, dataset_name))
+        append!(placed, _sparse_axes(reg, sys, position, p, layout, dataset_name))
     end
     shape = Int[_row_count(x.axis) for x in placed]
     cells = ones(Int, length(layout.tuples))
