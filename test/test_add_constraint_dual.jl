@@ -33,6 +33,8 @@ function _fill_constraints!(container, ::Type{C}, names, time_steps) where {C}
 end
 
 struct StepDualConstraint <: IOM.ConstraintType end
+struct HorizonDualConstraint <: IOM.ConstraintType end
+struct WindowDualConstraint <: IOM.ConstraintType end
 
 @testset "add_constraint_dual! with dual_assigned_later" begin
     time_steps = 1:2
@@ -91,6 +93,66 @@ struct StepDualConstraint <: IOM.ConstraintType end
         dual =
             IOM.get_duals(container)[IOM.ConstraintKey(StepDualConstraint, MockThermalGen)]
         @test axes(dual) == axes(cons)
+    end
+
+    @testset "A constraint with no time axis has no per-step dual" begin
+        container = _make_dual_container(sys, time_steps)
+        jump_model = IOM.get_jump_model(container)
+        cons = IOM.add_constraints_container!(
+            container, HorizonDualConstraint, MockThermalGen, names, ["horizon"],
+        )
+        for name in names
+            x = JuMP.@variable(jump_model)
+            cons[name, "horizon"] = JuMP.@constraint(jump_model, x <= 1.0)
+        end
+        model = IOM.DeviceModel(
+            MockThermalGen,
+            TestDeviceFormulation;
+            duals = [HorizonDualConstraint],
+        )
+        key = IOM.ConstraintKey(HorizonDualConstraint, MockThermalGen)
+        for assign in (
+            () -> IOM.add_constraint_dual!(container, sys, model),
+            () -> IOM.assign_dual_variable!(
+                container,
+                HorizonDualConstraint,
+                [gen],
+                TestDeviceFormulation,
+            ),
+        )
+            thrown = @test_throws ArgumentError assign()
+            message = sprint(showerror, thrown.value)
+            @test occursin("DeviceModel{MockThermalGen, TestDeviceFormulation}", message)
+            @test occursin(IOM.encode_key_as_string(key), message)
+            @test occursin("no time axis", message)
+            @test occursin("per-step dual", message)
+        end
+        @test !haskey(IOM.get_duals(container), key)
+    end
+
+    @testset "A constraint with an integer window axis keeps its dual" begin
+        for window_axis in (1:2, [1, 2])
+            container = _make_dual_container(sys, time_steps)
+            jump_model = IOM.get_jump_model(container)
+            cons = IOM.add_constraints_container!(
+                container, WindowDualConstraint, MockThermalGen, names, window_axis,
+            )
+            for name in names, w in window_axis
+                x = JuMP.@variable(jump_model)
+                cons[name, w] = JuMP.@constraint(jump_model, x <= 1.0)
+            end
+            model = IOM.DeviceModel(
+                MockThermalGen,
+                TestDeviceFormulation;
+                duals = [WindowDualConstraint],
+            )
+            IOM.add_constraint_dual!(container, sys, model)
+            dual = IOM.get_duals(container)[IOM.ConstraintKey(
+                WindowDualConstraint,
+                MockThermalGen,
+            )]
+            @test axes(dual) == axes(cons)
+        end
     end
 
     @testset "The default trait still fails on a missing container" begin

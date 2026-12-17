@@ -132,8 +132,9 @@ Check the output traits and the `output_key_meaning` of every key in `keys` that
 dataset, for the model `model`. Return `nothing` when none is missing. Otherwise throw one
 `ArgumentError` that names the model by `get_name(model)` and lists each key type with each
 trait it lacks, each key string whose `output_key_meaning` fails, and each dual key whose
-`dual_scales_with_resolution` fails, with its error. `natural_units` is checked only for
-keys whose unit system is `IS.NU`. With a `container`, also list each key whose
+`dual_scales_with_resolution` fails, with its error, and each key whose `output_value_factor`
+is not a positive finite `Float64`, as the writer requires. `natural_units` is checked only
+for keys whose unit system is `IS.NU`. With a `container`, also list each key whose
 `output_index` throws or does not fit the number of index positions of its array in
 `container`, and each key, dense or sparse, whose index positions do not split into
 datasets: `output_aggregate_rows`, `output_part_rows`, or `output_concrete_types` fails on
@@ -145,20 +146,23 @@ not resolve to axes, and each key that shares rows with an earlier key, in order
 string, that the writer cannot leave out (see `_leave_out_shared_rows`).
 """
 function check_output_traits(keys, model)
-    (missing_traits, missing_meanings, missing_dual_scaling) = _trait_failures(keys, model)
+    (missing_traits, missing_meanings, missing_dual_scaling, invalid_factors) =
+        _trait_failures(keys, model)
     return _throw_output_failures(
         string(get_name(model)),
         missing_traits,
         [
             "These output keys fail output_key_meaning:" => missing_meanings,
             _DUAL_SCALING_HEADING => missing_dual_scaling,
+            _VALUE_FACTOR_HEADING => invalid_factors,
         ],
     )
 end
 
 function check_output_traits(keys, model, container::OptimizationContainer)
     model_label = string(get_name(model))
-    (missing_traits, missing_meanings, missing_dual_scaling) = _trait_failures(keys, model)
+    (missing_traits, missing_meanings, missing_dual_scaling, invalid_factors) =
+        _trait_failures(keys, model)
     (indexed, index_failures) =
         _key_indices(keys, model, model_label, container, missing_meanings)
     (position_failures, axis_failures, shared_failures) =
@@ -169,6 +173,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
         [
             "These output keys fail output_key_meaning:" => missing_meanings,
             _DUAL_SCALING_HEADING => missing_dual_scaling,
+            _VALUE_FACTOR_HEADING => invalid_factors,
             "These output keys fail output_index:" => index_failures,
             "These output keys fail output_aggregate_rows, output_part_rows, or " *
             "output_concrete_types:" => position_failures,
@@ -181,11 +186,13 @@ function check_output_traits(keys, model, container::OptimizationContainer)
 end
 
 const _DUAL_SCALING_HEADING = "These output keys fail dual_scales_with_resolution:"
+const _VALUE_FACTOR_HEADING = "These output keys have an output_value_factor that is not a positive finite Float64:"
 
 function _trait_failures(keys, model)
     missing_traits = Dict{String, Vector{String}}()
     missing_meanings = Dict{String, String}()
     missing_dual_scaling = Dict{String, String}()
+    invalid_factors = Dict{String, String}()
     for key in keys
         writes_output_dataset(key) || continue
         T = get_entry_type(key)
@@ -194,7 +201,14 @@ function _trait_failures(keys, model)
             ("output_unit_system", () -> (unit_system = output_unit_system(key, model))),
             ("quantity_kind", () -> quantity_kind(key, model)),
             ("natural_units", () -> unit_system == IS.NU && natural_units(key, model)),
-            ("output_value_factor", () -> output_value_factor(key, model)),
+            (
+                "output_value_factor",
+                () -> _check_value_factor!(
+                    invalid_factors,
+                    key,
+                    output_value_factor(key, model),
+                ),
+            ),
         )
             try
                 check()
@@ -212,7 +226,31 @@ function _trait_failures(keys, model)
         end
         _check_dual_scaling!(missing_dual_scaling, key, model)
     end
-    return (missing_traits, missing_meanings, missing_dual_scaling)
+    return (missing_traits, missing_meanings, missing_dual_scaling, invalid_factors)
+end
+
+# The writer scales every written value by `output_value_factor(key, model)::Float64`, and
+# rejects a factor that is not a positive finite number.
+function _check_value_factor!(
+    failures::Dict{String, String},
+    key::OptimizationContainerKey,
+    factor::Float64,
+)
+    if !(isfinite(factor) && factor > 0.0)
+        failures[encode_key_as_string(key)] = "output_value_factor is $factor."
+    end
+    return
+end
+
+function _check_value_factor!(
+    failures::Dict{String, String},
+    key::OptimizationContainerKey,
+    factor,
+)
+    failures[encode_key_as_string(
+        key,
+    )] = "output_value_factor is $factor, a $(typeof(factor)), not a Float64."
+    return
 end
 
 _check_dual_scaling!(::Dict{String, String}, ::OptimizationContainerKey, ::Any) = nothing

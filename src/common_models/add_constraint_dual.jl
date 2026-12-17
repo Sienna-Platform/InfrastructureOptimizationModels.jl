@@ -1,3 +1,6 @@
+# The axis types of a stored array that hold integer time steps or numbers.
+const IntegerAxis = Union{Vector{Int}, UnitRange{Int}}
+
 """
     dual_assigned_later(::Type{<:ConstraintType}) -> Bool
 
@@ -69,7 +72,13 @@ function add_constraint_dual!(
                 dual_key = ConstraintKey(constraint_type, T, key.meta)
                 haskey(get_duals(container), dual_key) && continue
                 existing = get_constraint(container, key)
-                _assign_dual_from_existing!(container, key, existing, T)
+                _assign_dual_from_existing!(
+                    container,
+                    key,
+                    existing,
+                    T,
+                    "ServiceModel{$(nameof(T)), $(nameof(D))}",
+                )
             end
         end
     end
@@ -103,16 +112,22 @@ function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
     devices::U,
-    ::Type{<:AbstractDeviceFormulation},
+    ::Type{F},
 ) where {
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
-} where {D <: IS.InfrastructureSystemsComponent}
+} where {D <: IS.InfrastructureSystemsComponent, F <: AbstractDeviceFormulation}
     @assert !isempty(devices)
     constraint_keys = _existing_constraint_keys(container, constraint_type, D)
     _validate_keys(constraint_keys, constraint_type, D)
     for key in constraint_keys
         existing = get_constraint(container, key)
-        _assign_dual_from_existing!(container, key, existing, D)
+        _assign_dual_from_existing!(
+            container,
+            key,
+            existing,
+            D,
+            "DeviceModel{$(nameof(D)), $(nameof(F))}",
+        )
     end
     return
 end
@@ -122,18 +137,40 @@ function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
     devices::U,
-    ::NetworkModel{<:AbstractNetworkModel},
+    ::NetworkModel{N},
 ) where {
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
-} where {D <: IS.InfrastructureSystemsComponent}
+} where {D <: IS.InfrastructureSystemsComponent, N <: AbstractNetworkModel}
     IS.@assert_op !isempty(devices)
     constraint_keys = _existing_constraint_keys(container, constraint_type, D)
     _validate_keys(constraint_keys, constraint_type, D)
     for key in constraint_keys
         existing = get_constraint(container, key)
-        _assign_dual_from_existing!(container, key, existing, D)
+        _assign_dual_from_existing!(
+            container,
+            key,
+            existing,
+            D,
+            "NetworkModel{$(nameof(N))}",
+        )
     end
     return
+end
+
+# A dual has every axis of its constraint, and the model store sizes a dual array from the
+# column names of those axes with the time steps last (`get_column_names_from_axis_array`). A
+# dense constraint whose last axis holds labels, such as the `["horizon"]` axis of a row that
+# sums over the whole horizon, has no time axis, so it has no per-step dual to store.
+_require_time_axis(::ConstraintKey, ::IntegerAxis, ::String) = nothing
+
+function _require_time_axis(key::ConstraintKey, ::Any, model_label::String)
+    throw(
+        ArgumentError(
+            "$model_label: a dual was requested for constraint key " *
+            "$(encode_key_as_string(key)), whose rows have no time axis, so they have " *
+            "no per-step dual. Remove $(get_entry_type(key)) from `duals`.",
+        ),
+    )
 end
 
 # Reuse every axis of the existing constraint container so the dual matches the
@@ -147,7 +184,9 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::DenseAxisArray,
     ::Type{D},
+    model_label::String,
 ) where {D}
+    _require_time_axis(key, last(axes(existing)), model_label)
     add_dual_container!(
         container,
         get_entry_type(key),
@@ -163,6 +202,7 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::SparseAxisArray,
     ::Type{D},
+    ::String,
 ) where {D}
     # The dual must mirror the constraint's sparse keys exactly. Routing through
     # `add_dual_container!`'s `sparse_container_spec(Float64, axs...)` would feed

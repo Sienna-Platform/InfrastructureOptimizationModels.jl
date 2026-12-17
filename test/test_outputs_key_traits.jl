@@ -102,6 +102,47 @@ IOM.output_value_factor(::Type{SuVariable}) = 1.0
     end
 end
 
+struct IntFactorVariable <: IOM.VariableType end
+struct ZeroFactorVariable <: IOM.VariableType end
+struct NaNFactorVariable <: IOM.VariableType end
+struct InfFactorVariable <: IOM.VariableType end
+struct NegativeFactorVariable <: IOM.VariableType end
+for (T, factor) in (
+    (IntFactorVariable, 1),
+    (ZeroFactorVariable, 0.0),
+    (NaNFactorVariable, NaN),
+    (InfFactorVariable, Inf),
+    (NegativeFactorVariable, -1.0),
+)
+    @eval begin
+        IOM.output_unit_system(::Type{$T}) = IS.SU
+        IOM.quantity_kind(::Type{$T}) = "ActivePower"
+        IOM.output_value_factor(::Type{$T}) = $factor
+    end
+end
+
+@testset "check_output_traits needs a positive finite Float64 output_value_factor" begin
+    model = MockOutputModel(mock_output_container(1:1))
+    for T in (
+        IntFactorVariable,
+        ZeroFactorVariable,
+        NaNFactorVariable,
+        InfFactorVariable,
+        NegativeFactorVariable,
+    )
+        key = IOM.VariableKey(T, MockComponentType)
+        thrown = @test_throws ArgumentError IOM.check_output_traits([key], model)
+        message = sprint(showerror, thrown.value)
+        @test startswith(message, "ArgumentError: Model mock_output_model:")
+        @test occursin(IOM.encode_key_as_string(key), message)
+        @test occursin("output_value_factor", message)
+    end
+    good = IOM.VariableKey(SuVariable, MockComponentType)
+    bad = IOM.VariableKey(ZeroFactorVariable, MockComponentType)
+    thrown = @test_throws ArgumentError IOM.check_output_traits([good, bad], model)
+    @test !occursin(IOM.encode_key_as_string(good), sprint(showerror, thrown.value))
+end
+
 @testset "unit traits see the whole key" begin
     @test IOM.quantity_kind(
         IOM.VariableKey(TestVariableType, MockComponentType2, "q"),
