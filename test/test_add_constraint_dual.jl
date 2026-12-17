@@ -95,52 +95,113 @@ struct WindowDualConstraint <: IOM.ConstraintType end
         @test axes(dual) == axes(cons)
     end
 
-    @testset "A constraint with no time axis has no per-step dual" begin
+    # A container with `last_axis` as its last axis and one constraint per cell.
+    function container_with_last_axis(
+        ::Type{C},
+        last_axis;
+        component = MockThermalGen,
+    ) where {C}
         container = _make_dual_container(sys, time_steps)
         jump_model = IOM.get_jump_model(container)
-        cons = IOM.add_constraints_container!(
-            container, HorizonDualConstraint, MockThermalGen, names, ["horizon"],
-        )
-        for name in names
+        cons = IOM.add_constraints_container!(container, C, component, names, last_axis)
+        for name in names, w in last_axis
             x = JuMP.@variable(jump_model)
-            cons[name, "horizon"] = JuMP.@constraint(jump_model, x <= 1.0)
+            cons[name, w] = JuMP.@constraint(jump_model, x <= 1.0)
         end
-        model = IOM.DeviceModel(
+        return (container, cons)
+    end
+
+    @testset "A dual with no axis equal to the time steps is rejected" begin
+        key = IOM.ConstraintKey(HorizonDualConstraint, MockThermalGen)
+        device_model = IOM.DeviceModel(
             MockThermalGen,
             TestDeviceFormulation;
             duals = [HorizonDualConstraint],
         )
-        key = IOM.ConstraintKey(HorizonDualConstraint, MockThermalGen)
-        for assign in (
-            () -> IOM.add_constraint_dual!(container, sys, model),
-            () -> IOM.assign_dual_variable!(
-                container,
-                HorizonDualConstraint,
-                [gen],
-                TestDeviceFormulation,
-            ),
+        for (last_axis, shown) in (
+            (["horizon"], "[\"horizon\"]"),
+            (1:1, "[1]"),
+            ([1], "[1]"),
+            (1:3, "[1, 2, 3]"),
         )
-            thrown = @test_throws ArgumentError assign()
-            message = sprint(showerror, thrown.value)
-            @test occursin("DeviceModel{MockThermalGen, TestDeviceFormulation}", message)
-            @test occursin(IOM.encode_key_as_string(key), message)
-            @test occursin("no time axis", message)
-            @test occursin("per-step dual", message)
+            (container, _) = container_with_last_axis(HorizonDualConstraint, last_axis)
+            for assign in (
+                () -> IOM.add_constraint_dual!(container, sys, device_model),
+                () -> IOM.assign_dual_variable!(
+                    container,
+                    HorizonDualConstraint,
+                    [gen],
+                    TestDeviceFormulation,
+                ),
+            )
+                thrown = @test_throws ArgumentError assign()
+                message = sprint(showerror, thrown.value)
+                @test occursin(
+                    "DeviceModel{MockThermalGen, TestDeviceFormulation}",
+                    message,
+                )
+                @test occursin(IOM.encode_key_as_string(key), message)
+                @test occursin("axes after its rows are $shown", message)
+                @test occursin("The model has 2 time steps", message)
+                @test occursin("writes a dual per model time step", message)
+                @test occursin("Remove HorizonDualConstraint from `duals`", message)
+            end
+            @test !haskey(IOM.get_duals(container), key)
         end
-        @test !haskey(IOM.get_duals(container), key)
     end
 
-    @testset "A constraint with an integer window axis keeps its dual" begin
-        for window_axis in (1:2, [1, 2])
-            container = _make_dual_container(sys, time_steps)
-            jump_model = IOM.get_jump_model(container)
-            cons = IOM.add_constraints_container!(
-                container, WindowDualConstraint, MockThermalGen, names, window_axis,
-            )
-            for name in names, w in window_axis
-                x = JuMP.@variable(jump_model)
-                cons[name, w] = JuMP.@constraint(jump_model, x <= 1.0)
-            end
+    @testset "A long last axis is summarized" begin
+        (container, _) = container_with_last_axis(HorizonDualConstraint, 1:10)
+        thrown = @test_throws ArgumentError IOM.assign_dual_variable!(
+            container,
+            HorizonDualConstraint,
+            [gen],
+            TestDeviceFormulation,
+        )
+        @test occursin(
+            "axes after its rows are 10 values starting [1, 2, 3]",
+            sprint(showerror, thrown.value),
+        )
+    end
+
+    @testset "The network and service labels name the model" begin
+        (container, _) = container_with_last_axis(HorizonDualConstraint, ["horizon"])
+        thrown = @test_throws ArgumentError IOM.assign_dual_variable!(
+            container,
+            HorizonDualConstraint,
+            [gen],
+            IOM.NetworkModel(TestPowerModel),
+        )
+        @test startswith(
+            sprint(showerror, thrown.value),
+            "ArgumentError: NetworkModel{TestPowerModel}: a dual was requested",
+        )
+
+        (container, _) = container_with_last_axis(
+            HorizonDualConstraint,
+            ["horizon"];
+            component = MockReserve{MockUp},
+        )
+        service_model = IOM.ServiceModel(
+            MockReserve{MockUp},
+            MockReserveFormulation;
+            duals = [HorizonDualConstraint],
+        )
+        thrown = @test_throws ArgumentError IOM.add_constraint_dual!(
+            container,
+            sys,
+            service_model,
+        )
+        @test startswith(
+            sprint(showerror, thrown.value),
+            "ArgumentError: ServiceModel{MockReserve, MockReserveFormulation}: a dual " *
+            "was requested",
+        )
+    end
+
+    @testset "A dual with an axis equal to the time steps keeps its axes" begin
+        for last_axis in (1:2, [1, 2])
+            (container, cons) = container_with_last_axis(WindowDualConstraint, last_axis)
             model = IOM.DeviceModel(
                 MockThermalGen,
                 TestDeviceFormulation;

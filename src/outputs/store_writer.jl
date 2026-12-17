@@ -305,7 +305,7 @@ function _value_scale(
             ),
         )
     end
-    if !(isfinite(factor) && factor > 0.0)
+    if !_valid_value_factor(factor)
         throw(
             ArgumentError(
                 "Model $model_label, key $(encode_key_as_string(key)): " *

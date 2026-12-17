@@ -123,24 +123,58 @@ end
 
 @testset "check_output_traits needs a positive finite Float64 output_value_factor" begin
     model = MockOutputModel(mock_output_container(1:1))
-    for T in (
-        IntFactorVariable,
-        ZeroFactorVariable,
-        NaNFactorVariable,
-        InfFactorVariable,
-        NegativeFactorVariable,
+    for (T, detail) in (
+        (
+            IntFactorVariable,
+            "output_value_factor is 1, of type Int64, expected a Float64.",
+        ),
+        (ZeroFactorVariable, "output_value_factor is 0.0."),
+        (NaNFactorVariable, "output_value_factor is NaN."),
+        (InfFactorVariable, "output_value_factor is Inf."),
+        (NegativeFactorVariable, "output_value_factor is -1.0."),
     )
         key = IOM.VariableKey(T, MockComponentType)
         thrown = @test_throws ArgumentError IOM.check_output_traits([key], model)
         message = sprint(showerror, thrown.value)
         @test startswith(message, "ArgumentError: Model mock_output_model:")
-        @test occursin(IOM.encode_key_as_string(key), message)
-        @test occursin("output_value_factor", message)
+        @test occursin("  $(IOM.encode_key_as_string(key)): $detail\n", message * "\n")
     end
     good = IOM.VariableKey(SuVariable, MockComponentType)
     bad = IOM.VariableKey(ZeroFactorVariable, MockComponentType)
     thrown = @test_throws ArgumentError IOM.check_output_traits([good, bad], model)
     @test !occursin(IOM.encode_key_as_string(good), sprint(showerror, thrown.value))
+end
+
+struct BlockDualConstraint <: IOM.ConstraintType end
+IOM.output_unit_system(::Type{BlockDualConstraint}) = IS.SU
+IOM.quantity_kind(::Type{BlockDualConstraint}) = "CostPerEnergy"
+IOM.output_value_factor(::Type{BlockDualConstraint}) = 1.0
+IOM.dual_scales_with_resolution(::Type{BlockDualConstraint}) = false
+# Rows (device label, time, block label): time is declared at index position 2.
+IOM.output_index(::IOM.ConstraintKey{BlockDualConstraint, MockThermalGen}) =
+    IOM.OutputIndex((IOM.LabelPosition("device"), IOM.LabelPosition("block")), 2)
+
+@testset "check_output_traits needs the time steps at the declared time position of a dual" begin
+    key = IOM.ConstraintKey(BlockDualConstraint, MockThermalGen)
+    container = mock_output_container(1:3)
+    IOM.get_duals(container)[key] = DenseAxisArray(
+        zeros(2, 3, 2), ["g1", "g2"], 1:3, 1:2,
+    )
+    @test IOM.check_output_traits(MockOutputModel(container)) === nothing
+
+    container = mock_output_container(1:3)
+    IOM.get_duals(container)[key] = DenseAxisArray(
+        zeros(2, 2, 3), ["g1", "g2"], 1:2, 1:3,
+    )
+    thrown = @test_throws ArgumentError IOM.check_output_traits(MockOutputModel(container))
+    message = sprint(showerror, thrown.value)
+    @test startswith(message, "ArgumentError: Model mock_output_model:")
+    @test occursin(
+        "These dual keys have no time steps at the time position of their output_index:\n" *
+        "  BlockDualConstraint__MockThermalGen: time is declared at position 2, whose " *
+        "axis is [1, 2]; the model has 3 time steps.",
+        message,
+    )
 end
 
 @testset "unit traits see the whole key" begin

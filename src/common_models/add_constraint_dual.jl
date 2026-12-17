@@ -1,6 +1,3 @@
-# The axis types of a stored array that hold integer time steps or numbers.
-const IntegerAxis = Union{Vector{Int}, UnitRange{Int}}
-
 """
     dual_assigned_later(::Type{<:ConstraintType}) -> Bool
 
@@ -77,7 +74,7 @@ function add_constraint_dual!(
                     key,
                     existing,
                     T,
-                    "ServiceModel{$(nameof(T)), $(nameof(D))}",
+                    () -> "ServiceModel{$(nameof(T)), $(nameof(D))}",
                 )
             end
         end
@@ -126,7 +123,7 @@ function assign_dual_variable!(
             key,
             existing,
             D,
-            "DeviceModel{$(nameof(D)), $(nameof(F))}",
+            () -> "DeviceModel{$(nameof(D)), $(nameof(F))}",
         )
     end
     return
@@ -151,26 +148,45 @@ function assign_dual_variable!(
             key,
             existing,
             D,
-            "NetworkModel{$(nameof(N))}",
+            () -> "NetworkModel{$(nameof(N))}",
         )
     end
     return
 end
 
-# A dual has every axis of its constraint, and the model store sizes a dual array from the
-# column names of those axes with the time steps last (`get_column_names_from_axis_array`). A
-# dense constraint whose last axis holds labels, such as the `["horizon"]` axis of a row that
-# sums over the whole horizon, has no time axis, so it has no per-step dual to store.
-_require_time_axis(::ConstraintKey, ::IntegerAxis, ::String) = nothing
-
-function _require_time_axis(key::ConstraintKey, ::Any, model_label::String)
+# The model store writes a dual per model time step: it sizes the time axis of a dual array as
+# `1:T` and copies the solved duals into it by position. A dense constraint with no axis equal
+# to the model's time steps after its row axis, such as the `["horizon"]` label axis of a row
+# that sums over the whole horizon, a budget window axis, or a block axis, has no per-step
+# dual to store. The time axis need not be last: a constraint indexed (row, time, step) is
+# stored with time last.
+function _require_time_steps_axis(
+    key::ConstraintKey,
+    constraint_axes::Tuple,
+    time_steps,
+    model_label::Function,
+)
+    other_axes = Base.tail(constraint_axes)
+    if any(axis -> collect(axis) == collect(time_steps), other_axes)
+        return
+    end
+    shown = join(_axis_summary.(other_axes), "; ")
     throw(
         ArgumentError(
-            "$model_label: a dual was requested for constraint key " *
-            "$(encode_key_as_string(key)), whose rows have no time axis, so they have " *
-            "no per-step dual. Remove $(get_entry_type(key)) from `duals`.",
+            "$(model_label()): a dual was requested for constraint key " *
+            "$(encode_key_as_string(key)), whose axes after its rows are $shown. The " *
+            "model has $(length(time_steps)) time steps, and the store writes a dual per " *
+            "model time step, so only a constraint with an axis equal to the time steps " *
+            "has a per-step dual. Remove $(nameof(get_entry_type(key))) from `duals`.",
         ),
     )
+end
+
+function _axis_summary(axis)
+    if length(axis) <= 6
+        return repr(collect(axis))
+    end
+    return "$(length(axis)) values starting $(repr(collect(axis)[1:3]))"
 end
 
 # Reuse every axis of the existing constraint container so the dual matches the
@@ -184,9 +200,14 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::DenseAxisArray,
     ::Type{D},
-    model_label::String,
+    model_label::Function,
 ) where {D}
-    _require_time_axis(key, last(axes(existing)), model_label)
+    _require_time_steps_axis(
+        key,
+        axes(existing),
+        get_time_steps(container),
+        model_label,
+    )
     add_dual_container!(
         container,
         get_entry_type(key),
@@ -202,7 +223,7 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::SparseAxisArray,
     ::Type{D},
-    ::String,
+    ::Function,
 ) where {D}
     # The dual must mirror the constraint's sparse keys exactly. Routing through
     # `add_dual_container!`'s `sparse_container_spec(Float64, axs...)` would feed

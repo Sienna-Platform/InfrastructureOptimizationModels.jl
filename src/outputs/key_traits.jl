@@ -133,7 +133,9 @@ dataset, for the model `model`. Return `nothing` when none is missing. Otherwise
 `ArgumentError` that names the model by `get_name(model)` and lists each key type with each
 trait it lacks, each key string whose `output_key_meaning` fails, and each dual key whose
 `dual_scales_with_resolution` fails, with its error, and each key whose `output_value_factor`
-is not a positive finite `Float64`, as the writer requires. `natural_units` is checked only
+is not a positive finite `Float64`, as the writer requires. With a `container`, also list each
+dual key whose axis at the time position of its `output_index` is not the model's time steps, as
+the store requires. `natural_units` is checked only
 for keys whose unit system is `IS.NU`. With a `container`, also list each key whose
 `output_index` throws or does not fit the number of index positions of its array in
 `container`, and each key, dense or sparse, whose index positions do not split into
@@ -165,6 +167,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
         _trait_failures(keys, model)
     (indexed, index_failures) =
         _key_indices(keys, model, model_label, container, missing_meanings)
+    time_axis_failures = _time_axis_failures(indexed, container)
     (position_failures, axis_failures, shared_failures) =
         _position_failures(indexed, model, model_label, container, missing_meanings)
     return _throw_output_failures(
@@ -175,6 +178,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
             _DUAL_SCALING_HEADING => missing_dual_scaling,
             _VALUE_FACTOR_HEADING => invalid_factors,
             "These output keys fail output_index:" => index_failures,
+            _TIME_AXIS_HEADING => time_axis_failures,
             "These output keys fail output_aggregate_rows, output_part_rows, or " *
             "output_concrete_types:" => position_failures,
             "These output keys have rows that do not resolve to dataset axes:" =>
@@ -185,6 +189,7 @@ function check_output_traits(keys, model, container::OptimizationContainer)
     )
 end
 
+const _TIME_AXIS_HEADING = "These dual keys have no time steps at the time position of their output_index:"
 const _DUAL_SCALING_HEADING = "These output keys fail dual_scales_with_resolution:"
 const _VALUE_FACTOR_HEADING = "These output keys have an output_value_factor that is not a positive finite Float64:"
 
@@ -229,29 +234,26 @@ function _trait_failures(keys, model)
     return (missing_traits, missing_meanings, missing_dual_scaling, invalid_factors)
 end
 
-# The writer scales every written value by `output_value_factor(key, model)::Float64`, and
-# rejects a factor that is not a positive finite number.
-function _check_value_factor!(
-    failures::Dict{String, String},
-    key::OptimizationContainerKey,
-    factor::Float64,
-)
-    if !(isfinite(factor) && factor > 0.0)
-        failures[encode_key_as_string(key)] = "output_value_factor is $factor."
-    end
-    return
-end
+# The writer scales every written value by `output_value_factor(key, model)::Float64` and
+# rejects a factor that is not a positive finite number. `_check_value_factor!` and the writer
+# share this predicate.
+_valid_value_factor(factor::Float64) = isfinite(factor) && factor > 0.0
+_valid_value_factor(::Any) = false
 
 function _check_value_factor!(
     failures::Dict{String, String},
     key::OptimizationContainerKey,
     factor,
 )
-    failures[encode_key_as_string(
-        key,
-    )] = "output_value_factor is $factor, a $(typeof(factor)), not a Float64."
+    if !_valid_value_factor(factor)
+        failures[encode_key_as_string(key)] = _invalid_value_factor_message(factor)
+    end
     return
 end
+
+_invalid_value_factor_message(factor::Float64) = "output_value_factor is $factor."
+_invalid_value_factor_message(factor) =
+    "output_value_factor is $factor, of type $(typeof(factor)), expected a Float64."
 
 _check_dual_scaling!(::Dict{String, String}, ::OptimizationContainerKey, ::Any) = nothing
 
@@ -299,6 +301,52 @@ function _key_indices(
         end
     end
     return (indexed, failures)
+end
+
+# The store sizes the time axis of a dual array as the model's time steps and copies the solved
+# duals into it by position, so the axis at the declared time position of a dual key must be
+# the time steps. A key of another family, or a sparse array, has no such axis to check.
+function _time_axis_failures(
+    indexed::Vector{Tuple{OptimizationContainerKey, OutputIndex}},
+    container::OptimizationContainer,
+)
+    failures = Dict{String, String}()
+    time_steps = get_time_steps(container)
+    for (key, index) in indexed
+        _check_time_axis!(
+            failures,
+            key,
+            _container_array(container, key),
+            index,
+            time_steps,
+        )
+    end
+    return failures
+end
+
+_check_time_axis!(
+    ::Dict{String, String},
+    ::OptimizationContainerKey,
+    ::Any,
+    ::OutputIndex,
+    ::Any,
+) =
+    nothing
+
+function _check_time_axis!(
+    failures::Dict{String, String},
+    key::ConstraintKey,
+    array::DenseAxisArray,
+    index::OutputIndex,
+    time_steps,
+)
+    axis = axes(array, index.time)
+    if collect(axis) != collect(time_steps)
+        failures[encode_key_as_string(key)] =
+            "time is declared at position $(index.time), whose axis is " *
+            "$(_axis_summary(axis)); the model has $(length(time_steps)) time steps."
+    end
+    return
 end
 
 _failure_text(e::ArgumentError) = e.msg
