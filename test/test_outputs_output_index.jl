@@ -288,6 +288,57 @@ end
     end
 end
 
+struct IndexModelVariable <: IOM.VariableType end
+IOM.output_unit_system(::Type{IndexModelVariable}) = IS.SU
+IOM.quantity_kind(::Type{IndexModelVariable}) = "ActivePower"
+
+"A model whose `output_index` gives `IndexModelVariable` a label position."
+struct IndexHookModel <: IOM.AbstractOptimizationModel
+    container::IOM.OptimizationContainer
+end
+IOM.get_optimization_container(m::IndexHookModel) = m.container
+IOM.get_system(::IndexHookModel) = MockSystem()
+IOM.output_document_check(::IndexHookModel) = _noop_check
+_register_dense_keys!(m::IndexHookModel, store) = _add_store_keys!(m.container, store)
+IOM.output_index(
+    ::IndexHookModel,
+    ::IOM.VariableKey{IndexModelVariable, MockComponentType},
+) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("bound")), 3)
+
+@testset "A model's output_index overrides the index of its key" begin
+    key = IOM.VariableKey(IndexModelVariable, MockComponentType)
+    @test IOM.output_index(key) == IOM.OutputIndex((MockComponentType,), 2)
+
+    container = mock_output_container(1:2)
+    IOM.add_variable_container!(
+        container, IndexModelVariable, MockComponentType,
+        ["g1", "g2"], ["lb", "ub"], 1:2,
+    )
+    @test IOM.check_output_traits(IndexHookModel(container)) === nothing
+    msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
+    @test occursin(IOM.encode_key_as_string(key), msg)
+    @test occursin("output_index", msg)
+
+    arrays = _index_arrays(["g1", "g2"], ["lb", "ub"], 3)
+    dir = _test_write(
+        mktempdir(), _index_store(key, arrays), 2;
+        model = IndexHookModel(mock_output_container(1:3)),
+    )
+    a = IS.open_outputs_reader(dir)
+    dataset = IS.get_dataset(IS.get_model(a, "m"), IOM.encode_key_as_string(key))
+    @test IS.get_axis_names(dataset) ==
+          ["execution", "MockComponentType", "bound", "horizon"]
+    (vals, _) = _read_key(a, key)
+    for e in 1:2
+        @test vals[:, :, :, e] == permutedims(arrays[e].data, (3, 2, 1))
+    end
+
+    store = _index_store(key, _index_arrays(["g1", "g2"], ["lb", "ub"], 3))
+    msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+    @test occursin(IOM.encode_key_as_string(key), msg)
+end
+
 struct IndexSlopeParameter <: IOM.AbstractPiecewiseLinearSlopeParameter end
 struct IndexBreakpointParameter <: IOM.AbstractPiecewiseLinearBreakpointParameter end
 struct IndexWidthConstraint <: IOM.AbstractPiecewiseLinearBlockWidthConstraint end

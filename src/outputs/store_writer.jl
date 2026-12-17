@@ -393,7 +393,7 @@ function _key_dataset_plans!(
             ValueSource(key, time, PositionSelection(ndims(array)), DenseEntry()),
         )]
     end
-    index = output_index(key)
+    index = output_index(model, key)
     layout = entry_layout(container_array, reg.model, key, index)
     plans = _entry_dataset_plans!(
         reg, store, sys, key, params, model, array, index, meaning, layout,

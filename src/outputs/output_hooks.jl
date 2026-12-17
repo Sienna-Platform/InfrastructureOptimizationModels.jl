@@ -1,6 +1,6 @@
 """
 Return one concrete type per label of an abstract index position of `key`: the type that
-resolves the label to an id. `position` indexes `output_index(key).positions`, and `labels`
+resolves the label to an id. `position` indexes `output_index(model, key).positions`, and `labels`
 are the distinct labels at that position, without the aggregate rows that
 `output_aggregate_rows` gives members and the part rows that `output_part_rows` gives. Each
 type must be a concrete subtype of the position's abstract type. The writer writes one
@@ -13,7 +13,7 @@ function output_concrete_types(
     position::Int,
     labels::Vector{String},
 )
-    abstract_type = output_index(key).positions[position]
+    abstract_type = output_index(model, key).positions[position]
     throw(
         ArgumentError(
             "Key $(encode_key_as_string(key)): index position $position is the abstract " *
@@ -37,7 +37,7 @@ end
 
 """
 Return the `AggregateRows` of the index position `position` of `key` in `model`. `position`
-indexes `output_index(key).positions`. At a component position, the rows whose label is a
+indexes `output_index(model, key).positions`. At a component position, the rows whose label is a
 key of `members` go to the dataset named the key string plus `__aggregates`, on an aggregate
 axis named `axis`; the other rows stay component rows, and `output_concrete_types` sees only
 them. At an `AggregatePosition`, every label must be a key of `members`, and the dataset
@@ -65,7 +65,7 @@ end
 
 """
 Return the `PartRows` of the index position `position` of `key` in `model`. `position`
-indexes `output_index(key).positions`. At a component position, the rows whose label is a
+indexes `output_index(model, key).positions`. At a component position, the rows whose label is a
 key of `rows` go to one dataset per entity type, named the key string plus the entity type
 name, with a component axis of the entities, in the order their rows first appear, and a
 label axis named `axis` with `labels`. In a sparse entry, the component axis has a column

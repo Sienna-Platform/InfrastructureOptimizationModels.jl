@@ -107,7 +107,8 @@ function check_output_traits(keys, model, container::OptimizationContainer)
         missing_traits,
         [
             "These output keys fail output_key_meaning:" => missing_meanings,
-            "These output keys fail output_index:" => _index_failures(keys, container),
+            "These output keys fail output_index:" =>
+                _index_failures(keys, model, container),
             "These output keys fail output_aggregate_rows, output_part_rows, or " *
             "output_concrete_types:" => position_failures,
             "These output keys have rows that do not resolve to dataset axes:" =>
@@ -148,13 +149,13 @@ function _trait_failures(keys, model)
     return (missing_traits, missing_meanings)
 end
 
-function _index_failures(keys, container::OptimizationContainer)
+function _index_failures(keys, model, container::OptimizationContainer)
     failures = Dict{String, String}()
     for key in keys
         writes_output_dataset(key) || continue
         array = _container_array(container, key)
         is_componentless(key, array) && continue
-        index = output_index(key)
+        index = output_index(model, key)
         count = _index_dims(array)
         if !index_fits(index, count)
             failures[encode_key_as_string(key)] = index_mismatch_message(key, index, count)
@@ -193,7 +194,7 @@ function _position_failures(
         writes_output_dataset(key) || continue
         array = _container_array(container, key)
         is_componentless(key, array) && continue
-        index = output_index(key)
+        index = output_index(model, key)
         index_fits(index, _index_dims(array)) || continue
         try
             (source, splits) = _check_position_types(array, model, model_label, key, index)

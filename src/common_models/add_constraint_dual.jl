@@ -62,7 +62,6 @@ function add_constraint_dual!(
     model::ServiceModel{T, D},
 ) where {T <: IS.InfrastructureSystemsComponent, D <: AbstractServiceFormulation}
     if !isempty(get_duals(model))
-        time_steps = get_time_steps(container)
         for constraint_type in get_duals(model)
             for key in _existing_constraint_keys(container, constraint_type, T)
                 # `_existing_constraint_keys` filters on `get_entry_type(key) === constraint_type`,
@@ -70,7 +69,7 @@ function add_constraint_dual!(
                 dual_key = ConstraintKey(constraint_type, T, key.meta)
                 haskey(get_duals(container), dual_key) && continue
                 existing = get_constraint(container, key)
-                _assign_dual_from_existing!(container, key, existing, T, time_steps)
+                _assign_dual_from_existing!(container, key, existing, T)
             end
         end
     end
@@ -109,12 +108,11 @@ function assign_dual_variable!(
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
 } where {D <: IS.InfrastructureSystemsComponent}
     @assert !isempty(devices)
-    time_steps = get_time_steps(container)
     constraint_keys = _existing_constraint_keys(container, constraint_type, D)
     _validate_keys(constraint_keys, constraint_type, D)
     for key in constraint_keys
         existing = get_constraint(container, key)
-        _assign_dual_from_existing!(container, key, existing, D, time_steps)
+        _assign_dual_from_existing!(container, key, existing, D)
     end
     return
 end
@@ -129,12 +127,11 @@ function assign_dual_variable!(
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
 } where {D <: IS.InfrastructureSystemsComponent}
     IS.@assert_op !isempty(devices)
-    time_steps = get_time_steps(container)
     constraint_keys = _existing_constraint_keys(container, constraint_type, D)
     _validate_keys(constraint_keys, constraint_type, D)
     for key in constraint_keys
         existing = get_constraint(container, key)
-        _assign_dual_from_existing!(container, key, existing, D, time_steps)
+        _assign_dual_from_existing!(container, key, existing, D)
     end
     return
 end
@@ -150,7 +147,6 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::DenseAxisArray,
     ::Type{D},
-    time_steps,
 ) where {D}
     add_dual_container!(
         container,
@@ -167,7 +163,6 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::SparseAxisArray,
     ::Type{D},
-    time_steps,
 ) where {D}
     # The dual must mirror the constraint's sparse keys exactly. Routing through
     # `add_dual_container!`'s `sparse_container_spec(Float64, axs...)` would feed
