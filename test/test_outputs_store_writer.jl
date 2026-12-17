@@ -1363,6 +1363,8 @@ end
         container.expressions[keys_by_family[4]][("s1", "g1", 1)] = JuMP.AffExpr(0.0)
         IOM.get_parameter_array(container.parameters[keys_by_family[5]])[("s1", "g1", 1)] =
             0.0
+        IOM.get_multiplier_array(container.parameters[keys_by_family[5]])[("s1", "g1", 1)] =
+            1.0
         model = SparseOutputTestModel(container)
         reg = IOM.AxisRegistry("m", IS.OutputAxis[])
         for key in keys_by_family

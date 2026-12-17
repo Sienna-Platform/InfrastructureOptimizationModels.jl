@@ -287,3 +287,36 @@ end
         )
     end
 end
+
+struct IndexSlopeParameter <: IOM.AbstractPiecewiseLinearSlopeParameter end
+struct IndexBreakpointParameter <: IOM.AbstractPiecewiseLinearBreakpointParameter end
+struct IndexWidthConstraint <: IOM.AbstractPiecewiseLinearBlockWidthConstraint end
+IOM.should_write_resulting_value(::Type{IndexSlopeParameter}) = true
+IOM.should_write_resulting_value(::Type{IndexBreakpointParameter}) = true
+IOM.output_unit_system(::Type{IndexWidthConstraint}) = IS.NU
+IOM.quantity_kind(::Type{IndexWidthConstraint}) = "CostPerEnergy"
+IOM.natural_units(::Type{IndexWidthConstraint}) = "USD/MWh"
+
+@testset "Piecewise linear entries index their blocks, tranches, and breakpoints" begin
+    @test IOM.output_index(IOM.ParameterKey(IndexSlopeParameter, MockComponentType)) ==
+          IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+    @test IOM.output_index(IOM.ParameterKey(IndexBreakpointParameter, MockComponentType)) ==
+          IOM.OutputIndex((MockComponentType, IOM.LabelPosition("breakpoint")), 3)
+    @test IOM.output_index(IOM.ConstraintKey(IndexWidthConstraint, MockComponentType)) ==
+          IOM.OutputIndex((MockComponentType, IOM.LabelPosition("block")), 3)
+
+    container = mock_output_container(1:2)
+    for (T, labels) in (
+        (IndexSlopeParameter, IOM.make_tranche_axis(2)),
+        (IndexBreakpointParameter, IOM.make_tranche_axis(3)),
+    )
+        IOM.add_cost_function_parameter_container!(
+            container, T, MockComponentType, (TestVariableType,), ["g1", "g2"], labels, 1:2,
+        )
+    end
+    IOM.add_dual_container!(
+        container, IndexWidthConstraint, MockComponentType, ["g1", "g2"], 1:2, 1:2;
+        sparse = true,
+    )
+    @test IOM.check_output_traits(MockOutputModel(container)) === nothing
+end

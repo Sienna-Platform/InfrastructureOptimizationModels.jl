@@ -44,11 +44,19 @@ Base.hash(i::OutputIndex, h::UInt) = hash(i.positions, hash(i.time, h))
 """
 Return the `OutputIndex` of `key`. The default reads the component type of the key: one
 component position and time last, and for a `ComponentPairKey{A, B}` the positions `B` then
-`A`. A domain package adds a method for a key whose arrays have other positions.
+`A`. The piecewise linear slope and breakpoint parameters and block width constraints have
+the component, then a label position (`tranche`, `breakpoint`, or `block`), then time. A
+domain package adds a method for a key whose arrays have other positions.
 """
 output_index(::OptimizationContainerKey{T, U}) where {T, U} = OutputIndex((U,), 2)
 output_index(::OptimizationContainerKey{T, ComponentPairKey{A, B}}) where {T, A, B} =
     OutputIndex((B, A), 3)
+output_index(::ParameterKey{<:AbstractPiecewiseLinearSlopeParameter, U}) where {U} =
+    OutputIndex((U, LabelPosition("tranche")), 3)
+output_index(::ParameterKey{<:AbstractPiecewiseLinearBreakpointParameter, U}) where {U} =
+    OutputIndex((U, LabelPosition("breakpoint")), 3)
+output_index(::ConstraintKey{<:AbstractPiecewiseLinearBlockWidthConstraint, U}) where {U} =
+    OutputIndex((U, LabelPosition("block")), 3)
 
 _index_count(index::OutputIndex) = length(index.positions) + 1
 

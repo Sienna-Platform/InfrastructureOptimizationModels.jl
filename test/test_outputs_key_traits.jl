@@ -144,3 +144,50 @@ IOM.quantity_kind(::Type{SparseIndexVariable}) = "ActivePower"
     @test err isa ArgumentError
     @test occursin(IOM.encode_key_as_string(key), err.msg)
 end
+
+struct LabelTimeSeriesParameter <: IOM.TimeSeriesParameter end
+IOM.should_write_resulting_value(::Type{LabelTimeSeriesParameter}) = true
+IOM.output_unit_system(::Type{LabelTimeSeriesParameter}) = IS.SU
+IOM.quantity_kind(::Type{LabelTimeSeriesParameter}) = "ActivePower"
+
+# The labels that the concrete types hook of `LabelTimeSeriesParameter` was asked about.
+const _TIME_SERIES_PARAMETER_LABELS = String[]
+
+function IOM.output_concrete_types(
+    ::MockOutputModel,
+    ::IOM.ParameterKey{LabelTimeSeriesParameter, ParamComponent},
+    ::Int,
+    labels::Vector{String},
+)
+    append!(_TIME_SERIES_PARAMETER_LABELS, labels)
+    return DataType[ParamComponent{ParamMarkerA} for _ in labels]
+end
+
+# A model whose time-series parameter holds one series, "hash1", for the components "c1"
+# and "c2".
+function _label_parameter_model(sparse::Bool)
+    container = mock_output_container(1:2)
+    parameters = IOM.add_time_series_parameter_container!(
+        container, LabelTimeSeriesParameter, ParamComponent, MockDeterministic,
+        "profile", ["hash1"], ["c1", "c2"], (), 1:2; sparse = sparse,
+    )
+    for t in 1:2
+        IOM.get_parameter_array(parameters)["hash1", t] = 1.0
+        for name in ("c1", "c2")
+            IOM.get_multiplier_array(parameters)[name, t] = 1.0
+        end
+    end
+    return MockOutputModel(container)
+end
+
+@testset "a time-series parameter's labels are its component names" begin
+    for sparse in (false, true)
+        empty!(_TIME_SERIES_PARAMETER_LABELS)
+        @test IOM.check_output_traits(_label_parameter_model(sparse)) === nothing
+        @test _TIME_SERIES_PARAMETER_LABELS == ["c1", "c2"]
+    end
+    key = IOM.ParameterKey(LabelTimeSeriesParameter, ParamComponent)
+    reg = IOM.AxisRegistry("m", IS.OutputAxis[])
+    array = IOM._checked_container_array(reg, _label_parameter_model(true), key)
+    @test IOM.entry_layout(array, "m", key, IOM.output_index(key)).columns == ["c1", "c2"]
+end

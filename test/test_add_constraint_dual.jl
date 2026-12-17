@@ -32,6 +32,8 @@ function _fill_constraints!(container, ::Type{C}, names, time_steps) where {C}
     return
 end
 
+struct StepDualConstraint <: IOM.ConstraintType end
+
 @testset "add_constraint_dual! with dual_assigned_later" begin
     time_steps = 1:2
     bus = MockBus("bus1", 1, :PV)
@@ -68,6 +70,27 @@ end
         @test haskey(duals, IOM.ConstraintKey(LaterDualConstraint, MockThermalGen))
         IOM.check_optimization_container(container)
         @test true
+    end
+
+    @testset "A dual has every axis of its dense constraint" begin
+        container = _make_dual_container(sys, time_steps)
+        jump_model = IOM.get_jump_model(container)
+        cons = IOM.add_constraints_container!(
+            container, StepDualConstraint, MockThermalGen, names, time_steps, 1:3,
+        )
+        for name in names, t in time_steps, j in 1:3
+            x = JuMP.@variable(jump_model)
+            cons[name, t, j] = JuMP.@constraint(jump_model, x <= 1.0)
+        end
+        model = IOM.DeviceModel(
+            MockThermalGen,
+            TestDeviceFormulation;
+            duals = [StepDualConstraint],
+        )
+        IOM.add_constraint_dual!(container, sys, model)
+        dual =
+            IOM.get_duals(container)[IOM.ConstraintKey(StepDualConstraint, MockThermalGen)]
+        @test axes(dual) == axes(cons)
     end
 
     @testset "The default trait still fails on a missing container" begin

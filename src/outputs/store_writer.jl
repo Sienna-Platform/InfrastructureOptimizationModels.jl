@@ -447,9 +447,9 @@ function _check_distinct_labels(
 end
 
 """
-Return the array of `key` in the optimization container of `model`. The container holds every
-key of the store, in the field that holds the store's container type. Throw an
-`ArgumentError` that names the model and `key` when it does not.
+Return the array of `key` in the optimization container of `model`, the multiplier array for a
+parameter. The container holds every key of the store, in the field that holds the store's
+container type. Throw an `ArgumentError` that names the model and `key` when it does not.
 """
 function _checked_container_array(reg::AxisRegistry, model, key::OptimizationContainerKey)
     entries = getfield(get_optimization_container(model), get_store_container_type(key))

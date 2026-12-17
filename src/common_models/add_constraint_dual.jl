@@ -139,11 +139,12 @@ function assign_dual_variable!(
     return
 end
 
-# Reuse the existing constraint container's row axis so the dual axis matches the
+# Reuse every axis of the existing constraint container so the dual matches the
 # constraint exactly. Network reductions (radial / degree-two) drop branches that
 # pass the device-model filter, so the constraint axis is a strict subset of
-# IS.get_name.(devices). Sizing the dual from the device list would leave the dual
-# broadcast in process_duals incompatible with the constraint matrix.
+# IS.get_name.(devices), and a constraint can have axes besides its rows and time.
+# Sizing the dual from the device list and the time steps would leave the dual copy
+# in process_duals incompatible with the constraint matrix.
 function _assign_dual_from_existing!(
     container::OptimizationContainer,
     key::ConstraintKey,
@@ -151,13 +152,11 @@ function _assign_dual_from_existing!(
     ::Type{D},
     time_steps,
 ) where {D}
-    row_axis = axes(existing)[1]
     add_dual_container!(
         container,
         get_entry_type(key),
         D,
-        row_axis,
-        time_steps;
+        axes(existing)...;
         meta = key.meta,
     )
     return

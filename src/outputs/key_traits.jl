@@ -165,7 +165,9 @@ end
 
 _container_array(container::OptimizationContainer, key::OptimizationContainerKey) =
     _array_of(getfield(container, get_store_container_type(key))[key])
-_array_of(c::ParameterContainer) = get_parameter_array(c)
+# The multiplier array labels its rows by component, as the store does; the parameter array
+# of a time-series parameter labels them by time-series hash.
+_array_of(c::ParameterContainer) = get_multiplier_array(c)
 _array_of(array) = array
 
 """
