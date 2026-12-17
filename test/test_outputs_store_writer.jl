@@ -2943,4 +2943,132 @@ end
         @test occursin("(\"grp\") with member ids [802, 902]", msg)
         @test occursin("execution 3", msg)
     end
+
+    @testset "a later row is left out when an earlier key holds each of its rows" begin
+        # The grid of `k2` covers (o1, grp2) and (o3, grp) without rows there.
+        tuples = [k1 => [("o1", "grp")], k2 => [("o1", "grp"), ("o3", "grp2")]]
+        (model, store) = _monitored_fixture(tuples; rows = two_groups)
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        later = n2 * "__MockOutageA__aggregates"
+        @test _dataset_names(a) == [n1 * "__MockOutageA__aggregates", later]
+        (vals, _) = IS.read_dataset(a, "m", later)
+        @test size(vals) == (3, 1, 1, 2)
+        for e in 1:2
+            @test vals[:, 1, 1, e] == _row_values("o3__grp2", e)
+        end
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+
+        dir = mktempdir()
+        (model, store) = _monitored_fixture(
+            tuples;
+            rows = two_groups,
+            value = _differing_values(k2, "o1__grp", 2),
+        )
+        msg = _argument_error_message(dir, store, 2, model)
+        @test occursin("(\"o1\") with ids [201]; (\"grp\") with member ids [802, 902]", msg)
+        @test occursin("execution 2", msg)
+        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
+    end
+end
+
+struct SharedTrancheVariable <: IOM.VariableType end
+IOM.output_unit_system(::Type{SharedTrancheVariable}) = IS.SU
+IOM.quantity_kind(::Type{SharedTrancheVariable}) = "ActivePower"
+for U in (MockKeyU1, MockKeyU2)
+    @eval IOM.output_index(::IOM.VariableKey{SharedTrancheVariable, $U}) =
+        IOM.OutputIndex((MockComponentType, IOM.LabelPosition("tranche")), 3)
+end
+
+@testset "Outputs writer label axes of shared rows" begin
+    t1 = IOM.VariableKey(SharedTrancheVariable, MockKeyU1)
+    t2 = IOM.VariableKey(SharedTrancheVariable, MockKeyU2)
+    (n1, n2) = (IOM.encode_key_as_string(t1), IOM.encode_key_as_string(t2))
+    same_values(::IOM.OptimizationContainerKey, ::String, e::Int) = [1.0, 2.0, 3.0] .+ e
+    other_labels = [t1 => [("g1", "1")], t2 => [("g1", "2")]]
+
+    for (case, tuples, value, place, earlier, later) in (
+        ("other labels", other_labels, _same_row_values, 1, "\"1\"", "\"2\""),
+        (
+            "other labels and the same values",
+            other_labels,
+            same_values,
+            1,
+            "\"1\"",
+            "\"2\"",
+        ),
+        (
+            "more labels",
+            [t1 => [("g1", "1")], t2 => [("g1", "1"), ("g1", "2")]],
+            _same_row_values,
+            2,
+            "no label",
+            "\"2\"",
+        ),
+    )
+        @testset "a shared row with $case fails before the solve" begin
+            (model, store) = _monitored_fixture(tuples; value = value)
+            write_msg = _argument_error_message(mktempdir(), store, 2, model)
+            @test occursin("Model m:", write_msg)
+            check_msg = _check_error_message(model)
+            @test occursin("Model AggregateTestModel:", check_msg)
+            for msg in (write_msg, check_msg)
+                @test occursin(
+                    "dataset $n1 of key $n1 and dataset $n2 of key $n2 both cover " *
+                    "the row (\"g1\") with ids [1]",
+                    msg,
+                )
+                @test occursin(
+                    "label axis tranche differs at place $place: $earlier in dataset $n1 " *
+                    "and $later in dataset $n2",
+                    msg,
+                )
+            end
+        end
+    end
+
+    @testset "a shared row of dense keys with other labels fails before the solve" begin
+        model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
+        store = IOM.DecisionModelStore()
+        for (key, tranches) in ((t1, ["1"]), (t2, ["2"]))
+            IOM.add_variable_container!(
+                IOM.get_optimization_container(model),
+                IOM.get_entry_type(key),
+                IOM.get_component_type(key),
+                ["g1"],
+                tranches,
+                1:3,
+            )
+            store.variables[key] = _test_executions(["g1"], tranches, 3)
+        end
+        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        check_msg = _check_error_message(model)
+        for msg in (write_msg, check_msg)
+            @test occursin(
+                "dataset $n1 of key $n1 and dataset $n2 of key $n2 both cover the row " *
+                "(\"g1\") with ids [1], but their label axis tranche differs at place 1",
+                msg,
+            )
+        end
+    end
+
+    @testset "a shared row with the same labels is left out" begin
+        # The grid of `t2` covers (g1, "2") without a row there.
+        (model, store) = _monitored_fixture([
+            t1 => [("g1", "1"), ("g1", "2")],
+            t2 => [("g1", "1"), ("g2", "1"), ("g2", "2")],
+        ])
+        a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
+        @test _dataset_names(a) == [n1, n2]
+        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1", "2"]
+        (vals, _) = IS.read_dataset(a, "m", n2)
+        @test size(vals) == (3, 2, 1, 2)
+        for k in 1:2, e in 1:2
+            @test vals[:, k, 1, e] == _row_values("g2__$k", e)
+        end
+        @test isnothing(IS.validate_document(IS.get_document(a)))
+        @test isnothing(IOM.check_output_traits(model))
+    end
 end

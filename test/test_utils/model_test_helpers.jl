@@ -9,12 +9,13 @@ function set_built_for_recurrent_solves!(container::IOM.OptimizationContainer, v
 end
 
 # A model holding only an optimization container, for driving the store write loops
-# without a template or system.
+# without a template. `check_output_traits` resolves labels in its mock system.
 struct MockOutputModel <: IOM.AbstractOptimizationModel
     container::IOM.OptimizationContainer
 end
 IOM.get_optimization_container(model::MockOutputModel) = model.container
 IOM.get_name(::MockOutputModel) = :mock_output_model
+IOM.get_system(::MockOutputModel) = MockSystem(100.0)
 
 function mock_output_container(time_steps::UnitRange{Int})
     sys = MockSystem(100.0)

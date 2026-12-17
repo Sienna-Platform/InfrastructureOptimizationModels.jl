@@ -713,12 +713,19 @@ end
 _clear_absent_parts!(::BitArray, ::Any, ::Int) = nothing
 
 "Return `held` with only the rows `rows[i]` of the dimension `at[i]`, for each `i`."
-function _take_cells(held::BitArray, at::Vector{Int}, rows::Vector{Vector{Int}})
-    index = Union{Colon, Vector{Int}}[Colon() for _ in 1:ndims(held)]
+_take_cells(held::BitArray, at::Vector{Int}, rows::Vector{Vector{Int}}) =
+    held[_cell_index(ndims(held), at, rows)...]
+
+"""
+Return an index of `n` dimensions that takes the rows `rows[i]` of the dimension `at[i]`,
+for each `i`, and every row of the other dimensions.
+"""
+function _cell_index(n::Int, at::Vector{Int}, rows::Vector{Vector{Int}})
+    index = Union{Colon, Vector{Int}}[Colon() for _ in 1:n]
     for (d, r) in zip(at, rows)
         index[d] = r
     end
-    return held[index...]
+    return index
 end
 
 """
@@ -891,11 +898,13 @@ end
 Return the rows of each component and aggregate axis of `axes`, the axes of the later
 dataset `dataset_name` of `key`, that the dataset keeps, and the `SharedTuples` of each
 dataset of `group` whose grid covers some of its tuples. `held` marks the cells of `axes`
-that `key` has rows for. A row is left out when the grids of `group` cover every tuple that
-it forms with the rows of the other axes. Throw an `ArgumentError` that names the model,
-both datasets and their keys, and the tuple when a grid of `group` covers a tuple of rows
-that are all kept, or a cell that `key` has a row for and the earlier key has none (see
-`_check_fill_cells`).
+that `key` has rows for. A row is left out when the grids of `group` cover each cell of it
+that `key` has a row for; a cell without a row needs no cover. Throw an `ArgumentError` that
+names the model, both datasets and their keys, and the tuple when a dataset of `group` whose
+grid covers some of the tuples has other labels on a label axis (see `_check_label_axes`),
+when a grid of `group` covers a cell that `key` has a row for and the earlier key has none
+(see `_check_fill_cells`), or when a grid of `group` covers a tuple of rows that are all
+kept.
 """
 function _leave_out_shared_rows(
     group::SharedRowGroup,
@@ -907,7 +916,6 @@ function _leave_out_shared_rows(
 )
     entity_at = findall(_is_entity_axis, axes)
     entity_axes = axes[entity_at]
-    counts = Int[_row_count(axis) for axis in entity_axes]
     shared = SharedTuples[]
     for (w, held_rows) in enumerate(group.rows)
         tuples = _shared_tuples(w, held_rows, entity_axes)
@@ -916,24 +924,18 @@ function _leave_out_shared_rows(
         end
     end
     if isempty(shared)
-        return ([collect(1:c) for c in counts], shared)
+        return ([collect(1:_row_count(axis)) for axis in entity_axes], shared)
     end
+    covered = falses(size(held))
     for tuples in shared
+        _check_label_axes(group, tuples, axes, entity_at, model_label, key, dataset_name)
         _check_fill_cells(
             group, tuples, axes, held, entity_at, model_label, key, dataset_name,
         )
+        covered[_cell_index(ndims(held), entity_at, tuples.rows)...] .= true
     end
-    # The grids of a group cover disjoint tuples, so the tuples covered of a row add up.
-    covered = [zeros(Int, c) for c in counts]
-    for tuples in shared
-        sizes = length.(tuples.rows)
-        for p in eachindex(entity_axes)
-            covered[p][tuples.rows[p]] .+= _product_except(sizes, p)
-        end
-    end
-    kept = [
-        findall(<(_product_except(counts, p)), covered[p]) for p in eachindex(entity_axes)
-    ]
+    uncovered = held .& .!covered
+    kept = [_rows_with_cells(uncovered, d) for d in entity_at]
     for tuples in shared
         remaining = [intersect(tuples.rows[p], kept[p]) for p in eachindex(entity_axes)]
         if all(!isempty, remaining)
@@ -941,12 +943,12 @@ function _leave_out_shared_rows(
             written = group.written[tuples.written]
             throw(
                 ArgumentError(
-                    "Model $model_label: dataset $(_written_name(written)) of key " *
-                    "$(encode_key_as_string(_written_key(written))) and dataset " *
-                    "$dataset_name of key $(encode_key_as_string(key)) both hold $text. " *
+                    "Model $model_label: the grids of dataset $(_written_name(written)) " *
+                    "of key $(encode_key_as_string(_written_key(written))) and dataset " *
+                    "$dataset_name of key $(encode_key_as_string(key)) both cover $text. " *
                     "The outputs file leaves out a row of the later key only when the " *
-                    "earlier keys hold every tuple that the row forms with the rows of " *
-                    "its other component and aggregate axes.",
+                    "earlier keys hold each cell of the row that the later key has a row " *
+                    "for.",
                 ),
             )
         end
@@ -954,13 +956,79 @@ function _leave_out_shared_rows(
     return (kept, shared)
 end
 
+"Return the rows of the dimension `d` of `cells` that have a marked cell."
+_rows_with_cells(cells::BitArray, d::Int) =
+    findall(r -> any(selectdim(cells, d, r)), 1:size(cells, d))
+
+"""
+Throw an `ArgumentError` that names the model, both datasets and their keys, a tuple that
+both cover, the label axis, and the first place where the labels differ when a label axis of
+`axes`, the axes of the later dataset `dataset_name` of `key`, has other labels than the
+same axis of the dataset `tuples.written` of `group`. `entity_at` gives the places of the
+component and aggregate axes. The outputs file writes one label axis of a name, so the cells
+of the two datasets line up only when their labels do.
+"""
+function _check_label_axes(
+    group::SharedRowGroup,
+    tuples::SharedTuples,
+    axes::Vector{PlannedAxis},
+    entity_at::Vector{Int},
+    model_label::String,
+    key::OptimizationContainerKey,
+    dataset_name::String,
+)
+    earlier_axes = group.axes[tuples.written]
+    for d in setdiff(eachindex(axes), entity_at)
+        (later, earlier) = (axes[d], earlier_axes[d])
+        if _same_labels(later, earlier)
+            continue
+        end
+        place = _first_label_difference(later, earlier)
+        written = group.written[tuples.written]
+        text = _tuple_text(axes[entity_at], Int[first(r) for r in tuples.rows])
+        throw(
+            ArgumentError(
+                "Model $model_label: dataset $(_written_name(written)) of key " *
+                "$(encode_key_as_string(_written_key(written))) and dataset " *
+                "$dataset_name of key $(encode_key_as_string(key)) both cover $text, but " *
+                "their label axis $(_axis_name(later)) differs at place $place: " *
+                "$(_label_text(earlier, place)) in dataset $(_written_name(written)) and " *
+                "$(_label_text(later, place)) in dataset $dataset_name. The outputs file " *
+                "writes one label axis of a name, so datasets that cover a tuple of rows " *
+                "in common need the same labels on it.",
+            ),
+        )
+    end
+    return
+end
+
+_same_labels(later::PlannedLabelAxis, earlier::PlannedLabelAxis) =
+    later.labels == earlier.labels
+
+_axis_name(axis::PlannedLabelAxis) = axis.name
+
+"Return the first place where the labels of `later` and `earlier` differ."
+function _first_label_difference(later::PlannedLabelAxis, earlier::PlannedLabelAxis)
+    places = 1:max(length(later.labels), length(earlier.labels))
+    return findfirst(k -> _label_text(later, k) != _label_text(earlier, k), places)::Int
+end
+
+"Return the text of the label at the place `k` of `axis`."
+function _label_text(axis::PlannedLabelAxis, k::Int)
+    if k > length(axis.labels)
+        return "no label"
+    end
+    return repr(axis.labels[k])
+end
+
 """
 Throw an `ArgumentError` that names the model, both datasets and their keys, and the cell
 when the later dataset `dataset_name` of `key` has a row at a cell that the grid of the
 dataset `tuples.written` of `group` covers without a row of its key there. `axes` are the
 axes of the later dataset, `held` the cells of them that `key` has rows for, and `entity_at`
-the places of its component and aggregate axes. IS counts every cell of a grid as a row, so
-the later dataset can neither write the row nor leave it out.
+the places of its component and aggregate axes. The label axes of the two datasets have the
+same labels (see `_check_label_axes`). IS counts every cell of a grid as a row, so the later
+dataset can neither write the row nor leave it out.
 """
 function _check_fill_cells(
     group::SharedRowGroup,
@@ -976,20 +1044,19 @@ function _check_fill_cells(
     if all(earlier_held)
         return
     end
-    earlier_axes = group.axes[tuples.written]
-    rows = Vector{Vector{Int}}(undef, length(axes))
-    earlier_rows = Vector{Vector{Int}}(undef, length(axes))
-    rows[entity_at] = tuples.rows
-    earlier_rows[entity_at] = tuples.held
-    for d in setdiff(eachindex(axes), entity_at)
-        (rows[d], earlier_rows[d]) = _shared_labels(axes[d], earlier_axes[d])
-    end
-    unwritable = held[rows...] .& .!earlier_held[earlier_rows...]
+    n = ndims(held)
+    unwritable =
+        held[_cell_index(n, entity_at, tuples.rows)...] .&
+        .!earlier_held[_cell_index(n, entity_at, tuples.held)...]
     if !any(unwritable)
         return
     end
     at = findfirst(unwritable)::CartesianIndex
-    text = _tuple_text(axes, Int[rows[d][at[d]] for d in eachindex(axes)])
+    rows = collect(Tuple(at))
+    for (p, d) in enumerate(entity_at)
+        rows[d] = tuples.rows[p][at[d]]
+    end
+    text = _tuple_text(axes, rows)
     written = group.written[tuples.written]
     throw(
         ArgumentError(
@@ -1001,16 +1068,6 @@ function _check_fill_cells(
             "write the row in dataset $dataset_name nor leave it out.",
         ),
     )
-end
-
-"""
-Return the rows of the label axis `later` whose labels `earlier` also has, and their rows in
-`earlier`.
-"""
-function _shared_labels(later::PlannedLabelAxis, earlier::PlannedLabelAxis)
-    place = Dict{String, Int}(l => k for (k, l) in enumerate(earlier.labels))
-    rows = Int[k for (k, l) in enumerate(later.labels) if haskey(place, l)]
-    return (rows, Int[place[later.labels[k]] for k in rows])
 end
 
 function _shared_tuples(
@@ -1031,9 +1088,6 @@ function _shared_tuples(
     end
     return SharedTuples(w, rows, held)
 end
-
-_product_except(sizes::Vector{Int}, p::Int) =
-    prod(sizes[q] for q in eachindex(sizes) if q != p; init = 1)
 
 "Return the text of the tuple of the row `rows[p]` of each of `axes`: a row for one axis."
 function _tuple_text(axes::Vector{PlannedAxis}, rows::Vector{Int})
