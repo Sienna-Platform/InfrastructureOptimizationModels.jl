@@ -31,10 +31,6 @@ end
 is_componentless(::OptimizationContainerKey, ::DenseAxisArray) = false
 is_componentless(::OptimizationContainerKey, ::SparseAxisArray) = false
 
-"""
-Return the ids and names of `labels`, the labels of a component axis of type `U` in the dataset
-`dataset_name`. A resolution error is rethrown with the model and the dataset added.
-"""
 function _resolve_labels!(
     reg::AxisRegistry,
     sys,
@@ -90,7 +86,6 @@ function _check_resolved(
     return
 end
 
-"Return `true` when the axis `name` of `reg` has the axis data `data`."
 function _same_axis_data(reg::AxisRegistry, name::String, data::IS.AbstractAxisData)
     key = (reg.model, name)
     return haskey(reg.data, key) && _same_rows(reg.data[key], data)
@@ -112,7 +107,8 @@ end
 
 _same_rows(::IS.AbstractAxisData, ::IS.AbstractAxisData) = false
 
-"Return the column types, ids, and labels that `meaning` adds before the columns of a key."
+# The entity of a `KeyEntityQualifiers` is the first column of the axis, the same in every
+# row.
 function _entity_rows(::KeyQualifiers, count::Int)
     return (String[], Matrix{Int64}(undef, 0, count), Matrix{String}(undef, 0, count))
 end
@@ -208,11 +204,9 @@ _row_count(axis::PlannedComponentAxis) = size(IS.get_ids(axis.data), 2)
 _row_count(axis::PlannedAggregateAxis) = length(IS.get_labels(axis.data))
 _row_count(axis::PlannedLabelAxis) = length(axis.labels)
 
-"""
-Return what tells the row `k` of `axis` apart from the rows of other datasets: the ids of its
-columns, or the sorted member ids of an aggregate row, as IS compares rows, and the text of a
-label, as the writer matches cells.
-"""
+# What tells a row apart from the rows of other datasets: its ids, or the sorted member
+# ids of an aggregate row, as IS compares rows, and a label's text, as the writer matches
+# cells.
 _row_key(axis::PlannedComponentAxis, k::Int) = IS.get_ids(axis.data)[:, k]
 _row_key(axis::PlannedAggregateAxis, k::Int) =
     sort!(collect(IS.get_member_ids(axis.data, k)))
@@ -229,7 +223,6 @@ end
 
 _row_text(axis::PlannedLabelAxis, k::Int) = "$(axis.name) $(repr(axis.labels[k]))"
 
-"Return `axis` with only the rows `keep`, in that order."
 function _keep_rows(axis::PlannedComponentAxis, keep::Vector{Int})
     data = IS.AxisData(IS.get_ids(axis.data)[:, keep], IS.get_labels(axis.data)[:, keep])
     return PlannedComponentAxis(axis.columns, data, axis.position)
@@ -250,11 +243,6 @@ _keep_rows(axis::PlannedLabelAxis, keep::Vector{Int}) =
 _held_only(axis::PlannedLabelAxis) = axis.held_only
 _held_only(::PlannedAxis) = false
 
-"""
-Return the planned component axis for `labels`. Every label resolves to the id of a component
-of type `U`. A `KeyEntityQualifiers` `meaning` adds its entity as the first column, the same
-in every row. `position` is the position of the axis in the dataset `dataset_name`.
-"""
 function _plan_component_axis!(
     reg::AxisRegistry,
     sys,
@@ -274,7 +262,6 @@ function _plan_component_axis!(
     )
 end
 
-"Return the planned component axis of the columns `columns`, after the entity of `meaning`."
 function _planned_component_axis(
     meaning::OutputKeyMeaning,
     columns::Vector{String},
@@ -329,13 +316,8 @@ function register_component_axis!(
     )
 end
 
-"""
-Add the component or aggregate axis of `base` with `length` rows and the axis data `data` to
-`reg`. Return the axis name. `base` is the columns of a component axis or the name of an
-aggregate axis. An axis with the same name and data is used again. When the name holds other
-rows, the axis gets the subset of `dataset_name`, and then the subset of `dataset_name` and
-`position`, the position of the axis in the dataset.
-"""
+# An axis with the same name and data is used again. When the name holds other rows, the
+# axis gets the subset of `dataset_name`, then of `dataset_name` and `position`.
 function _register_entity_axis!(
     reg::AxisRegistry,
     base,
@@ -375,10 +357,6 @@ _entity_axis(columns::Vector{IS.ComponentAxisColumn}, length::Int, subset::Strin
 _entity_axis(name::String, length::Int, subset::String) =
     IS.AggregateAxis(name, length, subset)
 
-"""
-Return the planned aggregate axis for `labels`. The axis is named `rows.axis`, and the members
-of the row of each label are `rows.members[label]`, stored by id and type name.
-"""
 function _plan_aggregate_axis(
     reg::AxisRegistry,
     rows::AggregateRows,
@@ -466,10 +444,6 @@ function register_label_axis!(
     )
 end
 
-"""
-Throw an `ArgumentError` that names the model and `dataset_name` when `meaning` has an entity
-and no position is a component type to hold it.
-"""
 _check_entity_position(::AxisRegistry, ::KeyQualifiers, ::Any, ::String) = nothing
 
 function _check_entity_position(
@@ -490,12 +464,6 @@ function _check_entity_position(
     return
 end
 
-"""
-Return the planned axes of the index position `position` of the dataset `dataset_name`, the
-`i`-th position, from `labels`, its labels: a component axis for a component type, a label
-axis for a label position, an aggregate axis for `AggregateRows`, and a component axis of the
-entities and a label axis of the parts for a `PartGroup`.
-"""
 function _plan_position!(
     reg::AxisRegistry,
     sys,
@@ -594,7 +562,7 @@ function _plan_position!(
     )
 end
 
-"Return `meaning` for the position `i` when it is `first_component`, and no entity otherwise."
+# Only the first component position carries the entity of `meaning`.
 function _meaning_at(i::Int, first_component, meaning::OutputKeyMeaning)
     if i == first_component
         return meaning
@@ -663,19 +631,16 @@ end
 
 """
 How the writer places the store columns of a sparse key in the values of its dataset: the
-column named `columns[c]` goes to the cell `cells[c]` of an array whose leading dimensions
+store row `store_rows[c]` goes to the cell `cells[c]` of an array whose leading dimensions
 have the lengths `shape`, one per axis of the dataset except the model axes, in order. A
-cell that no column reaches holds the fill value. `store_rows[c]` is the row of the column
-`columns[c]` in the store array.
+cell that no store row reaches holds the fill value.
 """
 struct SparseScatter
-    columns::Vector{String}
     shape::Vector{Int}
     cells::Vector{Int}
     store_rows::Vector{Int}
 end
 
-"Return the distinct values of `values` in order of first appearance, and the place of each."
 function _first_appearance(values::Vector{T}) where {T}
     place_of = Dict{T, Int}()
     distinct = T[]
@@ -701,11 +666,6 @@ struct SparseColumn
     places::Vector{Int}
 end
 
-"""
-Return the `SparseColumn` of a component position of a sparse dataset whose labels, one per
-tuple, are `labels`: a component type, whose labels resolve to ids, or a `PartGroup`, whose
-labels each give a part of an entity.
-"""
 function _sparse_column(
     reg::AxisRegistry,
     sys,
@@ -736,11 +696,8 @@ struct PlacedAxis
     places::Vector{Int}
 end
 
-"""
-Return the component axis of a sparse dataset: a column for each position `entity_at` of
-`positions`, in index order, and a row per distinct tuple of their entities in `tuples`.
-`meaning` adds its entity as the first column.
-"""
+# One column per entity position, in index order, and one row per distinct tuple of their
+# entities.
 function _plan_sparse_entity_axis!(
     reg::AxisRegistry,
     sys,
@@ -773,13 +730,8 @@ function _plan_sparse_entity_axis!(
     return PlacedAxis(axis, row_places)
 end
 
-"""
-Return the axes that `position`, the `p`-th position of a sparse dataset, adds after the
-component axis, with the place of each tuple of `layout` on them: none for a component type,
-the label axis of every part for a `PartGroup`, an aggregate axis of the aggregate rows in
-`layout` for `AggregateRows`, and a `held_only` label axis of the labels in `layout` for a
-label position.
-"""
+# A label position gives a `held_only` axis: it holds only the labels that the tuples
+# hold.
 _sparse_axes(::AxisRegistry, ::Any, ::Type, ::Int, ::SparseEntry, ::String) = PlacedAxis[]
 
 function _sparse_axes(
@@ -826,11 +778,6 @@ end
 
 _held_only_axis(axis::PlannedLabelAxis) = PlannedLabelAxis(axis.name, axis.labels, true)
 
-"""
-Throw an `ArgumentError` that names the model and `dataset_name` when no position of `index`
-gives an axis to hold the rows of a sparse dataset: a component type, a `PartGroup`, or an
-`AggregateRows`.
-"""
 function _check_sparse_rows_axis(
     reg::AxisRegistry,
     index::OutputIndex,
@@ -918,6 +865,6 @@ function plan_dataset_axes!(
     store_rows = Int[row_of_column[c] for c in layout.columns]
     return (
         PlannedAxis[x.axis for x in placed],
-        SparseScatter(layout.columns, shape, cells, store_rows),
+        SparseScatter(shape, cells, store_rows),
     )
 end

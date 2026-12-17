@@ -133,6 +133,7 @@ AggregateTestModel(
 
 AggregateTestModel(rows::Dict{Int, IOM.AggregateRows}) =
     AggregateTestModel(mock_output_container(1:3), rows)
+IOM.get_name(::AggregateTestModel) = :aggregate_test_model
 
 AggregateTestModel(rows::Dict{Int, IOM.AggregateRows}, parts::Dict{Int, IOM.PartRows}) =
     AggregateTestModel(mock_output_container(1:3), rows, parts)
@@ -295,6 +296,7 @@ const _BARE_TEST_MODELS = Union{
     NoWriterAttachmentTestModel,
 }
 IOM.get_optimization_container(::_BARE_TEST_MODELS) = _EMPTY_CONTAINER
+IOM.get_name(::_BARE_TEST_MODELS) = :bare_test_model
 
 _container_entry(::IOM.ParameterKey, array) = IOM.ParameterContainer(array, array)
 _container_entry(::IOM.OptimizationContainerKey, array) = array
@@ -593,7 +595,7 @@ end
         key = IOM.VariableKey(TestVariableType2, MockComponentType)
         store.variables[key] = _test_executions(["g1", "g2"], 2)
         message = _trait_error_message(store)
-        @test occursin("TestVariableType2", message)
+        @test occursin("Model m, key $(IOM.encode_key_as_string(key))", message)
         @test occursin("2 time steps", message)
         @test occursin("expected 3", message)
     end
@@ -625,8 +627,20 @@ end
             DateTime(2024, 1, 2) => DenseAxisArray(ones(2, 3), ["g1", "g2"], 1:3),
         )
         message = _trait_error_message(store)
-        @test occursin("TestVariableType__MockLabelOnlyType", message)
+        @test occursin("Model m, key TestVariableType__MockLabelOnlyType", message)
         @test occursin("[1]", message)
+    end
+
+    @testset "a componentless key with an entity fails naming the model" begin
+        store = _test_decision_store()
+        key = IOM.VariableKey(EntityTestVariable, MockComponentType)
+        store.variables[key] = IOM.OrderedDict(
+            DateTime(2024, 1, 1) => DenseAxisArray([1.0, 2.0, 3.0], 1:3),
+            DateTime(2024, 1, 2) => DenseAxisArray([4.0, 5.0, 6.0], 1:3),
+        )
+        message = _trait_error_message(store)
+        @test occursin("Model m, key $(IOM.encode_key_as_string(key))", message)
+        @test occursin("no component axis", message)
     end
 
     @testset "empty emulation key is skipped" begin
@@ -714,17 +728,21 @@ end
     @testset "an undeclared meta fails before the solve" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType, "zz")
         err = try
-            IOM.check_output_traits([key], nothing)
+            IOM.check_output_traits([key], MockOutputModel(mock_output_container(1:1)))
             nothing
         catch e
             e
         end
         @test err isa ArgumentError
+        @test startswith(err.msg, "Model mock_output_model:")
         @test occursin(IOM.encode_key_as_string(key), err.msg)
         @test occursin("output_key_meaning", err.msg)
         store = _test_decision_store()
         store.variables[key] = _test_executions(["g1", "g2"], 3)
-        @test occursin(IOM.encode_key_as_string(key), _trait_error_message(store))
+        @test occursin(
+            "Model bare_test_model, key $(IOM.encode_key_as_string(key))",
+            _trait_error_message(store),
+        )
     end
 
     @testset "pair key with meta passes validation" begin
@@ -1510,7 +1528,7 @@ end
 
     @testset "a missing hook fails before the solve" begin
         missing_key = IOM.VariableKey(OutageNoHookVariable, MockComponentType)
-        (model, _, _) = _sparse_fixture(missing_key, [("s1", "g1", "a1")])
+        (model, store, _) = _sparse_fixture(missing_key, [("s1", "g1", "a1")])
         err = try
             IOM.check_output_traits(model)
             nothing
@@ -1518,8 +1536,15 @@ end
             e
         end
         @test err isa ArgumentError
+        @test startswith(err.msg, "Model sparse_output_test_model:")
         @test occursin(IOM.encode_key_as_string(missing_key), err.msg)
         @test occursin("AbstractMockOutage", err.msg)
+        write_msg = _argument_error_message(mktempdir(), store, 2, model)
+        @test occursin(
+            "Model sparse_output_test_model, key $(IOM.encode_key_as_string(missing_key))",
+            write_msg,
+        )
+        @test occursin("AbstractMockOutage", write_msg)
     end
 
     @testset "a dense key splits by the concrete type of its outage" begin
@@ -2031,20 +2056,22 @@ end
         time_first = IOM.VariableKey(TimeFirstPartVariable, MockComponentType)
         time_first_name = IOM.encode_key_as_string(time_first)
         model = AggregateTestModel(no_rows, Dict(1 => _winding_rows()))
+        container_arrays = [
+            DenseAxisArray(e * 100.0 .+ reshape(collect(1.0:15.0), 3, 5), 1:3, labels)
+            for e in 1:2
+        ]
+        IOM.get_variables(model.container)[time_first] = first(container_arrays)
         store = IOM.DecisionModelStore()
         store.variables[time_first] = IOM.OrderedDict(
-            t => DenseAxisArray(
-                e * 100.0 .+ reshape(collect(1.0:15.0), 3, 5),
-                1:3,
-                labels,
-            ) for (e, t) in enumerate((DateTime(2024, 1, 1), DateTime(2024, 1, 2)))
+            t => IOM._store_array(model, time_first, container_arrays[e], 1:3) for
+            (e, t) in enumerate((DateTime(2024, 1, 1), DateTime(2024, 1, 2)))
         )
         store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
         store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
         @test _dataset_names(a) ==
               [time_first_name, time_first_name * "__MockTransformer3W"]
-        written = last(collect(values(store.variables[time_first])))
+        written = last(container_arrays)
         (vals, _) = IS.read_dataset(a, "m", time_first_name * "__MockTransformer3W")
         for k in 1:3
             @test vals[:, k, 1, 2] == collect(written[:, "T1_winding_$k"])
@@ -2510,7 +2537,7 @@ end
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin("Model m:", write_msg)
         check_msg = _check_error_message(model)
-        @test occursin("Model AggregateTestModel:", check_msg)
+        @test occursin("Model aggregate_test_model:", check_msg)
         for msg in (write_msg, check_msg)
             @test occursin(n1, msg)
             @test occursin(n2, msg)
@@ -2782,7 +2809,7 @@ end
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin("Model m:", write_msg)
         check_msg = _check_error_message(model)
-        @test occursin("Model AggregateTestModel:", check_msg)
+        @test occursin("Model aggregate_test_model:", check_msg)
         for msg in (write_msg, check_msg)
             @test occursin("dataset $(n1)__MockOutageA__aggregates of key $n1", msg)
             @test occursin("dataset $(n2)__MockOutageA__aggregates of key $n2", msg)
@@ -2843,8 +2870,7 @@ end
         model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
         _register_dense_keys!(model, _grid_store([failing => (["o1"], ["g1"])]))
         msg = _check_error_message(model)
-        meaning =
-            "No output_key_meaning method for key " * IOM.encode_key_as_string(failing)
+        meaning = "key $(IOM.encode_key_as_string(failing)): no output_key_meaning method"
         @test length(findall(meaning, msg)) == 1
         @test !occursin("cannot leave out", msg)
 
@@ -2866,7 +2892,7 @@ end
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin("Model m:", write_msg)
         check_msg = _check_error_message(model)
-        @test occursin("Model AggregateTestModel:", check_msg)
+        @test occursin("Model aggregate_test_model:", check_msg)
         for msg in (write_msg, check_msg)
             @test occursin(
                 "dataset $(n2)__MockOutageA__aggregates of key $n2 holds the tuple " *
@@ -3055,7 +3081,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
             write_msg = _argument_error_message(mktempdir(), store, 2, model)
             @test occursin("Model m:", write_msg)
             check_msg = _check_error_message(model)
-            @test occursin("Model AggregateTestModel:", check_msg)
+            @test occursin("Model aggregate_test_model:", check_msg)
             for msg in (write_msg, check_msg)
                 @test occursin(shared_row, msg)
                 @test occursin(uncovered_cell, msg)
@@ -3249,7 +3275,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
             @test occursin("Model m, key $name, dataset $name: ", write_msg)
             check_msg = _check_error_message(model)
             @test occursin(
-                "Model AggregateTestModel, key $name, dataset $name: ",
+                "Model aggregate_test_model, key $name, dataset $name: ",
                 check_msg,
             )
             for msg in (write_msg, check_msg)

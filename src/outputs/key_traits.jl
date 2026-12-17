@@ -78,37 +78,41 @@ _natural_units(::Any, ::OptimizationContainerKey, ::Any) = ""
 """
 Check the output traits and the `output_key_meaning` of every key in `keys` that writes a
 dataset, for the model `model`. Return `nothing` when none is missing. Otherwise throw one
-`ArgumentError` that lists each key type with each trait it lacks and each key string whose
-`output_key_meaning` fails, with its error. `natural_units` is checked only for keys whose
-unit system is `IS.NU`. With a `container`, also list each key whose `output_index` does not
-fit the number of index positions of its array in `container`, and each key, dense or
-sparse, whose index positions do not split into datasets: `output_aggregate_rows`,
-`output_part_rows`, or `output_concrete_types` fails on the labels of its array, or gives
-results that the writer rejects. The check plans the axes of the datasets with a component
-or aggregate axis of each entry type that has a dataset of two or more such axes, of cells
-that hold the fill value (a sparse entry, or part rows), or of a label axis, resolving
-labels with `get_system(model)`: it lists each key whose rows do not resolve to axes, and
-each key that shares rows with an earlier key, in order of key string, that the writer
-cannot leave out (see `_leave_out_shared_rows`).
+`ArgumentError` that names the model by `get_name(model)` and lists each key type with each
+trait it lacks and each key string whose `output_key_meaning` fails, with its error.
+`natural_units` is checked only for keys whose unit system is `IS.NU`. With a `container`,
+also list each key whose `output_index` throws or does not fit the number of index positions
+of its array in `container`, and each key, dense or sparse, whose index positions do not
+split into datasets: `output_aggregate_rows`, `output_part_rows`, or `output_concrete_types`
+fails on the labels of its array, or gives results that the writer rejects. The check plans
+the axes of the datasets with a component or aggregate axis of each entry type that has a
+dataset of two or more such axes, of cells that hold the fill value (a sparse entry, or part
+rows), or of a label axis, resolving labels with `get_system(model)`: it lists each key
+whose rows do not resolve to axes, and each key that shares rows with an earlier key, in
+order of key string, that the writer cannot leave out (see `_leave_out_shared_rows`).
 """
 function check_output_traits(keys, model)
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
     return _throw_output_failures(
+        string(get_name(model)),
         missing_traits,
         ["These output keys fail output_key_meaning:" => missing_meanings],
     )
 end
 
 function check_output_traits(keys, model, container::OptimizationContainer)
+    model_label = string(get_name(model))
     (missing_traits, missing_meanings) = _trait_failures(keys, model)
+    (indexed, index_failures) =
+        _key_indices(keys, model, model_label, container, missing_meanings)
     (position_failures, axis_failures, shared_failures) =
-        _position_failures(keys, model, container, missing_meanings)
+        _position_failures(indexed, model, model_label, container, missing_meanings)
     return _throw_output_failures(
+        model_label,
         missing_traits,
         [
             "These output keys fail output_key_meaning:" => missing_meanings,
-            "These output keys fail output_index:" =>
-                _index_failures(keys, model, container),
+            "These output keys fail output_index:" => index_failures,
             "These output keys fail output_aggregate_rows, output_part_rows, or " *
             "output_concrete_types:" => position_failures,
             "These output keys have rows that do not resolve to dataset axes:" =>
@@ -149,20 +153,44 @@ function _trait_failures(keys, model)
     return (missing_traits, missing_meanings)
 end
 
-function _index_failures(keys, model, container::OptimizationContainer)
+# Return `(key, index)` for each key of `keys` that writes a dataset, has a component axis,
+# and whose `output_index` fits its array in `container`, and why `output_index` fails for
+# each other such key. A key of `missing_meanings` is left to that report: a domain
+# `output_index` may read the same meta that its `output_key_meaning` rejects.
+function _key_indices(
+    keys,
+    model,
+    model_label::String,
+    container::OptimizationContainer,
+    missing_meanings::Dict{String, String},
+)
+    indexed = Tuple{OptimizationContainerKey, OutputIndex}[]
     failures = Dict{String, String}()
     for key in keys
         writes_output_dataset(key) || continue
+        name = encode_key_as_string(key)
+        haskey(missing_meanings, name) && continue
         array = _container_array(container, key)
         is_componentless(key, array) && continue
-        index = output_index(model, key)
+        index = try
+            output_index(model, key)
+        catch e
+            (e isa ArgumentError || e isa KeyError) || rethrow()
+            failures[name] = _failure_text(e)
+            continue
+        end
         count = _index_dims(array)
-        if !index_fits(index, count)
-            failures[encode_key_as_string(key)] = index_mismatch_message(key, index, count)
+        if index_fits(index, count)
+            push!(indexed, (key, index))
+        else
+            failures[name] = index_mismatch_message(model_label, key, index, count)
         end
     end
-    return failures
+    return (indexed, failures)
 end
+
+_failure_text(e::ArgumentError) = e.msg
+_failure_text(e::KeyError) = sprint(showerror, e)
 
 _container_array(container::OptimizationContainer, key::OptimizationContainerKey) =
     _array_of(getfield(container, get_store_container_type(key))[key])
@@ -171,31 +199,20 @@ _container_array(container::OptimizationContainer, key::OptimizationContainerKey
 _array_of(c::ParameterContainer) = get_multiplier_array(c)
 _array_of(array) = array
 
-"""
-Return why the index positions of a key do not split into datasets, for each key of `keys`
-whose `output_index` fits its array in `container`: the writer's aggregate rows, part rows,
-and concrete types fail on the labels of the array. Also return why datasets do not get
-their axes, and why one holds rows of an earlier key that the writer cannot leave out (see
-`_shared_row_failures`). Only a dataset of two or more component or aggregate axes, of cells
-that hold the fill value, or of a label axis holds rows that the writer cannot leave out,
-and only a dataset of its entry type can share them, so the check plans the datasets of
-those entry types.
-"""
+# Only a dataset of two or more component or aggregate axes, of fill cells, or of a label
+# axis can hold rows that the writer cannot leave out, and only datasets of one entry type
+# share rows, so the check plans only the datasets of those entry types.
 function _position_failures(
-    keys,
+    indexed::Vector{Tuple{OptimizationContainerKey, OutputIndex}},
     model,
+    model_label::String,
     container::OptimizationContainer,
     missing_meanings::Dict{String, String},
 )
     failures = Dict{String, String}()
-    model_label = string(nameof(typeof(model)))
     candidates = PlannedKey[]
-    for key in keys
-        writes_output_dataset(key) || continue
+    for (key, index) in indexed
         array = _container_array(container, key)
-        is_componentless(key, array) && continue
-        index = output_index(model, key)
-        index_fits(index, _index_dims(array)) || continue
         try
             (source, splits) = _check_position_types(array, model, model_label, key, index)
             entity = filter(split -> _entity_axis_count(split[2], split[3]) > 0, splits)
@@ -217,11 +234,6 @@ function _position_failures(
     return (failures, axis_failures, shared_failures)
 end
 
-"""
-Return whether the dataset of a split, whose positions are `split[2]`, may hold rows that
-the writer cannot leave out: it has two or more component or aggregate axes, cells that hold
-the fill value, or a label axis, whose cells a dataset that holds its rows may lack.
-"""
 function _may_clash(split::Tuple)
     return _entity_axis_count(split[2], split[3]) > 1 ||
            _may_hold_fill(split[2], split[3]) ||
@@ -237,11 +249,7 @@ _may_hold_fill(positions::Vector{Any}, ::Vector{Union{Colon, Vector{Int}}}) =
     any(_is_part_group, positions)
 _may_hold_fill(::Vector{Any}, ::SparseEntry) = true
 
-"""
-Return what the splits of the container array `array` of `key` take their labels from, and
-the splits, as the writer makes them: the labels of each position and `_dense_splits` for a
-dense array, and the layout and `_sparse_splits` for a sparse one.
-"""
+# Split the array as the writer does, so the check reports the writer's failures.
 function _check_position_types(
     array::DenseAxisArray,
     model,
@@ -264,7 +272,6 @@ function _check_position_types(
     return (layout, _sparse_splits(model, model_label, key, index, layout))
 end
 
-"Return the number of time steps of the container array `array`, whose index is `index`."
 _step_count(array::DenseAxisArray, index::OutputIndex) = length(axes(array, index.time))
 
 _step_count(array::SparseAxisArray, index::OutputIndex) =
@@ -273,12 +280,8 @@ _step_count(array::SparseAxisArray, index::OutputIndex) =
 _index_dims(array::DenseAxisArray) = ndims(array)
 _index_dims(::SparseAxisArray{T, N}) where {T, N} = N
 
-"""
-Throw one `ArgumentError` that lists the key types of `missing_traits` with the traits each
-lacks, and then each section of `failures` that is not empty: its heading, then each key
-string with its error. Return `nothing` when there is nothing to list.
-"""
 function _throw_output_failures(
+    model_label::String,
     missing_traits::Dict{String, Vector{String}},
     failures::Vector{Pair{String, Dict{String, String}}},
 )
@@ -300,7 +303,7 @@ function _throw_output_failures(
         lines = ["  $key: $message" for (key, message) in sort!(collect(messages))]
         push!(sections, heading * "\n" * join(lines, "\n"))
     end
-    throw(ArgumentError(join(sections, "\n")))
+    throw(ArgumentError("Model $model_label:\n" * join(sections, "\n")))
 end
 
 """

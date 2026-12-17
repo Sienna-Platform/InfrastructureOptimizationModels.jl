@@ -44,14 +44,15 @@ IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
 
 @testset "check_output_traits" begin
     key(T, U = MockComponentType) = IOM.VariableKey(T, U)
+    model = MockOutputModel(mock_output_container(1:1))
     @testset "all traits present returns nothing" begin
-        @test IOM.check_output_traits([key(SuVariable)], nothing) === nothing
+        @test IOM.check_output_traits([key(SuVariable)], model) === nothing
     end
     @testset "one error names every key type and trait that is missing" begin
         err = try
             IOM.check_output_traits(
                 [key(NoTraitVariableA), key(NoKindVariable), key(SuVariable)],
-                nothing,
+                model,
             )
             nothing
         catch e
@@ -59,6 +60,7 @@ IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
         end
         @test err isa ArgumentError
         msg = err.msg
+        @test startswith(msg, "Model mock_output_model:")
         @test occursin("NoTraitVariableA", msg)
         @test occursin("NoKindVariable", msg)
         @test occursin("output_unit_system", msg)
@@ -67,7 +69,7 @@ IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
     end
     @testset "natural_units is checked only for NU keys" begin
         err = try
-            IOM.check_output_traits([key(NoNaturalUnitsVariable), key(SuVariable)], nothing)
+            IOM.check_output_traits([key(NoNaturalUnitsVariable), key(SuVariable)], model)
             nothing
         catch e
             e
@@ -75,13 +77,13 @@ IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
         @test err isa ArgumentError
         @test occursin("natural_units", err.msg)
         @test occursin("NoNaturalUnitsVariable", err.msg)
-        @test IOM.check_output_traits([key(SuVariable)], nothing) === nothing
+        @test IOM.check_output_traits([key(SuVariable)], model) === nothing
     end
     @testset "a key type under two keys appears once" begin
         err = try
             IOM.check_output_traits(
                 [key(NoTraitVariableA), key(NoTraitVariableA, MockComponentType2)],
-                nothing,
+                model,
             )
             nothing
         catch e
@@ -92,7 +94,7 @@ IOM.quantity_kind(::Type{SuVariable}) = "ActivePower"
     @testset "keys that write no dataset are not checked" begin
         @test IOM.check_output_traits(
             [IOM.ExpressionKey(IOM.FuelConsumptionExpression, MockComponentType)],
-            nothing,
+            model,
         ) === nothing
     end
 end

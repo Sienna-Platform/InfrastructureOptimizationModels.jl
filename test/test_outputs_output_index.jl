@@ -119,13 +119,15 @@ end
             ["g1", "g2"], ["a", "b"], 1:2,
         )
         msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
-        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin(
+            "Model mock_output_model, key $(IOM.encode_key_as_string(key))",
+            msg,
+        )
         @test occursin("output_index", msg)
 
         store = _index_store(key, _index_arrays(["g1", "g2"], ["a", "b"], 3))
         msg = _index_error(() -> _test_write(mktempdir(), store, 2))
-        @test occursin("Model m", msg)
-        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("Model m, key $(IOM.encode_key_as_string(key))", msg)
     end
 
     @testset "a matching container passes" begin
@@ -181,12 +183,15 @@ end
 
     @testset "time in the middle" begin
         key = IOM.VariableKey(IndexMiddleVariable, MockComponentType)
-        arrays = [
+        container_arrays = [
             DenseAxisArray(
                 e * 100.0 .+ reshape(collect(1.0:12.0), 2, 3, 2),
                 ["g1", "g2"], 1:3, ["s1", "s2"],
             ) for e in 1:2
         ]
+        arrays =
+            [IOM._store_array(NoHookTestModel(), key, a, 1:3) for a in container_arrays]
+        @test axes(arrays[1]) == (["g1", "g2"], ["s1", "s2"], 1:3)
         dir = _test_write(mktempdir(), _index_store(key, arrays), 2)
         a = IS.open_outputs_reader(dir)
         dataset = IS.get_dataset(IS.get_model(a, "m"), IOM.encode_key_as_string(key))
@@ -194,18 +199,21 @@ end
               ["execution", "MockComponentType", "step", "horizon"]
         (vals, _) = _read_key(a, key)
         for e in 1:2
-            @test vals[:, :, :, e] == permutedims(arrays[e].data, (2, 3, 1))
+            @test vals[:, :, :, e] == permutedims(container_arrays[e].data, (2, 3, 1))
         end
     end
 
     @testset "time in the middle in an emulation store" begin
         key = IOM.VariableKey(IndexMiddleVariable, MockComponentType)
+        # The values of execution t are data[:, t, :]; the store holds time last.
         data = reshape(collect(1.0:24.0), 2, 4, 3)
         store = IOM.EmulationModelStore()
         IOM.set_dataset!(
             store.data_container, key,
             IOM.InMemoryDataset(
-                DenseAxisArray(data, ["g1", "g2"], 1:4, ["s1", "s2", "s3"]),
+                DenseAxisArray(
+                    permutedims(data, (1, 3, 2)), ["g1", "g2"], ["s1", "s2", "s3"], 1:4,
+                ),
             ),
         )
         for i in 1:4
@@ -239,26 +247,30 @@ end
 
     @testset "time first in a decision store" begin
         key = IOM.VariableKey(IndexTimeFirstVariable, MockComponentType)
-        arrays = [
+        container_arrays = [
             DenseAxisArray(
                 e * 100.0 .+ reshape(collect(1.0:6.0), 3, 2), 1:3, ["g1", "g2"],
             ) for e in 1:2
         ]
+        arrays =
+            [IOM._store_array(NoHookTestModel(), key, a, 1:3) for a in container_arrays]
+        @test Base.axes(arrays[1]) == (["g1", "g2"], 1:3)
         a = IS.open_outputs_reader(_test_write(mktempdir(), _index_store(key, arrays), 2))
         (vals, axes) = _read_key(a, key)
         @test axes == ["horizon", "MockComponentType", "execution"]
         for e in 1:2
-            @test vals[:, :, e] == arrays[e].data
+            @test vals[:, :, e] == container_arrays[e].data
         end
     end
 
     @testset "time first in an emulation store" begin
         key = IOM.VariableKey(IndexTimeFirstVariable, MockComponentType)
+        # The values of execution t are data[t, :]; the store holds time last.
         data = reshape(collect(1.0:8.0), 4, 2)
         store = IOM.EmulationModelStore()
         IOM.set_dataset!(
             store.data_container, key,
-            IOM.InMemoryDataset(DenseAxisArray(data, 1:4, ["g1", "g2"])),
+            IOM.InMemoryDataset(DenseAxisArray(permutedims(data), ["g1", "g2"], 1:4)),
         )
         for i in 1:4
             store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
@@ -297,6 +309,7 @@ struct IndexHookModel <: IOM.AbstractOptimizationModel
     container::IOM.OptimizationContainer
 end
 IOM.get_optimization_container(m::IndexHookModel) = m.container
+IOM.get_name(::IndexHookModel) = :index_hook_model
 IOM.get_system(::IndexHookModel) = MockSystem()
 IOM.output_document_check(::IndexHookModel) = _noop_check
 _register_dense_keys!(m::IndexHookModel, store) = _add_store_keys!(m.container, store)
@@ -337,6 +350,61 @@ IOM.output_index(
     store = _index_store(key, _index_arrays(["g1", "g2"], ["lb", "ub"], 3))
     msg = _index_error(() -> _test_write(mktempdir(), store, 2))
     @test occursin(IOM.encode_key_as_string(key), msg)
+end
+
+struct IndexThrowVariable <: IOM.VariableType end
+struct IndexKeyErrorVariable <: IOM.VariableType end
+for T in (IndexThrowVariable, IndexKeyErrorVariable)
+    @eval IOM.output_unit_system(::Type{$T}) = IS.SU
+    @eval IOM.quantity_kind(::Type{$T}) = "ActivePower"
+end
+
+"A model whose `output_index` fails for some keys, as a domain index that reads the meta does."
+struct IndexThrowModel <: IOM.AbstractOptimizationModel
+    container::IOM.OptimizationContainer
+end
+IOM.get_optimization_container(m::IndexThrowModel) = m.container
+IOM.get_name(::IndexThrowModel) = :index_throw_model
+IOM.get_system(::IndexThrowModel) = MockSystem()
+IOM.output_index(
+    ::IndexThrowModel,
+    key::IOM.VariableKey{IndexThrowVariable, MockComponentType},
+) = throw(ArgumentError("no index for the meta \"$(key.meta)\""))
+IOM.output_index(
+    ::IndexThrowModel,
+    ::IOM.VariableKey{IndexKeyErrorVariable, MockComponentType},
+) = Dict{String, IOM.OutputIndex}()["no-such-meta"]
+
+@testset "A failing output_index joins the combined report" begin
+    container = mock_output_container(1:2)
+    for T in (IndexThrowVariable, IndexKeyErrorVariable)
+        IOM.add_variable_container!(container, T, MockComponentType, ["g1"], 1:2)
+    end
+    IOM.add_variable_container!(
+        container, IndexCountVariable, MockComponentType, ["g1"], ["a"], 1:2,
+    )
+    # Its meaning fails too, so the report lists it once, under output_key_meaning.
+    IOM.add_variable_container!(
+        container, IndexThrowVariable, MockComponentType, ["g1"], 1:2; meta = "zz",
+    )
+    msg = _index_error(() -> IOM.check_output_traits(IndexThrowModel(container)))
+    @test startswith(msg, "Model index_throw_model:")
+    index_section = last(split(msg, "These output keys fail output_index:"))
+    for (T, text) in (
+        (IndexThrowVariable, "no index for the meta \"\""),
+        (IndexKeyErrorVariable, "KeyError"),
+        (IndexCountVariable, "output_index has 1 positions"),
+    )
+        key = IOM.VariableKey(T, MockComponentType)
+        @test occursin("  $(IOM.encode_key_as_string(key)): ", index_section)
+        @test occursin(text, index_section)
+    end
+    zz = IOM.encode_key_as_string(
+        IOM.VariableKey(IndexThrowVariable, MockComponentType, "zz"),
+    )
+    @test occursin("These output keys fail output_key_meaning:\n  $zz: ", msg)
+    @test !occursin(zz, index_section)
+    @test !occursin("no index for the meta \"zz\"", msg)
 end
 
 struct IndexSlopeParameter <: IOM.AbstractPiecewiseLinearSlopeParameter end

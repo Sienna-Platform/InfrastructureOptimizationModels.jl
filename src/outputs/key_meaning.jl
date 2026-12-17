@@ -55,9 +55,9 @@ function output_key_meaning(model, key::OptimizationContainerKey{T}) where {T}
     end
     throw(
         ArgumentError(
-            "No output_key_meaning method for key $(encode_key_as_string(key)): " *
-            "entry type $T, meta \"$meta\". Define IOM.output_key_meaning for the key " *
-            "to give its qualifiers or its entity.",
+            "Model $(get_name(model)), key $(encode_key_as_string(key)): no " *
+            "output_key_meaning method for entry type $T, meta \"$meta\". Define " *
+            "IOM.output_key_meaning for the key to give its qualifiers or its entity.",
         ),
     )
 end

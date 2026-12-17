@@ -16,9 +16,9 @@ function output_concrete_types(
     abstract_type = output_index(model, key).positions[position]
     throw(
         ArgumentError(
-            "Key $(encode_key_as_string(key)): index position $position is the abstract " *
-            "type $abstract_type, so its labels have no concrete type. Define " *
-            "IOM.output_concrete_types for the key.",
+            "Model $(get_name(model)), key $(encode_key_as_string(key)): index position " *
+            "$position is the abstract type $abstract_type, so its labels have no " *
+            "concrete type. Define IOM.output_concrete_types for the key.",
         ),
     )
 end
@@ -182,16 +182,11 @@ function _position_concrete_types(
     return Vector{DataType}(types)
 end
 
-"Return the dataset name suffix parts that a concrete type `T` at a position adds."
-_suffix_parts(::ConcretePosition, ::Type) = String[]
-_suffix_parts(::AbstractPosition, ::Type{T}) where {T} = String[string(nameof(T))]
-
 "Return `name` with the `parts` joined to it by the name delimiter."
 function dataset_name_with_suffix(name::String, parts::Vector{String})
     return join(vcat(name, parts), "__")
 end
 
-"The dataset name suffix part of aggregate rows."
 const _AGGREGATES_SUFFIX = "aggregates"
 
 # A group of the rows of one index position that go to one dataset:
@@ -263,11 +258,6 @@ function _position_groups(
     return groups
 end
 
-"""
-Throw an `ArgumentError` that names the model, `key`, and the labels when `labels`, which both
-`output_aggregate_rows` and `output_part_rows` give at the index position `position`, is not
-empty.
-"""
 function _check_split_labels(
     labels::Vector{String},
     model_label::String,
@@ -286,10 +276,6 @@ function _check_split_labels(
     return
 end
 
-"""
-Return one group per entity type of the part rows `part` of `labels`, as
-`(suffix, PartGroup, rows)`, in order of type name.
-"""
 function _part_groups(
     parts::PartRows,
     labels::Vector{String},
@@ -319,10 +305,6 @@ function _part_groups(
     return sort!(groups; by = first)
 end
 
-"""
-Throw an `ArgumentError` that names the model, `key`, and the labels when `parts` has no axis
-name, or when a part row of `labels` has a part index that `parts.labels` does not hold.
-"""
 function _check_part_rows(
     parts::PartRows,
     labels::Vector{String},
@@ -353,11 +335,7 @@ function _check_part_rows(
     return
 end
 
-"""
-Return the `PartGroup` of the part rows `labels` of `parts`, whose entities have the type `T`.
-An entity is known by its id. Throw an `ArgumentError` that names the model, `key`, and the
-labels when two rows give the same part of one entity.
-"""
+# Entities are known by id, so two rows that give the same part of one entity fail.
 function _part_group(
     parts::PartRows,
     ::Type{T},
@@ -425,10 +403,6 @@ function _position_groups(
     return _PositionGroup[(String[], rows, :)]
 end
 
-"""
-Throw an `ArgumentError` that names the model, `key`, and the labels when `rows` has no axis
-name, or when an aggregate row of `labels` has no member.
-"""
 function _check_aggregate_rows(
     rows::AggregateRows,
     labels::Vector{String},
@@ -460,12 +434,6 @@ end
 _has_no_rows(::Colon) = false
 _has_no_rows(rows::Vector{Int}) = isempty(rows)
 
-"""
-Return the groups of the component rows `rows` of `labels` at the component position
-`position` of `index`: one group of the position's type for a concrete position, and one
-group per concrete type that `output_concrete_types` gives the labels of `rows` for an
-abstract position, in order of type name. No component rows give no group.
-"""
 function _entity_groups(
     ::ConcretePosition,
     ::Any,
@@ -504,17 +472,11 @@ function _entity_groups(
     ]
 end
 
-"""
-Return the rows of the labels of a position that `group` takes, where `group` indexes the
-labels that `rows` takes.
-"""
+# `group` indexes the labels that `rows` takes; the result indexes the labels of the
+# position.
 _compose_rows(::Colon, group::Vector{Int}) = group
 _compose_rows(rows::Vector{Int}, group::Vector{Int}) = rows[group]
 
-"""
-Return one group per concrete type in `types`, the type of each label, as
-`(suffix, type, rows)`, in order of type name.
-"""
 function _concrete_type_groups(types::Vector{DataType})
     rows_of = Dict{DataType, Vector{Int}}()
     for (i, T) in enumerate(types)

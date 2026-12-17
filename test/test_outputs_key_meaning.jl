@@ -2,7 +2,7 @@ struct ParamVariable{P} <: IOM.VariableType end
 
 function _key_meaning_error(key)
     try
-        IOM.output_key_meaning(nothing, key)
+        IOM.output_key_meaning(MockOutputModel(mock_output_container(1:1)), key)
     catch e
         return e
     end
@@ -37,7 +37,10 @@ end
         key = IOM.ConstraintKey(TestConstraintType, MockComponentType, "zz")
         err = _key_meaning_error(key)
         @test err isa ArgumentError
-        @test occursin(IOM.encode_key_as_string(key), err.msg)
+        @test occursin(
+            "Model mock_output_model, key $(IOM.encode_key_as_string(key))",
+            err.msg,
+        )
         @test occursin("output_key_meaning", err.msg)
         @test occursin("\"zz\"", err.msg)
     end

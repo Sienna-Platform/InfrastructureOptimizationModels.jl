@@ -30,7 +30,7 @@ struct AggregatePosition end
 What each index position of the arrays of an output key means. `positions` has one entry per
 index position except time, in index order: a component type, a `LabelPosition`, a
 `RenamedLabelPosition`, or an `AggregatePosition()`. `time` is the position of time among
-all index positions. The writer moves time to the end of the values it writes.
+all index positions. The stores hold each array with time moved to its last position.
 """
 struct OutputIndex{P <: Tuple}
     positions::P
@@ -74,13 +74,17 @@ function index_fits(index::OutputIndex, count::Int)
     return _index_count(index) == count && 1 <= index.time <= count
 end
 
-"Return why `index` does not fit the `count` index positions of the arrays of `key`."
+"""
+Return why `index` does not fit the `count` index positions of the arrays of `key` in the
+model named `model_label`.
+"""
 function index_mismatch_message(
+    model_label::String,
     key::OptimizationContainerKey,
     index::OutputIndex,
     count::Int,
 )
-    return "Key $(encode_key_as_string(key)): output_index has " *
+    return "Model $model_label, key $(encode_key_as_string(key)): output_index has " *
            "$(length(index.positions)) positions and time position $(index.time), but " *
            "the arrays have $count index positions. Define IOM.output_index for the key " *
            "with one position per index position except time."
@@ -97,6 +101,10 @@ function column_labels(array::DenseAxisArray, index::OutputIndex)
         String[string(l) for l in axes(array, d)] for d in 1:ndims(array) if d != index.time
     ]
 end
+
+# The index of the store arrays of a key whose container arrays have the index `index`: the
+# stores move time last and keep the other positions in order.
+_store_index(index::OutputIndex) = OutputIndex(index.positions, _index_count(index))
 
 """
 Return the permutation of `count` index positions that puts time last and reverses the other
@@ -119,7 +127,7 @@ end
 PositionSelection(count::Int) =
     PositionSelection(Union{Colon, Vector{Int}}[Colon() for _ in 1:count])
 
-"Return the dimension of the index position `p`, which counts the positions except time, when time is at `time`."
+# `p` counts the positions except time.
 function _position_dim(p::Int, time::Int)
     if p < time
         return p
@@ -195,6 +203,5 @@ function entry_layout(
     return SparseEntry(N, columns, [tuple_of_column[c] for c in columns])
 end
 
-"Return the number of index positions of the arrays of a key: `array` has the layout `layout`."
 _layout_count(::DenseEntry, array::DenseAxisArray) = ndims(array)
 _layout_count(layout::SparseEntry, ::DenseAxisArray) = layout.count

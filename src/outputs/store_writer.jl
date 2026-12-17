@@ -75,14 +75,10 @@ execution_slice(array::DenseAxisArray, time::Int) = execution_slice(array.data, 
 # The fill value of an f64 dataset, which `IS.dataset_descriptor` declares.
 const _FILL_VALUE = NaN
 
-"Return the values of the store array `array` of a dense key, as the store holds them."
 _entry_data(::DenseEntry, array::DenseAxisArray) = array.data
 
-"""
-Return the store array `array` of a sparse key as a dense array: the component rows, then the
-label axes, then time. `scatter` may hold only some of the columns of `array`. A cell that no
-column reaches holds the fill value.
-"""
+# `scatter` may hold only some of the columns of `array`; a cell that no column reaches
+# holds the fill value.
 function _entry_data(scatter::SparseScatter, array::DenseAxisArray)
     steps = size(array.data, 2)
     values = fill(_FILL_VALUE, prod(scatter.shape), steps)
@@ -108,12 +104,11 @@ struct PartScatter
     cells::Vector{Int}
 end
 
-"Return the `PartScatter` of `group` at the dimension `dim`, whose store rows are `rows`."
 function _part_scatter(group::PartGroup, dim::Int, rows::Vector{Int})
     return PartScatter(dim, length(group.ids), length(group.rows.labels), rows, group.cells)
 end
 
-"Return the store array `array` of a dense key with the dimension `scatter.dim` split in two."
+# The dimension `scatter.dim` becomes two: entities, then parts.
 _entry_data(scatter::PartScatter, array::DenseAxisArray) = _part_values(scatter, array.data)
 
 function _part_values(scatter::PartScatter, data::AbstractArray{T, N}) where {T, N}
@@ -139,7 +134,6 @@ function _part_dim_length(dims::Tuple, scatter::PartScatter, i::Int)
     return dims[i - 1]
 end
 
-"The index position of time in the values that `_entry_data` returns."
 _entry_time(::DenseEntry, time::Int) = time
 _entry_time(scatter::SparseScatter, ::Int) = length(scatter.shape) + 1
 
@@ -156,7 +150,6 @@ const _MODEL_AXIS_NAMES = (
     IS.axis_name(IS.TimeAxis),
 )
 
-"Return `true` when every axis of `d` is a model axis, so it holds one vector per execution."
 _is_flat(d::IS.OutputDataset) = all(in(_MODEL_AXIS_NAMES), IS.get_axis_names(d))
 
 function _dataset_values(d::IS.OutputDataset, values::AbstractArray)
@@ -182,7 +175,11 @@ function _has_no_elements(array::DenseAxisArray)
     return any(iszero, size(array)[1:(end - 1)])
 end
 
-function _all_arrays_empty(store::AbstractModelStore, key::OptimizationContainerKey)
+function _all_arrays_empty(
+    model_label::String,
+    store::AbstractModelStore,
+    key::OptimizationContainerKey,
+)
     arrays = store_arrays(store, key)
     empty_executions = findall(_has_no_elements, arrays)
     if isempty(empty_executions)
@@ -191,15 +188,15 @@ function _all_arrays_empty(store::AbstractModelStore, key::OptimizationContainer
     if length(empty_executions) != length(arrays)
         throw(
             ArgumentError(
-                "key $(encode_key_as_string(key)) has no elements in executions " *
-                "$empty_executions but has elements in the others",
+                "Model $model_label, key $(encode_key_as_string(key)): the key has no " *
+                "elements in executions $empty_executions but has elements in the others.",
             ),
         )
     end
     return true
 end
 
-function _store_keys(store::AbstractModelStore)
+function _store_keys(model_label::String, store::AbstractModelStore)
     keys_found = OptimizationContainerKey[]
     skipped = String[]
     no_elements = String[]
@@ -207,7 +204,7 @@ function _store_keys(store::AbstractModelStore)
         for key in Base.keys(get_data_field(store, type))
             if !writes_output_dataset(key)
                 push!(skipped, encode_key_as_string(key))
-            elseif _all_arrays_empty(store, key)
+            elseif _all_arrays_empty(model_label, store, key)
                 push!(no_elements, encode_key_as_string(key))
             else
                 push!(keys_found, key)
@@ -224,6 +221,7 @@ function _store_keys(store::AbstractModelStore)
 end
 
 function _trailing_axes(
+    model_label::String,
     ::DecisionModelStore,
     key::OptimizationContainerKey,
     array::DenseAxisArray,
@@ -240,12 +238,14 @@ function _trailing_axes(
     end
     throw(
         ArgumentError(
-            "Key $(encode_key_as_string(key)) has $steps time steps, expected $horizon or 1.",
+            "Model $model_label, key $(encode_key_as_string(key)): the key has $steps " *
+            "time steps, expected $horizon or 1.",
         ),
     )
 end
 
 _trailing_axes(
+    ::String,
     ::EmulationModelStore,
     ::OptimizationContainerKey,
     ::DenseAxisArray,
@@ -271,19 +271,13 @@ struct ValueSource{L}
     layout::L
 end
 
-"Return the values of `source` in the store array `array` of one execution, as `execution_slice` orders them."
 function _source_values(source::ValueSource, array::DenseAxisArray)
     return execution_slice(_entry_data(source.layout, array), source.time, source.selection)
 end
 
-"Return the dimensions of the values of `source` except time, in order."
 _value_dims(source::ValueSource) =
     filter(!=(source.time), collect(1:length(source.selection.rows)))
 
-"""
-Return `source` with only the rows `rows[i]` of the dimension `dims[i]` of what it takes, for
-each `i`.
-"""
 function _take_rows(source::ValueSource, dims::Vector{Int}, rows::Vector{Vector{Int}})
     selected = copy(source.selection.rows)
     for (dim, r) in zip(dims, rows)
@@ -335,16 +329,6 @@ struct DatasetPlan
     source::ValueSource
 end
 
-function _key_dataset_plans!(
-    reg::AxisRegistry,
-    store::AbstractModelStore,
-    sys,
-    key::OptimizationContainerKey,
-    params::ModelStoreParams,
-)
-    return _key_dataset_plans!(reg, store, sys, key, params, nothing)
-end
-
 function _data_axes_of(
     reg::AxisRegistry,
     store::AbstractModelStore,
@@ -354,22 +338,22 @@ function _data_axes_of(
     return IS.OutputAxis[reg.axes[name] for name in _data_axes(store, components, trailing)]
 end
 
-_componentless_qualifiers(::OptimizationContainerKey, meaning::KeyQualifiers) =
+_componentless_qualifiers(::String, ::OptimizationContainerKey, meaning::KeyQualifiers) =
     meaning.qualifiers
 
-function _componentless_qualifiers(key::OptimizationContainerKey, ::KeyEntityQualifiers)
+function _componentless_qualifiers(
+    model_label::String,
+    key::OptimizationContainerKey,
+    ::KeyEntityQualifiers,
+)
     throw(
         ArgumentError(
-            "output_key_meaning gives key $(encode_key_as_string(key)) an entity, but the " *
-            "key has no component axis to hold it.",
+            "Model $model_label, key $(encode_key_as_string(key)): output_key_meaning " *
+            "gives the key an entity, but the key has no component axis to hold it.",
         ),
     )
 end
 
-"""
-Return the `DatasetPlan`s of `key`. The dataset is named by the key string and has the
-qualifiers of `output_key_meaning(model, key)`.
-"""
 function _key_dataset_plans!(
     reg::AxisRegistry,
     store::AbstractModelStore,
@@ -386,17 +370,18 @@ function _key_dataset_plans!(
         time = ndims(array)
         return DatasetPlan[DatasetPlan(
             name,
-            _componentless_qualifiers(key, meaning),
+            _componentless_qualifiers(reg.model, key, meaning),
             PlannedAxis[],
             trues(()),
-            _trailing_axes(store, key, array, time, params),
+            _trailing_axes(reg.model, store, key, array, time, params),
             ValueSource(key, time, PositionSelection(ndims(array)), DenseEntry()),
         )]
     end
     index = output_index(model, key)
     layout = entry_layout(container_array, reg.model, key, index)
+    _check_index_fits(reg, key, index, _layout_count(layout, array))
     plans = _entry_dataset_plans!(
-        reg, store, sys, key, params, model, array, index, meaning, layout,
+        reg, store, sys, key, params, model, array, _store_index(index), meaning, layout,
     )
     for plan in plans
         _check_distinct_labels(reg.model, key, plan.name, plan.axes)
@@ -404,11 +389,8 @@ function _key_dataset_plans!(
     return plans
 end
 
-"""
-Throw an `ArgumentError` that names the model, `key`, the dataset `dataset_name`, the axis,
-and the label when a label axis of `axes` holds a label twice. The outputs file matches the
-cells of datasets by label text.
-"""
+# The outputs file matches the cells of datasets by label text, so a label axis must not
+# hold a label twice.
 function _check_distinct_labels(
     model_label::String,
     key::OptimizationContainerKey,
@@ -446,11 +428,6 @@ function _check_distinct_labels(
     return
 end
 
-"""
-Return the array of `key` in the optimization container of `model`, the multiplier array for a
-parameter. The container holds every key of the store, in the field that holds the store's
-container type. Throw an `ArgumentError` that names the model and `key` when it does not.
-"""
 function _checked_container_array(reg::AxisRegistry, model, key::OptimizationContainerKey)
     entries = getfield(get_optimization_container(model), get_store_container_type(key))
     if !haskey(entries, key)
@@ -471,11 +448,7 @@ function _check_index_fits(
     count::Int,
 )
     if !index_fits(index, count)
-        throw(
-            ArgumentError(
-                "Model $(reg.model): " * index_mismatch_message(key, index, count),
-            ),
-        )
+        throw(ArgumentError(index_mismatch_message(reg.model, key, index, count)))
     end
     return
 end
@@ -493,29 +466,25 @@ function _entry_dataset_plans!(
     layout::DenseEntry,
 )
     name = encode_key_as_string(key)
-    _check_index_fits(reg, key, index, _layout_count(layout, array))
     labels = column_labels(array, index)
-    trailing = _trailing_axes(store, key, array, index.time, params)
+    trailing = _trailing_axes(reg.model, store, key, array, index.time, params)
     plans = DatasetPlan[]
     for (suffix, groups, rows) in _dense_splits(model, reg.model, key, index, labels)
         dataset_name = dataset_name_with_suffix(name, suffix)
-        (axes, held) =
-            _split_axes(reg, sys, index, meaning, labels, dataset_name, groups, rows)
+        planned = _split_axes(reg, sys, index, meaning, labels, dataset_name, groups, rows)
         source = _dense_source(key, ndims(array), index.time, groups, rows)
         push!(
             plans,
-            DatasetPlan(dataset_name, meaning.qualifiers, axes, held, trailing, source),
+            DatasetPlan(
+                dataset_name, meaning.qualifiers, planned.axes, planned.held, trailing,
+                source,
+            ),
         )
     end
     return plans
 end
 
-"""
-Return the `ValueSource` of a dataset of the dense key `key`, whose store arrays have `count`
-dimensions with time at `time`. `groups` and `rows` give what the dataset writes at each
-index position and the rows it takes there. A `PartGroup` splits the dimension of its
-position in two.
-"""
+# A `PartGroup` splits the dimension of its position in two.
 function _dense_source(
     key::OptimizationContainerKey,
     count::Int,
@@ -542,13 +511,8 @@ end
 _select_labels(::Colon, labels::Vector{String}) = labels
 _select_labels(rows::Vector{Int}, labels::Vector{String}) = labels[rows]
 
-"""
-Return the groups of each index position of `index`, whose distinct labels are `labels` (see
-`position_groups`). `model_label` names the model in errors. Throw an `ArgumentError` that
-names the model, `key` and the positions when more than one index position has aggregate
-rows or part rows, counting an `AggregatePosition`: a dataset name does not say which
-position holds them.
-"""
+# Only one index position may have aggregate or part rows, counting an
+# `AggregatePosition`: a dataset name does not say which position holds them.
 function _split_position_groups(
     model,
     model_label::String,
@@ -573,13 +537,7 @@ function _split_position_groups(
     return groups_at
 end
 
-"""
-Return the datasets that a dense entry splits into, as `(suffix, positions, rows)`: the name
-suffix parts, what the dataset writes at each index position except time (see
-`position_groups`), and the rows of each such position that it takes. There is one dataset
-per combination of the groups of the positions, in order of suffix. `model_label` names the
-model in errors. See `_split_position_groups` for the positions that may split off rows.
-"""
+# One dataset per combination of the groups of the positions, in order of suffix.
 function _dense_splits(
     model,
     model_label::String,
@@ -607,14 +565,8 @@ _splits_off(::AggregateRows) = true
 _splits_off(::PartGroup) = true
 _splits_off(::Any) = false
 
-"""
-Return the datasets that a sparse entry splits into, as `(suffix, positions, part)`: the
-name suffix parts, what the dataset writes at each index position except time (see
-`position_groups`), and the tuples of `layout` that it holds. The groups of a position come
-from its distinct labels. The tuples whose labels fall in the same group at every position
-form one dataset, in order of suffix. `model_label` names the model in errors. See
-`_split_position_groups` for the positions that may split off rows.
-"""
+# The tuples whose labels fall in the same group at every position form one dataset, in
+# order of suffix.
 function _sparse_splits(
     model,
     model_label::String,
@@ -653,7 +605,6 @@ function _sparse_splits(
     return sort!(splits; by = first)
 end
 
-"Return the place in `groups` of the group of each of the `n` labels of a position."
 function _label_groups(groups::Vector{_PositionGroup}, n::Int)
     group_of = zeros(Int, n)
     for (g, group) in enumerate(groups)
@@ -663,12 +614,8 @@ function _label_groups(groups::Vector{_PositionGroup}, n::Int)
     return group_of
 end
 
-"""
-Return the planned axes of the dataset `dataset_name` of a split of a key, whose positions
-are `positions`, and the cells of its axes that the key has rows for (see `_held_cells`). A
-dense entry, whose labels are `labels`, takes the rows `rows`; a sparse entry, whose layout
-is `whole`, holds the tuples of `part`.
-"""
+# Returns `(axes, held)`; a sparse entry also returns the `scatter` that places its store
+# columns.
 function _split_axes(
     reg::AxisRegistry,
     sys,
@@ -687,7 +634,7 @@ function _split_axes(
         Vector{String}[_select_labels(r, l) for (r, l) in zip(rows, labels)],
         dataset_name,
     )
-    return (axes, _held_cells(positions, axes))
+    return (axes = axes, held = _held_cells(positions, axes))
 end
 
 function _split_axes(
@@ -709,16 +656,11 @@ function _split_axes(
         dataset_name,
         whole,
     )
-    return (axes, _held_cells(scatter))
+    return (axes = axes, held = _held_cells(scatter), scatter = scatter)
 end
 
-"""
-Return the cells of the values of a dataset, one dimension per axis except the model axes,
-that its key has rows for. A dense dataset, whose positions are `positions` and whose axes
-are `axes`, has rows for every cell except the parts that no row of a `PartGroup` gives. A
-sparse dataset has rows for the cells that `scatter` places a store column in. The other
-cells hold the fill value.
-"""
+# The cells that the key has rows for; the others hold the fill value. A dense dataset
+# lacks only the parts that no row of a `PartGroup` gives.
 function _held_cells(positions::Vector{Any}, axes::Vector{PlannedAxis})
     held = trues(Tuple(_row_count(axis) for axis in axes))
     d = 1
@@ -731,21 +673,15 @@ end
 
 _held_cells(scatter::SparseScatter) = _cells_at(scatter.shape, scatter.cells)
 
-"Return the cells of an array of the size `shape` whose linear indices are `cells`."
 function _cells_at(shape::Vector{Int}, cells::Vector{Int})
     held = falses(Tuple(shape))
     held[cells] .= true
     return held
 end
 
-"The number of axes that a position of a dense dataset gives."
 _axis_count(::PartGroup) = 2
 _axis_count(::Any) = 1
 
-"""
-Clear the cells of `held` of the parts that no row of `group`, whose entity axis is the
-dimension `d`, gives.
-"""
 function _clear_absent_parts!(held::BitArray, group::PartGroup, d::Int)
     entities = length(group.ids)
     parts = length(group.rows.labels)
@@ -758,14 +694,9 @@ end
 
 _clear_absent_parts!(::BitArray, ::Any, ::Int) = nothing
 
-"Return `held` with only the rows `rows[i]` of the dimension `at[i]`, for each `i`."
 _take_cells(held::BitArray, at::Vector{Int}, rows::Vector{Vector{Int}}) =
     held[_cell_index(ndims(held), at, rows)...]
 
-"""
-Return an index of `n` dimensions that takes the rows `rows[i]` of the dimension `at[i]`,
-for each `i`, and every row of the other dimensions.
-"""
 function _cell_index(n::Int, at::Vector{Int}, rows::Vector{Vector{Int}})
     index = Union{Colon, Vector{Int}}[Colon() for _ in 1:n]
     for (d, r) in zip(at, rows)
@@ -774,10 +705,6 @@ function _cell_index(n::Int, at::Vector{Int}, rows::Vector{Vector{Int}})
     return index
 end
 
-"""
-Return `axes` and `held`, the cells of them that a dataset has rows for, with only the rows
-`rows[i]` of the axis `at[i]`, for each `i`.
-"""
 function _keep_axis_rows(
     axes::Vector{PlannedAxis},
     held::BitArray,
@@ -791,12 +718,8 @@ function _keep_axis_rows(
     return (kept, _take_cells(held, at, rows))
 end
 
-"""
-Return the number of component and aggregate axes of the dataset of a split whose positions
-are `positions`. A dense entry, whose split takes rows, has one per component position,
-part group, or aggregate rows. A sparse entry, whose split holds tuples, has one component
-axis for its component positions and part group, and one per aggregate rows.
-"""
+# A dense split has one such axis per component position, part group, or aggregate rows; a
+# sparse split puts its component positions and part group on one component axis.
 _entity_axis_count(positions::Vector{Any}, ::Vector{Union{Colon, Vector{Int}}}) =
     count(p -> _is_component_position(p) || _splits_off(p), positions)
 
@@ -808,7 +731,6 @@ function _entity_axis_count(positions::Vector{Any}, ::SparseEntry)
     return aggregates
 end
 
-"Throw an `ArgumentError` that names the model and `key` when a store array of `key` has other columns than `layout`."
 function _check_sparse_columns(
     reg::AxisRegistry,
     store::AbstractModelStore,
@@ -841,502 +763,29 @@ function _entry_dataset_plans!(
     layout::SparseEntry,
 )
     name = encode_key_as_string(key)
-    _check_index_fits(reg, key, index, _layout_count(layout, array))
     _check_sparse_columns(reg, store, key, layout)
-    trailing = _trailing_axes(store, key, array, ndims(array), params)
+    trailing = _trailing_axes(reg.model, store, key, array, ndims(array), params)
     plans = DatasetPlan[]
     for (suffix, positions, part) in _sparse_splits(model, reg.model, key, index, layout)
         dataset_name = dataset_name_with_suffix(name, suffix)
-        (axes, scatter) = plan_dataset_axes!(
-            reg,
-            sys,
-            OutputIndex(Tuple(positions), index.time),
-            meaning,
-            part,
-            dataset_name,
-            layout,
-        )
+        planned =
+            _split_axes(reg, sys, index, meaning, layout, dataset_name, positions, part)
+        scatter = planned.scatter
         source = ValueSource(
             key,
             _entry_time(scatter, ndims(array)),
             PositionSelection(length(scatter.shape) + 1),
             scatter,
         )
-        held = _held_cells(scatter)
         push!(
             plans,
-            DatasetPlan(dataset_name, meaning.qualifiers, axes, held, trailing, source),
-        )
-    end
-    return plans
-end
-
-"A dataset written so far, and the dimension of each of its axes in its values."
-struct WrittenDataset
-    dataset::KeyDataset
-    dims::Vector{Int}
-end
-
-_written_key(written::WrittenDataset) = written.dataset.source.key
-_written_name(written::WrittenDataset) = IS.get_name(written.dataset.dataset)
-
-"A dataset that `check_output_traits` plans: its key and its name."
-struct CheckedDataset
-    key::OptimizationContainerKey
-    name::String
-end
-
-_written_key(dataset::CheckedDataset) = dataset.key
-_written_name(dataset::CheckedDataset) = dataset.name
-
-"""
-The datasets so far that share an entry type, qualifiers, and axis signature, with label
-axes named by their label positions: for each one, what the caller keeps of it, the cells
-of its axes that its key has values at (see `_held_cells`), and, for each of its axes, the
-place of each row key (see `_row_key`). No two of their grids share a tuple of component and
-aggregate rows.
-"""
-struct SharedRowGroup{W}
-    written::Vector{W}
-    held::Vector{BitArray}
-    rows::Vector{Vector{Dict}}
-end
-
-SharedRowGroup{W}() where {W} = SharedRowGroup{W}(W[], BitArray[], Vector{Vector{Dict}}())
-
-"Add `written`, whose axes are `axes` and whose cells with values are `held`, to `group`."
-function _record_rows!(
-    group::SharedRowGroup{W},
-    written::W,
-    axes::Vector{PlannedAxis},
-    held::BitArray,
-) where {W}
-    push!(group.written, written)
-    push!(group.held, held)
-    push!(
-        group.rows,
-        Dict[Dict(_row_key(axis, k) => k for k in 1:_row_count(axis)) for axis in axes],
-    )
-    return
-end
-
-"""
-The cells of a later dataset that the grid of the dataset `written` of a group also has: for
-each axis, the rows or labels of the later dataset that `written` has, and the same rows or
-labels in `written`. The cells are every combination of those rows and labels.
-"""
-struct SharedTuples
-    written::Int
-    rows::Vector{Vector{Int}}
-    held::Vector{Vector{Int}}
-end
-
-"""
-Return the rows of each component and aggregate axis of `axes`, the axes of the later
-dataset `dataset_name` of `key`, that the dataset keeps, and the `SharedTuples` of each
-dataset of `group` whose grid has some of its tuples of component and aggregate rows. A cell
-is such a tuple and one label per label axis, matched by label text. `held` marks the cells
-of `axes` that `key` has values at. A row is left out when the datasets of `group` hold each
-cell of it where `key` has a value; a dataset holds only the cells where its key has a
-value. Throw an `ArgumentError` that names the model, both datasets and their keys, and the
-cell when a grid of `group` has a cell where `key` has a value and the earlier key has none
-(see `_check_fill_cells`), or when a grid of `group` has a tuple whose rows are all kept (see
-`_check_left_out`).
-"""
-function _leave_out_shared_rows(
-    group::SharedRowGroup,
-    axes::Vector{PlannedAxis},
-    held::BitArray,
-    model_label::String,
-    key::OptimizationContainerKey,
-    dataset_name::String,
-)
-    entity_at = findall(_is_entity_axis, axes)
-    shared = SharedTuples[]
-    for w in eachindex(group.written)
-        tuples = _shared_tuples(w, group.rows[w], axes)
-        if all(d -> !isempty(tuples.rows[d]), entity_at)
-            push!(shared, tuples)
-        end
-    end
-    if isempty(shared)
-        return ([collect(1:_row_count(axes[d])) for d in entity_at], shared)
-    end
-    covered = falses(size(held))
-    for tuples in shared
-        _check_fill_cells(group, tuples, axes, held, model_label, key, dataset_name)
-        covered[tuples.rows...] .|= group.held[tuples.written][tuples.held...]
-    end
-    uncovered = held .& .!covered
-    kept = [_rows_with_cells(uncovered, d) for d in entity_at]
-    for tuples in shared
-        _check_left_out(
-            group, tuples, axes, uncovered, entity_at, kept, model_label, key, dataset_name,
-        )
-    end
-    return (kept, shared)
-end
-
-"Return whether the row of the cell `c` at each dimension `entity_at[p]` is in `rows[p]`."
-_in_tuples(c::CartesianIndex, entity_at::Vector{Int}, rows::Vector{Vector{Int}}) =
-    all(p -> c[entity_at[p]] in rows[p], eachindex(entity_at))
-
-"Return the rows of the dimension `d` of `cells` that have a marked cell."
-_rows_with_cells(cells::BitArray, d::Int) =
-    findall(r -> any(selectdim(cells, d, r)), 1:size(cells, d))
-
-"""
-Throw an `ArgumentError` that names the model, both datasets and their keys, the tuple, and a
-cell of `uncovered`, when the later dataset keeps every row of a tuple that the dataset
-`tuples.written` of `group` holds. The cell is in the tuple when `uncovered` has one there.
-"""
-function _check_left_out(
-    group::SharedRowGroup,
-    tuples::SharedTuples,
-    axes::Vector{PlannedAxis},
-    uncovered::BitArray,
-    entity_at::Vector{Int},
-    kept::Vector{Vector{Int}},
-    model_label::String,
-    key::OptimizationContainerKey,
-    dataset_name::String,
-)
-    remaining = [intersect(tuples.rows[d], kept[p]) for (p, d) in enumerate(entity_at)]
-    if any(isempty, remaining)
-        return
-    end
-    cells = CartesianIndices(uncovered)
-    at = findfirst(c -> uncovered[c] && _in_tuples(c, entity_at, remaining), cells)
-    if isnothing(at)
-        tuple_rows = Int[first(r) for r in remaining]
-        (d, row) = (first(entity_at), first(tuple_rows))
-        # `row` is kept, so it has a cell in `uncovered`.
-        at = findfirst(c -> uncovered[c] && c[d] == row, cells)::CartesianIndex
-    else
-        tuple_rows = Int[at[d] for d in entity_at]
-    end
-    written = group.written[tuples.written]
-    later_key = encode_key_as_string(key)
-    throw(
-        ArgumentError(
-            "Model $model_label: dataset $(_written_name(written)) of key " *
-            "$(encode_key_as_string(_written_key(written))) and dataset $dataset_name of " *
-            "key $later_key both hold $(_tuple_text(axes[entity_at], tuple_rows)), and " *
-            "key $later_key has a value at $(_cell_text(axes, collect(Tuple(at)))), " *
-            "which no earlier key holds. The outputs file leaves out a row of the later " *
-            "key only when the earlier keys hold each cell of the row where the later key " *
-            "has a value.",
-        ),
-    )
-end
-
-"""
-Throw an `ArgumentError` that names the model, both datasets and their keys, and the cell
-when the later dataset `dataset_name` of `key` has a value at a cell that the grid of the
-dataset `tuples.written` of `group` has without a value of its key there. `axes` are the
-axes of the later dataset and `held` the cells of them where `key` has a value. The later
-dataset can neither leave out the value nor write a row that the earlier dataset holds.
-"""
-function _check_fill_cells(
-    group::SharedRowGroup,
-    tuples::SharedTuples,
-    axes::Vector{PlannedAxis},
-    held::BitArray,
-    model_label::String,
-    key::OptimizationContainerKey,
-    dataset_name::String,
-)
-    earlier_held = group.held[tuples.written]
-    if all(earlier_held)
-        return
-    end
-    unwritable = held[tuples.rows...] .& .!earlier_held[tuples.held...]
-    if !any(unwritable)
-        return
-    end
-    at = findfirst(unwritable)::CartesianIndex
-    text = _tuple_text(axes, Int[tuples.rows[d][at[d]] for d in eachindex(axes)])
-    written = group.written[tuples.written]
-    throw(
-        ArgumentError(
-            "Model $model_label: dataset $dataset_name of key " *
-            "$(encode_key_as_string(key)) holds $text, which the grid of dataset " *
-            "$(_written_name(written)) of key " *
-            "$(encode_key_as_string(_written_key(written))) covers without a row there. " *
-            "The outputs file can neither leave out the value nor write in dataset " *
-            "$dataset_name a row that an earlier dataset holds.",
-        ),
-    )
-end
-
-function _shared_tuples(w::Int, places::Vector{Dict}, axes::Vector{PlannedAxis})
-    rows = [Int[] for _ in axes]
-    held = [Int[] for _ in axes]
-    for (d, axis) in enumerate(axes)
-        for k in 1:_row_count(axis)
-            row = _row_key(axis, k)
-            if haskey(places[d], row)
-                push!(rows[d], k)
-                push!(held[d], places[d][row])
-            end
-        end
-    end
-    return SharedTuples(w, rows, held)
-end
-
-"Return the text of the tuple of the row `rows[p]` of each of `axes`: a row for one axis."
-function _tuple_text(axes::Vector{PlannedAxis}, rows::Vector{Int})
-    return _tuple_text(String[_row_text(axis, k) for (axis, k) in zip(axes, rows)])
-end
-
-function _tuple_text(parts::Vector{String})
-    if isone(length(parts))
-        return "the row $(only(parts))"
-    end
-    return "the tuple [$(join(parts, "; "))]"
-end
-
-"Return the text of the cell of the row or label `rows[d]` of each of `axes`."
-_cell_text(axes::Vector{PlannedAxis}, rows::Vector{Int}) =
-    "the cell [$(join(String[_row_text(axis, k) for (axis, k) in zip(axes, rows)], "; "))]"
-
-"""
-Return the places of the axes of `axes` that lose rows, and the rows each keeps, when the
-component and aggregate axes at `entity_at` keep the rows `kept`. A `held_only` label axis
-then keeps the labels with a cell of `held` in the kept rows; another label axis keeps every
-label. When no component or aggregate axis loses rows, no axis does.
-"""
-function _rows_to_keep(
-    axes::Vector{PlannedAxis},
-    held::BitArray,
-    entity_at::Vector{Int},
-    kept::Vector{Vector{Int}},
-)
-    lost = findall(p -> length(kept[p]) < _row_count(axes[entity_at[p]]), eachindex(kept))
-    at = entity_at[lost]
-    rows = kept[lost]
-    if isempty(at)
-        return (at, rows)
-    end
-    kept_held = _take_cells(held, at, rows)
-    for d in findall(_held_only, axes)
-        labels = _rows_with_cells(kept_held, d)
-        if length(labels) < _row_count(axes[d])
-            push!(at, d)
-            push!(rows, labels)
-        end
-    end
-    return (at, rows)
-end
-
-"Add the axes of `plan` to `reg`. Return its `KeyDataset`."
-function _register_dataset!(
-    reg::AxisRegistry,
-    store::AbstractModelStore,
-    model,
-    plan::DatasetPlan,
-)
-    names = String[register_planned_axis!(reg, axis, plan.name) for axis in plan.axes]
-    dataset = dataset_descriptor(
-        plan.source.key,
-        model;
-        name = plan.name,
-        axes = _data_axes_of(reg, store, names, plan.trailing),
-        qualifiers = plan.qualifiers,
-    )
-    return KeyDataset(dataset, plan.source, SharedRowCheck[])
-end
-
-"""
-Add the dataset of `plan` to `datasets`. The outputs file writes each cell of datasets with
-the same entry type, qualifiers, and axis signature once, with label axes named by their
-label positions. A dataset leaves out the rows that `_leave_out_shared_rows` leaves out, and
-a sparse dataset then the labels of its label positions with no value in the rows it keeps
-(see `_rows_to_keep`). Each earlier dataset whose grid has some of the left-out cells gets a
-`SharedRowCheck` of those cells, which compares the cells where the later key has a value. A
-dataset left with no rows is not added.
-"""
-function _add_dataset!(
-    datasets::Vector{KeyDataset},
-    groups::Dict{
-        Tuple{String, Dict{String, String}, Vector{String}},
-        SharedRowGroup{WrittenDataset},
-    },
-    reg::AxisRegistry,
-    store::AbstractModelStore,
-    model,
-    plan::DatasetPlan,
-)
-    entity_at = findall(_is_entity_axis, plan.axes)
-    if isempty(entity_at)
-        push!(datasets, _register_dataset!(reg, store, model, plan))
-        return
-    end
-    signature =
-        _data_axes(store, String[_signature_part(a) for a in plan.axes], plan.trailing)
-    group = get!(groups, (entry_type_name(plan.source.key), plan.qualifiers, signature)) do
-        return SharedRowGroup{WrittenDataset}()
-    end
-    dims = _value_dims(plan.source)
-    IS.@assert_op length(dims) == length(plan.axes)
-    (kept, shared) = _leave_out_shared_rows(
-        group, plan.axes, plan.held, reg.model, plan.source.key, plan.name,
-    )
-    for tuples in shared
-        written = group.written[tuples.written]
-        push!(
-            written.dataset.shared,
-            SharedRowCheck(
-                _take_rows(written.dataset.source, written.dims, tuples.held),
-                _take_rows(plan.source, dims, tuples.rows),
-                IS.get_name(written.dataset.dataset),
-                plan.name,
-                [
-                    String[_row_text(axis, k) for k in rows] for
-                    (axis, rows) in zip(plan.axes, tuples.rows)
-                ],
-                Int[_slice_dim(plan.source, d) for d in dims],
-                _slice_cells(plan.held[tuples.rows...]),
+            DatasetPlan(
+                dataset_name, meaning.qualifiers, planned.axes, planned.held, trailing,
+                source,
             ),
         )
     end
-    if any(isempty, kept)
-        return
-    end
-    (at, rows) = _rows_to_keep(plan.axes, plan.held, entity_at, kept)
-    if !isempty(at)
-        (axes, held) = _keep_axis_rows(plan.axes, plan.held, at, rows)
-        plan = DatasetPlan(
-            plan.name,
-            plan.qualifiers,
-            axes,
-            held,
-            plan.trailing,
-            _take_rows(plan.source, dims[at], rows),
-        )
-    end
-    kd = _register_dataset!(reg, store, model, plan)
-    push!(datasets, kd)
-    _record_rows!(group, WrittenDataset(kd, dims), plan.axes, plan.held)
-    return
-end
-
-"""
-Return `held`, cells of the dimensions of some values except time, in the order of
-`_source_values` without time: the dimensions in reverse order.
-"""
-_slice_cells(held::BitArray) = permutedims(held, reverse(ntuple(identity, ndims(held))))
-
-"Return the dimension of the values of `source` at `dim` in what `_source_values` returns."
-function _slice_dim(source::ValueSource, dim::Int)
-    others = _value_dims(source)
-    return 1 + length(others) - findfirst(==(dim), others)::Int + 1
-end
-
-"""
-A key whose datasets with a component or aggregate axis `check_output_traits` plans: its
-index, its number of time steps, what its splits take their labels from (the labels of each
-position of a dense entry, or the layout of a sparse entry), and the splits of those
-datasets.
-"""
-struct PlannedKey{S, T}
-    key::OptimizationContainerKey
-    index::OutputIndex
-    steps::Int
-    source::S
-    splits::Vector{T}
-end
-
-"""
-Return the name, the planned axes, and the cells of them that the key has rows for (see
-`_held_cells`) of each dataset of the splits of `entry`.
-"""
-function _planned_split_axes(
-    reg::AxisRegistry,
-    sys,
-    entry::PlannedKey,
-    meaning::OutputKeyMeaning,
-)
-    name = encode_key_as_string(entry.key)
-    planned = Tuple{String, Vector{PlannedAxis}, BitArray}[]
-    for (suffix, positions, rows) in entry.splits
-        dataset_name = dataset_name_with_suffix(name, suffix)
-        (axes, held) = _split_axes(
-            reg, sys, entry.index, meaning, entry.source, dataset_name, positions, rows,
-        )
-        _check_distinct_labels(reg.model, entry.key, dataset_name, axes)
-        push!(planned, (dataset_name, axes, held))
-    end
-    return planned
-end
-
-"""
-Return why the datasets of a key of `planned` do not get their axes, and why a key holds
-rows of an earlier key, in order of key string, that the writer cannot leave out. A key of
-`missing_meanings`, whose `output_key_meaning` fails, is left to that report. The writer
-groups datasets by the number of time steps as this check does, since the trailing model
-axes follow from it.
-"""
-function _shared_row_failures(
-    planned::Vector{PlannedKey},
-    model,
-    model_label::String,
-    missing_meanings::Dict{String, String},
-)
-    axis_failures = Dict{String, String}()
-    shared_failures = Dict{String, String}()
-    if isempty(planned)
-        return (axis_failures, shared_failures)
-    end
-    sys = get_system(model)
-    reg = AxisRegistry(model_label, IS.OutputAxis[])
-    groups = Dict{
-        Tuple{String, Dict{String, String}, Vector{String}, Int},
-        SharedRowGroup{CheckedDataset},
-    }()
-    for entry in sort(planned; by = e -> encode_key_as_string(e.key))
-        name = encode_key_as_string(entry.key)
-        if haskey(missing_meanings, name)
-            continue
-        end
-        meaning = output_key_meaning(model, entry.key)
-        datasets = try
-            _planned_split_axes(reg, sys, entry, meaning)
-        catch e
-            e isa ArgumentError || rethrow()
-            axis_failures[name] = e.msg
-            continue
-        end
-        for (dataset_name, axes, held) in datasets
-            signature = String[_signature_part(axis) for axis in axes]
-            group = get!(
-                groups,
-                (entry_type_name(entry.key), meaning.qualifiers, signature, entry.steps),
-            ) do
-                return SharedRowGroup{CheckedDataset}()
-            end
-            kept = try
-                first(
-                    _leave_out_shared_rows(
-                        group, axes, held, model_label, entry.key, dataset_name,
-                    ),
-                )
-            catch e
-                e isa ArgumentError || rethrow()
-                shared_failures[name] = e.msg
-                break
-            end
-            if !any(isempty, kept)
-                entity_at = findall(_is_entity_axis, axes)
-                (at, rows) = _rows_to_keep(axes, held, entity_at, kept)
-                (kept_axes, kept_held) = _keep_axis_rows(axes, held, at, rows)
-                _record_rows!(
-                    group, CheckedDataset(entry.key, dataset_name), kept_axes, kept_held,
-                )
-            end
-        end
-    end
-    return (axis_failures, shared_failures)
+    return plans
 end
 
 """
@@ -1359,7 +808,7 @@ function outputs_metadata(
 )
     reg = AxisRegistry(model_name, model_axes(store, params, initial_time))
     plans = DatasetPlan[]
-    for key in _store_keys(store)
+    for key in _store_keys(model_name, store)
         append!(plans, _key_dataset_plans!(reg, store, sys, key, params, model))
     end
     datasets = KeyDataset[]
@@ -1460,63 +909,6 @@ function write_executions!(
     flush(w)
     return
 end
-
-"Run the `SharedRowCheck`s of `kd` on every execution of `store`."
-function _check_shared_rows(model::String, store::AbstractModelStore, kd::KeyDataset)
-    for check in kd.shared
-        kept = store_arrays(store, check.kept.key)
-        dropped = store_arrays(store, check.dropped.key)
-        for i in eachindex(kept, dropped)
-            _check_shared_values(model, store, check, kept[i], dropped[i], i)
-        end
-    end
-    return
-end
-
-# NaN is the fill value and a solver value, so two NaN are the same value.
-_same_value(a::Real, b::Real) = a == b || (isnan(a) && isnan(b))
-
-# A cell where the later key has no value holds the fill value there and is not compared.
-# `held` has the dimensions of the values without time, which comes first.
-_differs(a::AbstractArray, b::AbstractArray, held::BitArray, at::CartesianIndex) =
-    held[CartesianIndex(Base.tail(Tuple(at)))] && !_same_value(a[at], b[at])
-
-"""
-Throw an `ArgumentError` that names the model, both keys, both datasets, the cell, the
-execution, and both values when the cells of `check` differ between `kept` and `dropped`, the
-store arrays of the two keys, at a cell where the later key has a value. `i` is the place of
-the arrays in `store_arrays`.
-"""
-function _check_shared_values(
-    model::String,
-    store::AbstractModelStore,
-    check::SharedRowCheck,
-    kept::DenseAxisArray,
-    dropped::DenseAxisArray,
-    i::Int,
-)
-    a = _source_values(check.kept, kept)
-    b = _source_values(check.dropped, dropped)
-    IS.@assert_op size(a) == size(b)
-    at = findfirst(c -> _differs(a, b, check.held, c), CartesianIndices(a))
-    if isnothing(at)
-        return
-    end
-    throw(
-        ArgumentError(
-            "Model $model: keys $(encode_key_as_string(check.kept.key)) and " *
-            "$(encode_key_as_string(check.dropped.key)) both hold " *
-            "$(_tuple_text(String[r[at[d]] for (r, d) in zip(check.rows, check.dims)])), " *
-            "which the outputs file writes in dataset $(check.dataset) and leaves out of " *
-            "dataset $(check.left_out), but their values differ in execution " *
-            "$(_execution(store, i, at)): $(a[at]) and $(b[at]).",
-        ),
-    )
-end
-
-"Return the execution of the index `at` of the values of the `i`-th store array."
-_execution(::DecisionModelStore, i::Int, ::CartesianIndex) = i
-_execution(::EmulationModelStore, ::Int, at::CartesianIndex) = at[1]
 
 "Write one declared attachment of `model` into an HDF5 group. `IS.write_attachment!` calls it."
 struct OutputAttachmentWriter{M <: AbstractOptimizationModel} <: Function
