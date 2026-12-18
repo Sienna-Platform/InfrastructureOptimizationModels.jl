@@ -608,6 +608,9 @@ natural_units(::Type{FixedCostExpression}) = "USD"
 output_unit_system(::Type{FuelCostExpression}) = IS.NU
 quantity_kind(::Type{FuelCostExpression}) = "Money"
 natural_units(::Type{FuelCostExpression}) = "USD"
+output_unit_system(::Type{HeatCostExpression}) = IS.NU
+quantity_kind(::Type{HeatCostExpression}) = "Money"
+natural_units(::Type{HeatCostExpression}) = "USD"
 output_unit_system(::Type{ProductionCostExpression}) = IS.NU
 quantity_kind(::Type{ProductionCostExpression}) = "Money"
 natural_units(::Type{ProductionCostExpression}) = "USD"
@@ -667,14 +670,18 @@ output_value_factor(::Type{DCCurrentBalance}) = 1.0
 output_value_factor(::Type{CurtailmentCostExpression}) = 1.0
 output_value_factor(::Type{FixedCostExpression}) = 1.0
 output_value_factor(::Type{FuelCostExpression}) = 1.0
+output_value_factor(::Type{HeatCostExpression}) = 1.0
 output_value_factor(::Type{ProductionCostExpression}) = 1.0
 output_value_factor(::Type{ShutDownCostExpression}) = 1.0
 output_value_factor(::Type{StartUpCostExpression}) = 1.0
 output_value_factor(::Type{VOMCostExpression}) = 1.0
 
-# The outputs artifact skips a key when this is false. SiennaSchemas has no fuel quantity kind.
+# The outputs artifact skips a key when this is false. SiennaSchemas has no fuel or heat
+# quantity kind.
 writes_output_dataset(::Type{T}) where {T} = should_write_resulting_value(T)
 writes_output_dataset(::Type{FuelConsumptionExpression}) = false
+writes_output_dataset(::Type{HeatConsumptionExpression}) = false
 writes_output_dataset(::Type{<:ApproximationVariableType}) = false
+writes_output_dataset(::Type{ManualSOS2BinaryVariable}) = false
 writes_output_dataset(key::OptimizationContainerKey) =
     writes_output_dataset(get_entry_type(key))

@@ -89,7 +89,7 @@ IOM.get_variable_cost_bounds(
 ) = g.active_power_limits
 get_base_power(g::MockThermalGen) = g.base_power
 get_operation_cost(g::MockThermalGen) = g.operation_cost
-IS.get_fuel_cost(g::MockThermalGen) = _mock_fuel_cost(g.operation_cost)
+IS.get_energy_input_cost(g::MockThermalGen) = _mock_fuel_cost(g.operation_cost)
 _mock_fuel_cost(c::MockOperationCost) = c.fuel_cost
 _mock_fuel_cost(::MockTimeSeriesOperationCost) = 0.0
 

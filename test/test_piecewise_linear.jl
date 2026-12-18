@@ -115,7 +115,7 @@ function setup_pwl_test(;
     resolution = Dates.Hour(1),
     points = CONVEX_PWL_POINTS,
     unit_system = IS.NaturalUnit(),
-    fuel_cost = nothing,  # If set, creates FuelCurve instead of CostCurve
+    fuel_cost = nothing,  # If set, creates EnergyInputCurve instead of CostCurve
     device_fuel_cost = fuel_cost,  # The fuel cost the mock device reports
 )
     if isnothing(device_fuel_cost)
@@ -137,11 +137,12 @@ function setup_pwl_test(;
             unit_system,
         )
     else
-        cost_curve = IS.FuelCurve(
+        cost_curve = IS.EnergyInputCurve(
             IS.InputOutputCurve(pwl_data),
             unit_system,
             IS.CommodityUnits.MMBtu,
             fuel_cost,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
         )
     end
 
@@ -339,6 +340,68 @@ end
         @test num_sos2 == 1
     end
 
+    @testset "add_manual_sos2_constraint! adds binary adjacency rows" begin
+        (; container) = setup_pwl_constraint_test(; time_steps = 1:2)
+        jump_model = IOM.get_jump_model(container)
+        weights =
+            IOM.get_variable(container, IOM.PiecewiseLinearCostVariable, MockThermalGen)
+        u = JuMP.@variable(jump_model, binary = true)
+        for t in 1:2
+            IOM.add_manual_sos2_constraint!(
+                container, MockThermalGen, "gen1", t, [weights["gen1", i, t] for i in 1:3],
+                u)
+        end
+        @test iszero(
+            JuMP.num_constraints(jump_model, Vector{JuMP.VariableRef}, MOI.SOS2{Float64}))
+        meta = IOM.MANUAL_SOS2_WEIGHTS_META
+        z = IOM.get_variable(container, IOM.ManualSOS2BinaryVariable, MockThermalGen, meta)
+        selection = IOM.get_constraint(
+            container, IOM.ManualSOS2SegmentSelectionConstraint, MockThermalGen, meta)
+        adjacency = IOM.get_constraint(
+            container, IOM.ManualSOS2AdjacencyConstraint, MockThermalGen, meta)
+        for t in 1:2
+            @test all(JuMP.is_binary(z["gen1", j, t]) for j in 1:2)
+            row = selection["gen1", t]
+            @test JuMP.normalized_coefficient(row, u) ≈ -1.0
+            @test all(JuMP.normalized_coefficient(row, z["gen1", j, t]) ≈ 1.0 for j in 1:2)
+            # λ1 ≤ z1, λ2 ≤ z1 + z2, λ3 ≤ z2
+            expected = [[1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+            for i in 1:3
+                row = adjacency["gen1", i, t]
+                @test JuMP.normalized_coefficient(row, weights["gen1", i, t]) ≈ 1.0
+                @test [-JuMP.normalized_coefficient(row, z["gen1", j, t]) for j in 1:2] ≈
+                      expected[i]
+            end
+        end
+        @test_throws ArgumentError IOM.add_manual_sos2_constraint!(
+            container, MockThermalGen, "gen1", 1, [weights["gen1", i, 1] for i in 1:3], u)
+        # Another meta keeps its own containers.
+        IOM.add_manual_sos2_constraint!(
+            container, MockThermalGen, "gen1", 1, [weights["gen1", i, 1] for i in 1:3], u;
+            meta = "other")
+        @test length(
+            IOM.get_variable(
+                container,
+                IOM.ManualSOS2BinaryVariable,
+                MockThermalGen,
+                "other",
+            ),
+        ) == 2
+        @test length(z) == 4
+        # Weights on the two outer breakpoints cannot both be nonzero.
+        JuMP.@constraint(jump_model, sum(weights["gen1", i, 1] for i in 1:3) == u)
+        JuMP.fix(weights["gen1", 1, 1], 0.5; force = true)
+        JuMP.fix(weights["gen1", 3, 1], 0.5; force = true)
+        JuMP.set_optimizer(jump_model, HiGHS.Optimizer)
+        JuMP.set_silent(jump_model)
+        JuMP.optimize!(jump_model)
+        @test JuMP.termination_status(jump_model) == MOI.INFEASIBLE
+        JuMP.fix(weights["gen1", 3, 1], 0.0; force = true)
+        JuMP.fix(weights["gen1", 2, 1], 0.5; force = true)
+        JuMP.optimize!(jump_model)
+        @test JuMP.termination_status(jump_model) == MOI.OPTIMAL
+    end
+
     @testset "add_variable_cost_to_objective! with CostCurve{PiecewisePointCurve}" begin
         # Points in natural units (MW, $): (0, 0), (50, 1000), (100, 2500)
         natural_points = [
@@ -497,7 +560,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with FuelCurve{PiecewisePointCurve}" begin
+    @testset "add_variable_cost_to_objective! with EnergyInputCurve{PiecewisePointCurve}" begin
         # Fuel curve: heat rate (MMBTU/h) vs power (MW)
         # Points: (0 MW, 0), (50 MW, 400), (100 MW, 900) MMBTU/h
         fuel_points = [
@@ -816,7 +879,7 @@ end
         @test norm_set.value ≈ param_value
     end
 
-    @testset "FuelCurve: different fuel prices scale objective proportionally" begin
+    @testset "EnergyInputCurve: different fuel prices scale objective proportionally" begin
         # Two generators with identical heat rate curves but different fuel costs
         # Objective coefficients should scale proportionally with fuel_cost
         fuel_points = [
@@ -864,7 +927,7 @@ end
         end
     end
 
-    @testset "FuelCurve PWL reads fuel cost from the curve" begin
+    @testset "EnergyInputCurve PWL reads energy input cost from the curve" begin
         fuel_points = [
             (x = 0.0, y = 0.0),
             (x = 50.0, y = 400.0),
@@ -897,7 +960,7 @@ end
         end
     end
 
-    @testset "FuelCurve with non-unity resolution scales by dt" begin
+    @testset "EnergyInputCurve with non-unity resolution scales by dt" begin
         fuel_points = [
             (x = 0.0, y = 0.0),
             (x = 100.0, y = 800.0),
@@ -937,8 +1000,8 @@ end
         @test JuMP.coefficient(invariant, var_y800) ≈ 2000.0 atol = 1e-10
     end
 
-    @testset "FuelCurve{PiecewiseIncrementalCurve} converts and produces correct objective" begin
-        # FuelCurve with incremental (marginal heat rate) data
+    @testset "EnergyInputCurve{PiecewiseIncrementalCurve} converts and produces correct objective" begin
+        # EnergyInputCurve with incremental (marginal heat rate) data
         # x_coords: [0, 50, 100] MW, slopes: [8, 10] MMBTU/MWh
         # Converts to points: (0, 0), (50, 400), (100, 900) MMBTU/h
         fuel_cost = 5.0  # $/MMBTU
@@ -947,12 +1010,11 @@ end
             [0.0, 50.0, 100.0],
             [8.0, 10.0],
         )
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             incremental_curve,
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            fuel_cost,
-        )
+            fuel_cost, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu)
         op_cost = MockOperationCost(0.0, false, fuel_cost)
         device =
             make_mock_thermal("gen_fc_inc"; base_power = 100.0, operation_cost = op_cost)
@@ -1272,4 +1334,17 @@ end
             end
         end
     end
+end
+
+@testset "_rebuild_with_value_curve keeps the EnergyInputCurve price unit" begin
+    usd_per_gj = IS.CommodityUnits.USD / IS.Unitful.GJ
+    curve = IS.EnergyInputCurve(
+        IS.PiecewiseIncrementalCurve(0.0, [0.0, 1.0], [2.0]),
+        IS.CommodityUnits.MMBtu,
+        3.0,
+        usd_per_gj,
+    )
+    rebuilt =
+        IOM._rebuild_with_value_curve(curve, IS.InputOutputCurve(IS.get_value_curve(curve)))
+    @test IS.get_energy_input_cost_units(rebuilt) == usd_per_gj
 end

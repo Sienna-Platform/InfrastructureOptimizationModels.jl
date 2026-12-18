@@ -420,9 +420,9 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with FuelCurve{PiecewisePointCurve}" begin
+    @testset "add_variable_cost_to_objective! with EnergyInputCurve{PiecewisePointCurve}" begin
         time_steps = 1:2
-        # fuel_cost must match what's in the FuelCurve below
+        # fuel_cost must match what's in the EnergyInputCurve below
         device = make_mock_thermal_pwl(
             "gen1";
             min_power = 0.0,
@@ -462,14 +462,14 @@ end
             )
         end
 
-        # FuelCurve with piecewise linear fuel consumption
+        # EnergyInputCurve with piecewise linear fuel consumption
         # Points: (0, 0), (50, 300), (100, 700) MMBTU
         # Fuel cost: 3.0 $/MMBTU
-        fuel_curve = IS.FuelCurve(
+        fuel_curve = IS.EnergyInputCurve(
             IS.PiecewisePointCurve([(0.0, 0.0), (50.0, 300.0), (100.0, 700.0)]),
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            3.0,  # $/MMBTU
+            3.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU
         )
 
         IOM.add_variable_cost_to_objective!(
