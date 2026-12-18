@@ -579,7 +579,8 @@ end
             IS.QuadraticCurve(0.02, 7.0, 0.0),  # (quadratic, linear, constant)
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            4.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU
+            4.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU,
+            IS.EnergyInputType.FUEL,
         )
 
         InfrastructureOptimizationModels.add_variable_cost_to_objective!(

@@ -469,7 +469,8 @@ end
             IS.PiecewisePointCurve([(0.0, 0.0), (50.0, 300.0), (100.0, 700.0)]),
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            3.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU
+            3.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU,
+            IS.EnergyInputType.FUEL,
         )
 
         IOM.add_variable_cost_to_objective!(

@@ -143,6 +143,7 @@ function setup_pwl_test(;
             IS.CommodityUnits.MMBtu,
             fuel_cost,
             IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.EnergyInputType.FUEL,
         )
     end
 
@@ -1014,7 +1015,8 @@ end
             incremental_curve,
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            fuel_cost, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu)
+            fuel_cost, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.EnergyInputType.FUEL)
         op_cost = MockOperationCost(0.0, false, fuel_cost)
         device =
             make_mock_thermal("gen_fc_inc"; base_power = 100.0, operation_cost = op_cost)
@@ -1343,6 +1345,7 @@ end
         IS.CommodityUnits.MMBtu,
         3.0,
         usd_per_gj,
+        IS.EnergyInputType.FUEL,
     )
     rebuilt =
         IOM._rebuild_with_value_curve(curve, IS.InputOutputCurve(IS.get_value_curve(curve)))
