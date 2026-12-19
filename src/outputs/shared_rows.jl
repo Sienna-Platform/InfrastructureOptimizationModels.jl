@@ -207,30 +207,38 @@ end
 _cell_text(axes::Vector{PlannedAxis}, rows::Vector{Int}) =
     "the cell [$(join(String[_row_text(axis, k) for (axis, k) in zip(axes, rows)], "; "))]"
 
-# A `held_only` label axis keeps the labels with a held cell in the kept rows; another
-# label axis keeps every label. No axis loses rows unless a component or aggregate axis
-# does.
-function _rows_to_keep(
+# The rows of a dataset that `_leave_out_shared_rows` keeps: `keep` is false when an entity
+# axis keeps none, `at` are the axes that lose rows, `rows` the rows they keep, and `axes` and
+# `held` what remains. A `held_only` label axis keeps the labels with a held cell in the kept
+# rows; another label axis keeps every label. No axis loses rows unless a component or
+# aggregate axis does.
+function _kept_rows(
+    group::SharedRowGroup,
     axes::Vector{PlannedAxis},
     held::BitArray,
-    entity_at::Vector{Int},
-    kept::Vector{Vector{Int}},
+    model_label::String,
+    key::OptimizationContainerKey,
+    dataset_name::String,
 )
+    (kept, shared) =
+        _leave_out_shared_rows(group, axes, held, model_label, key, dataset_name)
+    entity_at = findall(_is_entity_axis, axes)
     lost = findall(p -> length(kept[p]) < _row_count(axes[entity_at[p]]), eachindex(kept))
     at = entity_at[lost]
     rows = kept[lost]
-    if isempty(at)
-        return (at, rows)
-    end
-    kept_held = _take_cells(held, at, rows)
-    for d in findall(_held_only, axes)
-        labels = _rows_with_cells(kept_held, d)
-        if length(labels) < _row_count(axes[d])
-            push!(at, d)
-            push!(rows, labels)
+    keep = !any(isempty, kept)
+    if keep && !isempty(at)
+        kept_held = _take_cells(held, at, rows)
+        for d in findall(_held_only, axes)
+            labels = _rows_with_cells(kept_held, d)
+            if length(labels) < _row_count(axes[d])
+                push!(at, d)
+                push!(rows, labels)
+            end
         end
+        (axes, held) = _keep_axis_rows(axes, held, at, rows)
     end
-    return (at, rows)
+    return (; shared, keep, at, rows, axes, held)
 end
 
 function _register_dataset!(
@@ -277,10 +285,8 @@ function _add_dataset!(
     end
     dims = _value_dims(plan.source)
     IS.@assert_op length(dims) == length(plan.axes)
-    (kept, shared) = _leave_out_shared_rows(
-        group, plan.axes, plan.held, reg.model, plan.source.key, plan.name,
-    )
-    for tuples in shared
+    kept = _kept_rows(group, plan.axes, plan.held, reg.model, plan.source.key, plan.name)
+    for tuples in kept.shared
         written = group.written[tuples.written]
         push!(
             written.dataset.shared,
@@ -298,21 +304,17 @@ function _add_dataset!(
             ),
         )
     end
-    if any(isempty, kept)
+    if !kept.keep
         return
     end
-    (at, rows) = _rows_to_keep(plan.axes, plan.held, entity_at, kept)
-    if !isempty(at)
-        (axes, held) = _keep_axis_rows(plan.axes, plan.held, at, rows)
-        plan = DatasetPlan(
-            plan.name,
-            plan.qualifiers,
-            axes,
-            held,
-            plan.trailing,
-            _take_rows(plan.source, dims[at], rows),
-        )
-    end
+    plan = DatasetPlan(
+        plan.name,
+        plan.qualifiers,
+        kept.axes,
+        kept.held,
+        plan.trailing,
+        _take_rows(plan.source, dims[kept.at], kept.rows),
+    )
     kd = _register_dataset!(reg, store, model, plan)
     push!(datasets, kd)
     _record_rows!(group, WrittenDataset(kd, dims), plan.axes, plan.held)

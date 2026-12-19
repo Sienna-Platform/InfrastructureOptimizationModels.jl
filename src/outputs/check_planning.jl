@@ -72,23 +72,15 @@ function _shared_row_failures(
                 return SharedRowGroup{CheckedDataset}()
             end
             kept = try
-                first(
-                    _leave_out_shared_rows(
-                        group, axes, held, model_label, entry.key, dataset_name,
-                    ),
-                )
+                _kept_rows(group, axes, held, model_label, entry.key, dataset_name)
             catch e
                 e isa ArgumentError || rethrow()
                 shared_failures[name] = e.msg
                 break
             end
-            if !any(isempty, kept)
-                entity_at = findall(_is_entity_axis, axes)
-                (at, rows) = _rows_to_keep(axes, held, entity_at, kept)
-                (kept_axes, kept_held) = _keep_axis_rows(axes, held, at, rows)
-                _record_rows!(
-                    group, CheckedDataset(entry.key, dataset_name), kept_axes, kept_held,
-                )
+            if kept.keep
+                checked = CheckedDataset(entry.key, dataset_name)
+                _record_rows!(group, checked, kept.axes, kept.held)
             end
         end
     end
