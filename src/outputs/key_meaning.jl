@@ -45,7 +45,7 @@ a part of it. The default throws an `ArgumentError` for any other key.
 """
 function output_key_meaning(model, key::OptimizationContainerKey{T}) where {T}
     meta = key.meta
-    if isempty(_type_params(T))
+    if isempty(_canonical_params(T))
         if isempty(meta)
             return KeyQualifiers(Dict{String, String}())
         end

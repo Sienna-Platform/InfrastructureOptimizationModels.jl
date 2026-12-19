@@ -106,12 +106,12 @@ IOM.natural_units(
         @test IS.get_quantity_kind(componentless) == "VolumeFlowRate"
     end
 
-    @testset "type parameter names drop the unit-system parameter" begin
-        @test IOM._type_params(UnitParamComponent{UnitParamTag}) == ["UnitParamTag"]
-        @test IOM._type_params(UnitParamComponent{UnitParamTag, IS.SystemBaseUnit}) ==
-              ["UnitParamTag"]
-        @test IOM._type_params(TagOnlyComponent{UnitParamTag}) == ["UnitParamTag"]
-        @test isempty(IOM._type_params(MockComponentType))
+    @testset "type parameters drop the unit-system parameter" begin
+        @test IOM._canonical_params(UnitParamComponent{UnitParamTag}) == [UnitParamTag]
+        @test IOM._canonical_params(UnitParamComponent{UnitParamTag, IS.SystemBaseUnit}) ==
+              [UnitParamTag]
+        @test IOM._canonical_params(TagOnlyComponent{UnitParamTag}) == [UnitParamTag]
+        @test isempty(IOM._canonical_params(MockComponentType))
     end
 
     @testset "component type parameters are not qualifiers" begin

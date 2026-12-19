@@ -1,14 +1,3 @@
-_param_name(p::Type) = string(nameof(p))
-_param_name(p) = string(p)
-
-"""
-Return the names of the type parameters of `T`, without the trailing ones that are a free type
-variable or a unit system, as the keys do. A type parameter that is not a type gives its `string`.
-"""
-function _type_params(::Type{T}) where {T}
-    return String[_param_name(p) for p in _canonical_params(T)]
-end
-
 "Return the entry type that the dataset of `key` stores: the name of its entry type without type parameters."
 entry_type_name(::OptimizationContainerKey{T}) where {T} = string(nameof(T))
 
