@@ -2944,28 +2944,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         "key $n2 has a value at the cell [(\"g1\") with ids [1]; tranche \"2\"], " *
         "which no earlier key holds"
 
-    for (case, tuples, value) in (
-        ("other labels", other_labels, _same_row_values),
-        ("other labels and the same values", other_labels, same_values),
-        (
-            "more labels",
-            [t1 => [("g1", "1")], t2 => [("g1", "1"), ("g1", "2")]],
-            _same_row_values,
-        ),
-    )
-        @testset "a shared row with $case fails before the solve" begin
-            (model, store) = _monitored_fixture(tuples; value = value)
-            write_msg = _argument_error_message(mktempdir(), store, 2, model)
-            @test occursin("Model m:", write_msg)
-            check_msg = _check_error_message(model)
-            @test occursin("Model aggregate_test_model:", check_msg)
-            for msg in (write_msg, check_msg)
-                @test occursin(shared_row, msg)
-                @test occursin(uncovered_cell, msg)
-            end
-        end
-    end
-
     # A model and a decision store that hold each dense key of `grids`,
     # `key => (components, tranches)`.
     function dense_fixture(grids)
@@ -2986,55 +2964,56 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         return (model, store)
     end
 
-    @testset "a shared row of dense keys with other labels fails before the solve" begin
-        (model, store) = dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g1"], ["2"])])
-        write_msg = _argument_error_message(mktempdir(), store, 2, model)
-        check_msg = _check_error_message(model)
-        for msg in (write_msg, check_msg)
-            @test occursin(shared_row, msg)
-            @test occursin(uncovered_cell, msg)
+    for (case, (model, store)) in (
+        ("other labels", _monitored_fixture(other_labels)),
+        (
+            "other labels and the same values",
+            _monitored_fixture(other_labels; value = same_values),
+        ),
+        (
+            "more labels",
+            _monitored_fixture([t1 => [("g1", "1")], t2 => [("g1", "1"), ("g1", "2")]]),
+        ),
+        (
+            "other labels in dense keys",
+            dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g1"], ["2"])]),
+        ),
+    )
+        @testset "a shared row with $case fails before the solve" begin
+            write_msg = _argument_error_message(mktempdir(), store, 2, model)
+            @test occursin("Model m:", write_msg)
+            check_msg = _check_error_message(model)
+            @test occursin("Model aggregate_test_model:", check_msg)
+            for msg in (write_msg, check_msg)
+                @test occursin(shared_row, msg)
+                @test occursin(uncovered_cell, msg)
+            end
         end
     end
 
-    @testset "label axis renamed on a clash" begin
-        (model, store) = _monitored_fixture([t1 => [("g1", "1")], t2 => [("g2", "2")]])
-        @test isnothing(IOM.check_output_traits(model))
-        dir = mktempdir()
-        @test _argument_error_message(dir, store, 2, model) == ""
-        a = IS.open_outputs_reader(dir)
-        @test _dataset_names(a) == [n1, n2]
-        entry = IS.get_model(a, "m")
-        @test IS.get_axis_names(IS.get_dataset(entry, n1))[3] == "tranche"
-        @test IS.get_axis_names(IS.get_dataset(entry, n2))[3] == renamed
-        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
-        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
-        for (name, label) in ((n1, "g1__1"), (n2, "g2__2")), e in 1:2
-            (vals, _) = IS.read_dataset(a, "m", name)
-            @test size(vals) == (3, 1, 1, 2)
-            @test vals[:, 1, 1, e] == _row_values(label, e)
-        end
-    end
-
-    @testset "dense label axis renamed on a clash" begin
-        (model, store) = dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g2"], ["2"])])
-        @test isnothing(IOM.check_output_traits(model))
-        dir = mktempdir()
-        @test _argument_error_message(dir, store, 2, model) == ""
-        a = IS.open_outputs_reader(dir)
-        @test _dataset_names(a) == [n1, n2]
-        entry = IS.get_model(a, "m")
-        @test IS.get_axis_names(IS.get_dataset(entry, n1))[3] == "tranche"
-        @test IS.get_axis_names(IS.get_dataset(entry, n2))[3] == renamed
-        @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
-        @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
-        for key in (t1, t2)
-            written = collect(values(store.variables[key]))
-            (vals, _) = _read_key(a, key)
-            @test size(vals) == (3, 1, 1, 2)
-            for e in 1:2
-                @test vals[:, 1, 1, e] == written[e].data[1, 1, :]
+    for (case, (model, store)) in (
+        ("sparse", _monitored_fixture([t1 => [("g1", "1")], t2 => [("g2", "2")]])),
+        ("dense", dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g2"], ["2"])])),
+    )
+        @testset "$case label axis renamed on a clash" begin
+            @test isnothing(IOM.check_output_traits(model))
+            dir = mktempdir()
+            @test _argument_error_message(dir, store, 2, model) == ""
+            a = IS.open_outputs_reader(dir)
+            @test _dataset_names(a) == [n1, n2]
+            entry = IS.get_model(a, "m")
+            @test IS.get_axis_names(IS.get_dataset(entry, n1))[3] == "tranche"
+            @test IS.get_axis_names(IS.get_dataset(entry, n2))[3] == renamed
+            @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
+            @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
+            @test isnothing(IS.validate_document(IS.get_document(a)))
+            for key in (t1, t2)
+                written = collect(values(store.variables[key]))
+                (vals, _) = _read_key(a, key)
+                @test size(vals) == (3, 1, 1, 2)
+                for e in 1:2
+                    @test vals[:, 1, 1, e] == vec(written[e].data)
+                end
             end
         end
     end
