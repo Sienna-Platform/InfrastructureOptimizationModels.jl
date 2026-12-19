@@ -59,9 +59,7 @@ function _index_store(key, arrays)
     store.variables[key] = IOM.OrderedDict(
         DateTime(2024, 1, 1) => arrays[1], DateTime(2024, 1, 2) => arrays[2],
     )
-    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-    return store
+    return _add_test_stats!(store)
 end
 
 function _index_arrays(labels, second, steps::Int)
@@ -208,18 +206,11 @@ end
         key = IOM.VariableKey(IndexMiddleVariable, MockComponentType)
         # The values of execution t are data[:, t, :]; the store holds time last.
         data = reshape(collect(1.0:24.0), 2, 4, 3)
-        store = IOM.EmulationModelStore()
-        IOM.set_dataset!(
-            store.data_container, key,
-            IOM.InMemoryDataset(
-                DenseAxisArray(
-                    permutedims(data, (1, 3, 2)), ["g1", "g2"], ["s1", "s2", "s3"], 1:4,
-                ),
+        store = _emulation_store(
+            key => DenseAxisArray(
+                permutedims(data, (1, 3, 2)), ["g1", "g2"], ["s1", "s2", "s3"], 1:4,
             ),
         )
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4))
         (vals, axes) = _read_key(a, key)
         @test axes == ["step", "MockComponentType", "time"]
@@ -268,14 +259,8 @@ end
         key = IOM.VariableKey(IndexTimeFirstVariable, MockComponentType)
         # The values of execution t are data[t, :]; the store holds time last.
         data = reshape(collect(1.0:8.0), 4, 2)
-        store = IOM.EmulationModelStore()
-        IOM.set_dataset!(
-            store.data_container, key,
-            IOM.InMemoryDataset(DenseAxisArray(permutedims(data), ["g1", "g2"], 1:4)),
-        )
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
+        store =
+            _emulation_store(key => DenseAxisArray(permutedims(data), ["g1", "g2"], 1:4))
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4))
         (vals, axes) = _read_key(a, key)
         @test axes == ["MockComponentType", "time"]

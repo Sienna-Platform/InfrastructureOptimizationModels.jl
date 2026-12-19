@@ -5,6 +5,25 @@ function _test_stats(objective, gap)
     )
 end
 
+"Add the stats of two executions to the decision store `store`. Return `store`."
+function _add_test_stats!(store::IOM.DecisionModelStore)
+    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
+    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    return store
+end
+
+"Return an emulation store with the stats of four executions that holds each `key => array`."
+function _emulation_store(entries::Pair...)
+    store = IOM.EmulationModelStore()
+    for (key, array) in entries
+        IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(array))
+    end
+    for i in 1:4
+        store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
+    end
+    return store
+end
+
 function _test_params(
     num_executions::Int;
     horizon::Int = 3,
@@ -43,16 +62,10 @@ function _test_decision_store()
     return store
 end
 
-function _test_emulation_store()
-    store = IOM.EmulationModelStore()
-    key = IOM.VariableKey(TestVariableType, MockComponentType)
-    values = DenseAxisArray(reshape(1.0:8.0, 2, 4), ["g1", "g2"], 1:4)
-    IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(values))
-    for i in 1:4
-        store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-    end
-    return store
-end
+_test_emulation_store() = _emulation_store(
+    IOM.VariableKey(TestVariableType, MockComponentType) =>
+        DenseAxisArray(reshape(1.0:8.0, 2, 4), ["g1", "g2"], 1:4),
+)
 
 struct WriterBoundConstraint <: IOM.ConstraintType end
 IOM.output_unit_system(::Type{WriterBoundConstraint}) = IS.SU
@@ -513,22 +526,14 @@ end
     end
 
     @testset "emulation 3-D round trip" begin
-        store = IOM.EmulationModelStore()
         key = IOM.VariableKey(
             TestVariableType,
             IOM.ComponentPairKey{MockComponentType, MockComponentType2},
         )
         data = reshape(collect(1.0:24.0), 2, 3, 4)
-        IOM.set_dataset!(
-            store.data_container,
-            key,
-            IOM.InMemoryDataset(
-                DenseAxisArray(data, ["g1", "g2"], ["h1", "h2", "h3"], 1:4),
-            ),
+        store = _emulation_store(
+            key => DenseAxisArray(data, ["g1", "g2"], ["h1", "h2", "h3"], 1:4),
         )
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4))
         (vals, axes) = _read_key(a, key)
         @test axes == ["MockComponentType", "MockComponentType2", "time"]
@@ -553,8 +558,7 @@ end
         store.variables[key] = IOM.OrderedDict(
             DateTime(2024, 1, 1) => arrays[1], DateTime(2024, 1, 2) => arrays[2],
         )
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         dir = _test_write(mktempdir(), store, 2; horizon = 2)
         (vals, axes) = _read_key(IS.open_outputs_reader(dir), key)
         @test axes == ["horizon", "MockComponentType", "MockComponentType2", "execution"]
@@ -566,8 +570,7 @@ end
         store = IOM.DecisionModelStore()
         key = IOM.VariableKey(TestVariableType, MockLabelOnlyType)
         store.variables[key] = _test_executions(["x", "y"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         dir = mktempdir()
         @test_throws ArgumentError _test_write(dir, store, 2)
         message = _trait_error_message(store)
@@ -597,8 +600,7 @@ end
             DateTime(2024, 1, 1) => DenseAxisArray([11.0], 1:1),
             DateTime(2024, 1, 2) => DenseAxisArray([21.0], 1:1),
         )
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2))
         (vals, axes) = _read_key(a, key)
         @test axes == ["execution"]
@@ -677,8 +679,7 @@ end
             key = IOM.VariableKey(TestVariableType, MockComponentType2, meta)
             store.variables[key] = _test_executions(["x1", "x2"], 3)
         end
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         dir = mktempdir()
         _test_write(dir, store, 2)
         metadata = IS.get_document(IS.open_outputs_reader(dir))
@@ -698,8 +699,7 @@ end
         for key in bound_keys
             store.duals[key] = _test_executions(["g1", "g2"], 3)
         end
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2))
         entry = only(IS.get_models(IS.get_document(a)))
         qualifiers = Dict(
@@ -721,8 +721,7 @@ end
         key = IOM.VariableKey(EntityTestVariable, MockComponentType)
         executions = _test_executions(["g1", "g2"], 3)
         store.variables[key] = executions
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2))
         service_type = string(nameof(typeof(_TEST_SERVICE)))
         axis_name = service_type * "__MockComponentType"
@@ -768,8 +767,7 @@ end
             "lb",
         )
         store.variables[key] = _test_executions(["g1", "g2"], ["h1", "h2", "h3"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         _register_dense_keys!(NoHookTestModel(), store)
         (metadata, _, datasets) = IOM.outputs_metadata(
             NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
@@ -803,8 +801,7 @@ end
             return _written_datasets(store)
         end
         function _written_datasets(store)
-            store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-            store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+            _add_test_stats!(store)
             table = first(IOM.optimizer_stats_table(store.optimizer_stats))
             _register_dense_keys!(NoHookTestModel(), store)
             (metadata, _, datasets) = IOM.outputs_metadata(
@@ -854,8 +851,7 @@ end
         executions = _test_executions(["g1", "g2"], ["t1", "t2", "t3"], 3)
         store.variables[key] = executions
         store.variables[key2] = _test_executions(["g1", "g2"], ["u1", "u2", "u3"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2))
         snake = "tranche"
         (vals, axes) = _read_key(a, key)
@@ -885,8 +881,7 @@ end
         for key in pair_keys
             store.variables[key] = _test_executions(["g1", "g2"], ["h1", "h2", "h3"], 3)
         end
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2))
         for key in pair_keys
             (vals, _) = _read_key(a, key)
@@ -1048,8 +1043,7 @@ end
         store = IOM.DecisionModelStore()
         executions = _test_executions(["g1", "grpA", "g2", "grpB"], 3)
         store.variables[key] = executions
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         model = _groups_model("grpA", "grpB")
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
         @test _dataset_names(a) == [name, name * "__aggregates"]
@@ -1075,8 +1069,7 @@ end
         name = IOM.encode_key_as_string(key)
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions(["g1", "grpA"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = _groups_model("grpA")),
         )
@@ -1094,8 +1087,7 @@ end
         store = IOM.DecisionModelStore()
         executions = _test_executions(["g1", "grpA", "g2"], ["t1", "t2"], 3)
         store.variables[key] = executions
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = _groups_model("grpA")),
         )
@@ -1110,11 +1102,7 @@ end
 
     @testset "an emulation store splits aggregate rows the same way" begin
         function write_emulation(key, array)
-            store = IOM.EmulationModelStore()
-            IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(array))
-            for i in 1:4
-                store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-            end
+            store = _emulation_store(key => array)
             dir = _test_write(mktempdir(), store, 4; model = _groups_model("grpA"))
             return IS.open_outputs_reader(dir)
         end
@@ -1146,8 +1134,7 @@ end
         key = IOM.VariableKey(TestVariableType, MockComponentType)
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions(["grpA", "grpB"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = _groups_model("grpA", "grpB")),
         )
@@ -1163,8 +1150,7 @@ end
         store = IOM.DecisionModelStore()
         executions = _test_executions(["g1", "grpA"], ["h1", "h2", "h3"], 3)
         store.variables[key] = executions
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = _groups_model("grpA")),
         )
@@ -1228,8 +1214,7 @@ function _sparse_fixture(key::IOM.OptimizationContainerKey, tuples::Vector{<:Tup
     labels = _add_sparse_key!(container, key, tuples)
     store = IOM.DecisionModelStore()
     store.variables[key] = _test_executions(labels, 3)
-    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    _add_test_stats!(store)
     return (SparseOutputTestModel(container), store, labels)
 end
 
@@ -1294,12 +1279,8 @@ end
     @testset "emulation sparse entry" begin
         key = IOM.VariableKey(SparseTrancheVariable, MockComponentType)
         (model, _, labels) = _sparse_fixture(key, [("g1", "1"), ("g1", "2"), ("g2", "1")])
-        store = IOM.EmulationModelStore()
         values = DenseAxisArray(reshape(collect(1.0:12.0), 3, 4), labels, 1:4)
-        IOM.set_dataset!(store.data_container, key, IOM.InMemoryDataset(values))
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
+        store = _emulation_store(key => values)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
         (vals, axes) = _read_key(a, key)
         @test axes == ["tranche", "MockComponentType", "time"]
@@ -1314,8 +1295,7 @@ end
         key = IOM.VariableKey(TestVariableType, MockComponentType)
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions(["g1", "g2"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         err = try
             _test_write(mktempdir(), store, 2; model = model)
             nothing
@@ -1332,8 +1312,7 @@ end
         key = IOM.VariableKey(TestVariableType2, MockComponentType)
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions([IOM.encode_key_as_string(key)], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         err = try
             _test_write(mktempdir(), store, 2; model = model)
             nothing
@@ -1499,8 +1478,7 @@ function _dense_fixture(key::IOM.OptimizationContainerKey, first_labels, second_
     )
     store = IOM.DecisionModelStore()
     store.variables[key] = _test_executions(first_labels, second_labels, 3)
-    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    _add_test_stats!(store)
     return (SparseOutputTestModel(container), store)
 end
 
@@ -1622,11 +1600,7 @@ end
         values_array = DenseAxisArray(
             reshape(collect(1.0:24.0), 3, 2, 4), ["a1", "b2", "a3"], ["g1", "g2"], 1:4,
         )
-        store = IOM.EmulationModelStore()
-        IOM.set_dataset!(store.data_container, dense_key, IOM.InMemoryDataset(values_array))
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
+        store = _emulation_store(dense_key => values_array)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
         (vals, axes) = IS.read_dataset(a, "m", dense_name * "__MockOutageA")
         @test axes == ["MockComponentType", "MockOutageA", "time"]
@@ -1726,8 +1700,7 @@ function _aggregate_fixture(
     )
     store = IOM.DecisionModelStore()
     store.variables[key] = _test_executions(labels..., 3)
-    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+    _add_test_stats!(store)
     return (model, store)
 end
 
@@ -2053,15 +2026,7 @@ end
     @testset "an emulation store writes part rows the same way" begin
         model = AggregateTestModel(no_rows, Dict(1 => _winding_rows()))
         data = reshape(collect(1.0:20.0), 5, 4)
-        store = IOM.EmulationModelStore()
-        IOM.set_dataset!(
-            store.data_container,
-            key,
-            IOM.InMemoryDataset(DenseAxisArray(data, labels, 1:4)),
-        )
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
+        store = _emulation_store(key => DenseAxisArray(data, labels, 1:4))
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 4; model = model))
         (vals, axes) = IS.read_dataset(a, "m", part_name)
         @test axes == ["winding", "MockTransformer3W", "time"]
@@ -2086,8 +2051,7 @@ end
             t => IOM._store_array(model, time_first, container_arrays[e], 1:3) for
             (e, t) in enumerate((DateTime(2024, 1, 1), DateTime(2024, 1, 2)))
         )
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
         @test _dataset_names(a) ==
               [time_first_name, time_first_name * "__MockTransformer3W"]
@@ -2293,9 +2257,7 @@ function _rows_store(labels_by_key::Vector{<:Pair}, value::Function = _same_row_
             ) for (e, t) in enumerate((DateTime(2024, 1, 1), DateTime(2024, 1, 2)))
         )
     end
-    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-    return store
+    return _add_test_stats!(store)
 end
 
 "Return `value(key, label, e)` with 1 added to the row `label` of `key` in execution `e`."
@@ -2330,9 +2292,7 @@ function _grid_store(grids::Vector{<:Pair}, differ::Tuple = ())
             (e, t) in enumerate((DateTime(2024, 1, 1), DateTime(2024, 1, 2)))
         )
     end
-    store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-    store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
-    return store
+    return _add_test_stats!(store)
 end
 
 function _grid_array(
@@ -2441,23 +2401,10 @@ end
     @testset "an emulation store checks shared rows" begin
         # The row g2 holds NaN in execution 2 in both keys.
         first = [1.0 3.0 5.0 7.0; 2.0 NaN 6.0 8.0]
-        function emulation_store(second::Matrix{Float64})
-            store = IOM.EmulationModelStore()
-            IOM.set_dataset!(
-                store.data_container,
-                d1,
-                IOM.InMemoryDataset(DenseAxisArray(first, ["g1", "g2"], 1:4)),
-            )
-            IOM.set_dataset!(
-                store.data_container,
-                d2,
-                IOM.InMemoryDataset(DenseAxisArray(second, ["g2", "g3"], 1:4)),
-            )
-            for i in 1:4
-                store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-            end
-            return store
-        end
+        emulation_store(second::Matrix{Float64}) = _emulation_store(
+            d1 => DenseAxisArray(first, ["g1", "g2"], 1:4),
+            d2 => DenseAxisArray(second, ["g2", "g3"], 1:4),
+        )
         same = [2.0 NaN 6.0 8.0; 9.0 10.0 11.0 12.0]
         a = IS.open_outputs_reader(
             _test_write(
@@ -2984,23 +2931,16 @@ end
         (model, _) = _monitored_fixture(tuples; rows = two_groups)
         emulation_row(label::String) = [sum(Int, label) + 10.0 * t for t in 1:4]
         function emulation_store(differ::Bool)
-            store = IOM.EmulationModelStore()
+            entries = Pair[]
             for (key, key_tuples) in tuples
                 labels = sort!(String[join(t, "__") for t in key_tuples])
                 data = permutedims(reduce(hcat, [emulation_row(l) for l in labels]))
                 if differ && key == k2
                     data[1, 3] += 1.0
                 end
-                IOM.set_dataset!(
-                    store.data_container,
-                    key,
-                    IOM.InMemoryDataset(DenseAxisArray(data, labels, 1:4)),
-                )
+                push!(entries, key => DenseAxisArray(data, labels, 1:4))
             end
-            for i in 1:4
-                store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-            end
-            return store
+            return _emulation_store(entries...)
         end
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), emulation_store(false), 4; model = model),
@@ -3128,8 +3068,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
             )
             store.variables[key] = _test_executions(components, tranches, 3)
         end
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         return (model, store)
     end
 
@@ -3270,8 +3209,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
                 t in (DateTime(2024, 1, 1), DateTime(2024, 1, 2))
             )
         end
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         check_msg = _check_error_message(model)
         for msg in (write_msg, check_msg)
@@ -3380,8 +3318,7 @@ end
         raw = deepcopy(rate)
         store.duals[_RATE_DUAL_KEY] = rate
         store.duals[_ENERGY_DUAL_KEY] = energy
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         dir = _test_write(
             mktempdir(), store, 2;
             horizon = 12, model = DualStepTestModel(), resolution = resolution,
@@ -3405,16 +3342,9 @@ end
     end
 
     @testset "an emulation dual per step is written per hour" begin
-        store = IOM.EmulationModelStore()
         rate = DenseAxisArray(reshape(1.0:8.0, 2, 4), ["g1", "g2"], 1:4)
         energy = DenseAxisArray(reshape(11.0:18.0, 2, 4), ["g1", "g2"], 1:4)
-        IOM.set_dataset!(store.data_container, _RATE_DUAL_KEY, IOM.InMemoryDataset(rate))
-        IOM.set_dataset!(
-            store.data_container, _ENERGY_DUAL_KEY, IOM.InMemoryDataset(energy),
-        )
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
+        store = _emulation_store(_RATE_DUAL_KEY => rate, _ENERGY_DUAL_KEY => energy)
         a = IS.open_outputs_reader(
             _test_write(
                 mktempdir(), store, 4; model = DualStepTestModel(),
@@ -3447,8 +3377,7 @@ end
         store = IOM.DecisionModelStore()
         raw = _test_executions(labels, 12)
         store.duals[key] = deepcopy(raw)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(
                 mktempdir(), store, 2;
@@ -3469,8 +3398,7 @@ end
         store = IOM.DecisionModelStore()
         rate = _test_executions(["g1", "g2"], 3)
         store.duals[_RATE_DUAL_KEY] = rate
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = DualStepTestModel()),
         )
@@ -3509,8 +3437,7 @@ end
         store = IOM.DecisionModelStore()
         undeclared = IOM.ConstraintKey(UndeclaredDualConstraint, MockComponentType)
         store.duals[undeclared] = _test_executions(["g1", "g2"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         msg = _argument_error_message(mktempdir(), store, 2, DualStepTestModel())
         @test startswith(
             msg,
@@ -3542,8 +3469,7 @@ IOM.dual_scales_with_resolution(::Type{FactorRateDualConstraint}) = true
         store = IOM.DecisionModelStore()
         raw = _test_executions(["g1", "g2"], 3)
         store.variables[factor_variable] = deepcopy(raw)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = DualStepTestModel()),
         )
@@ -3561,8 +3487,7 @@ IOM.dual_scales_with_resolution(::Type{FactorRateDualConstraint}) = true
         store = IOM.DecisionModelStore()
         raw = _test_executions(["g1", "g2"], 12)
         store.duals[factor_dual] = deepcopy(raw)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         a = IS.open_outputs_reader(
             _test_write(
                 mktempdir(), store, 2;
@@ -3578,14 +3503,8 @@ IOM.dual_scales_with_resolution(::Type{FactorRateDualConstraint}) = true
     end
 
     @testset "an emulation variable is written times its factor" begin
-        store = IOM.EmulationModelStore()
         values_in = DenseAxisArray(reshape(1.0:8.0, 2, 4), ["g1", "g2"], 1:4)
-        IOM.set_dataset!(
-            store.data_container, factor_variable, IOM.InMemoryDataset(values_in),
-        )
-        for i in 1:4
-            store.optimizer_stats[i] = _test_stats(Float64(i), 0.0)
-        end
+        store = _emulation_store(factor_variable => values_in)
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 4; model = DualStepTestModel()),
         )
@@ -3613,8 +3532,7 @@ IOM.dual_scales_with_resolution(::Type{FactorRateDualConstraint}) = true
     @testset "writing a key without a factor fails naming the model and key" begin
         store = IOM.DecisionModelStore()
         store.variables[undeclared] = _test_executions(["g1", "g2"], 3)
-        store.optimizer_stats[DateTime(2024, 1, 1)] = _test_stats(1.0, 0.0)
-        store.optimizer_stats[DateTime(2024, 1, 2)] = _test_stats(2.0, 0.0)
+        _add_test_stats!(store)
         msg = _argument_error_message(mktempdir(), store, 2, DualStepTestModel())
         @test startswith(msg, "Model m, key $(IOM.encode_key_as_string(undeclared)): ")
         @test occursin("output_value_factor", msg)
