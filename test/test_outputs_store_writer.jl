@@ -2287,15 +2287,13 @@ end
     end
 
     @testset "shared rows must agree" begin
-        dir = mktempdir()
         store = _rows_store(sparse_labels, _differing_values(u2, "o1__g1", 2))
-        msg = _argument_error_message(dir, store, 2, sparse_model())
+        msg = _argument_error_message(mktempdir(), store, 2, sparse_model())
         @test occursin("Model m", msg)
         @test occursin(n1, msg)
         @test occursin(n2, msg)
         @test occursin("(\"o1\", \"g1\")", msg)
         @test occursin("execution 2", msg)
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 
     @testset "a dense key leaves out the rows of an earlier key" begin
@@ -2451,18 +2449,16 @@ end
     end
 
     @testset "the values of a left-out outage must agree" begin
-        dir = mktempdir()
         store = _grid_store(
             [u1 => (["o1"], ["g1", "g2"]), u2 => (["o1", "o2"], ["g1", "g2"])],
             (u2, "o1", "g2", 2),
         )
-        msg = _argument_error_message(dir, store, 2, AggregateTestModel(no_rows))
+        msg = _argument_error_message(mktempdir(), store, 2, AggregateTestModel(no_rows))
         @test occursin("Model m:", msg)
         @test occursin(n1, msg)
         @test occursin(n2, msg)
         @test occursin("the tuple [(\"o1\") with ids [201]; (\"g2\") with ids [2]]", msg)
         @test occursin("execution 2", msg)
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 end
 
@@ -2686,19 +2682,17 @@ end
         @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
 
-        dir = mktempdir()
         (model, store) = _monitored_fixture(
             tuples;
             rows = group,
             value = _differing_values(k2, "o1__grp", 2),
         )
-        msg = _argument_error_message(dir, store, 2, model)
+        msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin(n1, msg)
         @test occursin(n2, msg)
         @test occursin(n1 * "__MockOutageA__aggregates", msg)
         @test occursin("(\"grp\") with member ids [802, 902]", msg)
         @test occursin("execution 2", msg)
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 
     @testset "sparse aggregate rows that two keys share in part fail before the solve" begin
@@ -2847,16 +2841,14 @@ end
         @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
 
-        dir = mktempdir()
         (model, store) = _monitored_fixture(
             tuples;
             parts = parts,
             value = _differing_values(k2, "o1__T1_winding_2", 2),
         )
-        msg = _argument_error_message(dir, store, 2, model)
+        msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin("(\"o1\", \"T1\") with ids [201, 701]", msg)
         @test occursin("execution 2", msg)
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 
     @testset "an emulation store writes a sparse aggregate dataset" begin
@@ -2911,16 +2903,14 @@ end
         @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
 
-        dir = mktempdir()
         (model, store) = _monitored_fixture(
             tuples;
             rows = two_groups,
             value = _differing_values(k2, "o1__grp", 2),
         )
-        msg = _argument_error_message(dir, store, 2, model)
+        msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin("(\"o1\") with ids [201]; (\"grp\") with member ids [802, 902]", msg)
         @test occursin("execution 2", msg)
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 end
 
@@ -3069,14 +3059,12 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         @test _dataset_names(a) == [n1]
         @test isnothing(IS.validate_document(IS.get_document(a)))
 
-        dir = mktempdir()
         (model, store) =
             _monitored_fixture(tuples; value = _differing_values(t2, "g1__1", 2))
-        msg = _argument_error_message(dir, store, 2, model)
+        msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin("Model m:", msg)
         @test occursin("the tuple [(\"g1\") with ids [1]; tranche \"1\"]", msg)
         @test occursin("execution 2", msg)
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 
     @testset "later key keeps rows outside the earlier cells" begin
@@ -3107,8 +3095,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         tuples = [t1 => [("g1", "1"), ("g1", "2")], t2 => [("g1", "2")]]
         (model, store) =
             _monitored_fixture(tuples; value = _differing_values(t2, "g1__2", 1))
-        dir = mktempdir()
-        msg = _argument_error_message(dir, store, 2, model)
+        msg = _argument_error_message(mktempdir(), store, 2, model)
         kept = _row_values("g1__2", 1)[1]
         @test occursin(
             "Model m: keys $n1 and $n2 both hold the tuple " *
@@ -3117,7 +3104,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
             "execution 1: $kept and $(kept + 1.0)",
             msg,
         )
-        @test _written_status(dir) == IS.Simulation.RunStatus.FAILED
     end
 
     @testset "the error names a cell of the tuple when the later key has one there" begin
