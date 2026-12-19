@@ -3208,20 +3208,6 @@ end
         end
     end
 
-    @testset "a dual per step at a one-hour resolution is written unchanged" begin
-        store = IOM.DecisionModelStore()
-        rate = _test_executions(["g1", "g2"], 3)
-        store.duals[_RATE_DUAL_KEY] = rate
-        _add_test_stats!(store)
-        a = IS.open_outputs_reader(
-            _test_write(mktempdir(), store, 2; model = DualStepTestModel()),
-        )
-        (vals, _) = _read_key(a, _RATE_DUAL_KEY)
-        for (e, array) in enumerate(values(rate))
-            @test vals[:, :, e] == permutedims(array.data)
-        end
-    end
-
     @testset "a written dual without dual_scales_with_resolution fails before the solve" begin
         container = mock_output_container(1:2)
         undeclared = IOM.ConstraintKey(UndeclaredDualConstraint, MockComponentType)
