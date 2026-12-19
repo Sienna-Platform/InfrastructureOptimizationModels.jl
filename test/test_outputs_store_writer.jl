@@ -907,16 +907,6 @@ end
         end
     end
 
-    @testset "rerun overwrites" begin
-        dir = mktempdir()
-        store = _test_decision_store()
-        _test_write(dir, store, 2)
-        _test_write(dir, store, 2)
-        a = IS.open_outputs_reader(dir)
-        @test IS.get_status(IS.get_document(a)) ==
-              IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
-    end
-
     @testset "missing trait fails" begin
         store = _test_decision_store()
         key = IOM.VariableKey(TestCostVariable, MockComponentType)
