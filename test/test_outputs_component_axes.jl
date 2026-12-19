@@ -205,14 +205,12 @@ end
 
     @testset "resolver result length mismatch fails" begin
         for T in (MockShortIdsType, MockShortNamesType)
-            err = try
-                _register_axis!(_test_registry(), sys, T, ["x", "y"], "d")
-            catch e
-                sprint(showerror, e)
-            end
-            @test occursin(string(nameof(T)), err)
-            @test occursin("Model m, dataset d", err)
-            @test occursin("for 2 labels", err)
+            err = @test_throws ArgumentError _register_axis!(
+                _test_registry(), sys, T, ["x", "y"], "d",
+            )
+            @test occursin(string(nameof(T)), err.value.msg)
+            @test occursin("Model m, dataset d", err.value.msg)
+            @test occursin("for 2 labels", err.value.msg)
         end
     end
 
@@ -250,19 +248,13 @@ end
                 reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t9"]], "Other",
             ),
         ) == "name_x_other"
-        err = try
-            _register_axes!(
-                reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t8"]], "Other",
-            )
-            ""
-        catch e
-            e isa ArgumentError || rethrow()
-            e.msg
-        end
+        err = @test_throws ArgumentError _register_axes!(
+            reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"], ["t8"]], "Other",
+        )
         @test occursin(
             "Model m, dataset Other: the label axes name_x and name_x_other already exist " *
             "with other labels than [\"t8\"]",
-            err,
+            err.value.msg,
         )
         @test_throws ArgumentError _register_axes!(
             reg, sys, index, _NO_QUALIFIERS, [["a1", "a2"], ["b1"]], "Other",

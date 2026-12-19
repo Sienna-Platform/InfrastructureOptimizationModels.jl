@@ -755,16 +755,13 @@ end
 
     @testset "an undeclared meta fails before the solve" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType, "zz")
-        err = try
-            IOM.check_output_traits([key], MockOutputModel(mock_output_container(1:1)))
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test startswith(err.msg, "Model mock_output_model:")
-        @test occursin(IOM.encode_key_as_string(key), err.msg)
-        @test occursin("output_key_meaning", err.msg)
+        err = @test_throws ArgumentError IOM.check_output_traits(
+            [key], MockOutputModel(mock_output_container(1:1)),
+        )
+        msg = err.value.msg
+        @test startswith(msg, "Model mock_output_model:")
+        @test occursin(IOM.encode_key_as_string(key), msg)
+        @test occursin("output_key_meaning", msg)
         store = _test_decision_store()
         store.variables[key] = _test_executions(["g1", "g2"], 3)
         @test occursin(
@@ -1281,29 +1278,19 @@ end
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions(["g1", "g2"], 3)
         _add_test_stats!(store)
-        err = try
-            _test_write(mktempdir(), store, 2; model = model)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("Model m", err.msg)
-        @test occursin(IOM.encode_key_as_string(key), err.msg)
+        err = @test_throws ArgumentError _test_write(mktempdir(), store, 2; model = model)
+        @test occursin("Model m", err.value.msg)
+        @test occursin(IOM.encode_key_as_string(key), err.value.msg)
     end
 
     @testset "a sparse container with time first fails" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType)
         array = JuMP.Containers.SparseAxisArray(Dict((1, "g1") => 1.0))
-        err = try
-            IOM.entry_layout(array, "m", key, IOM.OutputIndex((MockComponentType,), 1))
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("Model m", err.msg)
-        @test occursin(IOM.encode_key_as_string(key), err.msg)
+        err = @test_throws ArgumentError IOM.entry_layout(
+            array, "m", key, IOM.OutputIndex((MockComponentType,), 1),
+        )
+        @test occursin("Model m", err.value.msg)
+        @test occursin(IOM.encode_key_as_string(key), err.value.msg)
     end
 
     @testset "every store family reads its array from the container" begin
@@ -1493,16 +1480,11 @@ end
     @testset "a missing hook fails before the solve" begin
         missing_key = IOM.VariableKey(OutageNoHookVariable, MockComponentType)
         (model, store, _) = _sparse_fixture(missing_key, [("s1", "g1", "a1")])
-        err = try
-            IOM.check_output_traits(model)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test startswith(err.msg, "Model sparse_output_test_model:")
-        @test occursin(IOM.encode_key_as_string(missing_key), err.msg)
-        @test occursin("AbstractMockOutage", err.msg)
+        err = @test_throws ArgumentError IOM.check_output_traits(model)
+        msg = err.value.msg
+        @test startswith(msg, "Model sparse_output_test_model:")
+        @test occursin(IOM.encode_key_as_string(missing_key), msg)
+        @test occursin("AbstractMockOutage", msg)
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin(
             "Model sparse_output_test_model, key $(IOM.encode_key_as_string(missing_key))",

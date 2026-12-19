@@ -52,17 +52,11 @@ IOM.output_value_factor(::Type{SuVariable}) = 1.0
         @test IOM.check_output_traits([key(SuVariable)], model) === nothing
     end
     @testset "one error names every key type and trait that is missing" begin
-        err = try
-            IOM.check_output_traits(
-                [key(NoTraitVariableA), key(NoKindVariable), key(SuVariable)],
-                model,
-            )
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        msg = err.msg
+        err = @test_throws ArgumentError IOM.check_output_traits(
+            [key(NoTraitVariableA), key(NoKindVariable), key(SuVariable)],
+            model,
+        )
+        msg = err.value.msg
         @test startswith(msg, "Model mock_output_model:")
         @test occursin("NoTraitVariableA", msg)
         @test occursin("NoKindVariable", msg)
@@ -71,28 +65,19 @@ IOM.output_value_factor(::Type{SuVariable}) = 1.0
         @test !occursin("SuVariable", msg)
     end
     @testset "natural_units is checked only for NU keys" begin
-        err = try
-            IOM.check_output_traits([key(NoNaturalUnitsVariable), key(SuVariable)], model)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("natural_units", err.msg)
-        @test occursin("NoNaturalUnitsVariable", err.msg)
+        err = @test_throws ArgumentError IOM.check_output_traits(
+            [key(NoNaturalUnitsVariable), key(SuVariable)], model,
+        )
+        @test occursin("natural_units", err.value.msg)
+        @test occursin("NoNaturalUnitsVariable", err.value.msg)
         @test IOM.check_output_traits([key(SuVariable)], model) === nothing
     end
     @testset "a key type under two keys appears once" begin
-        err = try
-            IOM.check_output_traits(
-                [key(NoTraitVariableA), key(NoTraitVariableA, MockComponentType2)],
-                model,
-            )
-            nothing
-        catch e
-            e
-        end
-        @test count("NoTraitVariableA", err.msg) == 1
+        err = @test_throws ArgumentError IOM.check_output_traits(
+            [key(NoTraitVariableA), key(NoTraitVariableA, MockComponentType2)],
+            model,
+        )
+        @test count("NoTraitVariableA", err.value.msg) == 1
     end
     @testset "keys that write no dataset are not checked" begin
         @test IOM.check_output_traits(
@@ -216,14 +201,8 @@ IOM.output_value_factor(::Type{SparseIndexVariable}) = 1.0
         container, SparseIndexVariable, MockComponentType2, ["g1"], ["a"], 1:2;
         sparse = true,
     )
-    err = try
-        IOM.check_output_traits(MockOutputModel(container))
-        nothing
-    catch e
-        e
-    end
-    @test err isa ArgumentError
-    @test occursin(IOM.encode_key_as_string(key), err.msg)
+    err = @test_throws ArgumentError IOM.check_output_traits(MockOutputModel(container))
+    @test occursin(IOM.encode_key_as_string(key), err.value.msg)
 end
 
 struct LabelTimeSeriesParameter <: IOM.TimeSeriesParameter end

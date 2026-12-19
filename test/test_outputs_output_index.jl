@@ -44,16 +44,6 @@ IOM.output_index(::IOM.VariableKey{IndexAggregateVariable, MockComponentType}) =
 IOM.output_index(::IOM.VariableKey{IndexTimeFirstVariable, MockComponentType}) =
     IOM.OutputIndex((MockComponentType,), 1)
 
-function _index_error(f)
-    try
-        f()
-    catch e
-        e isa ArgumentError || rethrow()
-        return e.msg
-    end
-    return ""
-end
-
 function _index_store(key, arrays)
     store = IOM.DecisionModelStore()
     store.variables[key] = IOM.OrderedDict(
@@ -105,7 +95,9 @@ end
             container, IndexCountVariable, MockComponentType,
             ["g1", "g2"], ["a", "b"], 1:2,
         )
-        msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
+        msg = _argument_error_message_of(
+            () -> IOM.check_output_traits(MockOutputModel(container)),
+        )
         @test occursin(
             "Model mock_output_model, key $(IOM.encode_key_as_string(key))",
             msg,
@@ -113,7 +105,7 @@ end
         @test occursin("output_index", msg)
 
         store = _index_store(key, _index_arrays(["g1", "g2"], ["a", "b"], 3))
-        msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+        msg = _argument_error_message_of(() -> _test_write(mktempdir(), store, 2))
         @test occursin("Model m, key $(IOM.encode_key_as_string(key))", msg)
     end
 
@@ -132,7 +124,9 @@ end
         IOM.add_variable_container!(
             container, IndexTimeOutsideVariable, MockComponentType, ["g1", "g2"], 1:2,
         )
-        msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
+        msg = _argument_error_message_of(
+            () -> IOM.check_output_traits(MockOutputModel(container)),
+        )
         @test occursin(IOM.encode_key_as_string(key), msg)
         @test occursin("time", msg)
     end
@@ -162,7 +156,7 @@ end
 
         bad = IOM.VariableKey(IndexBadRenamedVariable, MockComponentType)
         store = _index_store(bad, _index_arrays(["g1", "g2"], ["lb", "ub"], 3))
-        msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+        msg = _argument_error_message_of(() -> _test_write(mktempdir(), store, 2))
         @test occursin("ub", msg)
         @test occursin("Model m", msg)
         @test occursin(IOM.encode_key_as_string(bad), msg)
@@ -220,7 +214,7 @@ end
     @testset "an aggregate position fails naming the key" begin
         key = IOM.VariableKey(IndexAggregateVariable, MockComponentType)
         store = _index_store(key, _index_arrays(["g1", "g2"], ["a", "b"], 3))
-        msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+        msg = _argument_error_message_of(() -> _test_write(mktempdir(), store, 2))
         @test occursin(IOM.encode_key_as_string(key), msg)
         @test occursin("Model m", msg)
     end
@@ -304,7 +298,9 @@ IOM.output_index(
         ["g1", "g2"], ["lb", "ub"], 1:2,
     )
     @test IOM.check_output_traits(IndexHookModel(container)) === nothing
-    msg = _index_error(() -> IOM.check_output_traits(MockOutputModel(container)))
+    msg = _argument_error_message_of(
+        () -> IOM.check_output_traits(MockOutputModel(container)),
+    )
     @test occursin(IOM.encode_key_as_string(key), msg)
     @test occursin("output_index", msg)
 
@@ -323,7 +319,7 @@ IOM.output_index(
     end
 
     store = _index_store(key, _index_arrays(["g1", "g2"], ["lb", "ub"], 3))
-    msg = _index_error(() -> _test_write(mktempdir(), store, 2))
+    msg = _argument_error_message_of(() -> _test_write(mktempdir(), store, 2))
     @test occursin(IOM.encode_key_as_string(key), msg)
 end
 
@@ -363,7 +359,9 @@ IOM.output_index(
     IOM.add_variable_container!(
         container, IndexThrowVariable, MockComponentType, ["g1"], 1:2; meta = "zz",
     )
-    msg = _index_error(() -> IOM.check_output_traits(IndexThrowModel(container)))
+    msg = _argument_error_message_of(
+        () -> IOM.check_output_traits(IndexThrowModel(container)),
+    )
     @test startswith(msg, "Model index_throw_model:")
     index_section = last(split(msg, "These output keys fail output_index:"))
     for (T, text) in (
