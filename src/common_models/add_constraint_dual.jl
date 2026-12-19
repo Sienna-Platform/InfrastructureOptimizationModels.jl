@@ -62,7 +62,6 @@ function add_constraint_dual!(
     model::ServiceModel{T, D},
 ) where {T <: IS.InfrastructureSystemsComponent, D <: AbstractServiceFormulation}
     if !isempty(get_duals(model))
-        time_steps = get_time_steps(container)
         for constraint_type in get_duals(model)
             for key in _existing_constraint_keys(container, constraint_type, T)
                 # `_existing_constraint_keys` filters on `get_entry_type(key) === constraint_type`,
@@ -70,7 +69,13 @@ function add_constraint_dual!(
                 dual_key = ConstraintKey(constraint_type, T, key.meta)
                 haskey(get_duals(container), dual_key) && continue
                 existing = get_constraint(container, key)
-                _assign_dual_from_existing!(container, key, existing, T, time_steps)
+                _assign_dual_from_existing!(
+                    container,
+                    key,
+                    existing,
+                    T,
+                    () -> "ServiceModel{$(nameof(T)), $(nameof(D))}",
+                )
             end
         end
     end
@@ -104,17 +109,22 @@ function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
     devices::U,
-    ::Type{<:AbstractDeviceFormulation},
+    ::Type{F},
 ) where {
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
-} where {D <: IS.InfrastructureSystemsComponent}
+} where {D <: IS.InfrastructureSystemsComponent, F <: AbstractDeviceFormulation}
     @assert !isempty(devices)
-    time_steps = get_time_steps(container)
     constraint_keys = _existing_constraint_keys(container, constraint_type, D)
     _validate_keys(constraint_keys, constraint_type, D)
     for key in constraint_keys
         existing = get_constraint(container, key)
-        _assign_dual_from_existing!(container, key, existing, D, time_steps)
+        _assign_dual_from_existing!(
+            container,
+            key,
+            existing,
+            D,
+            () -> "DeviceModel{$(nameof(D)), $(nameof(F))}",
+        )
     end
     return
 end
@@ -124,40 +134,85 @@ function assign_dual_variable!(
     container::OptimizationContainer,
     constraint_type::Type{<:ConstraintType},
     devices::U,
-    ::NetworkModel{<:AbstractNetworkModel},
+    ::NetworkModel{N},
 ) where {
     U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
-} where {D <: IS.InfrastructureSystemsComponent}
+} where {D <: IS.InfrastructureSystemsComponent, N <: AbstractNetworkModel}
     IS.@assert_op !isempty(devices)
-    time_steps = get_time_steps(container)
     constraint_keys = _existing_constraint_keys(container, constraint_type, D)
     _validate_keys(constraint_keys, constraint_type, D)
     for key in constraint_keys
         existing = get_constraint(container, key)
-        _assign_dual_from_existing!(container, key, existing, D, time_steps)
+        _assign_dual_from_existing!(
+            container,
+            key,
+            existing,
+            D,
+            () -> "NetworkModel{$(nameof(N))}",
+        )
     end
     return
 end
 
-# Reuse the existing constraint container's row axis so the dual axis matches the
+# The model store writes a dual per model time step: it sizes the time axis of a dual array as
+# `1:T` and copies the solved duals into it by position. A dense constraint with no axis equal
+# to the model's time steps after its row axis, such as the `["horizon"]` label axis of a row
+# that sums over the whole horizon, a budget window axis, or a block axis, has no per-step
+# dual to store. The time axis need not be last: a constraint indexed (row, time, step) is
+# stored with time last.
+function _require_time_steps_axis(
+    key::ConstraintKey,
+    constraint_axes::Tuple,
+    time_steps,
+    model_label::Function,
+)
+    other_axes = Base.tail(constraint_axes)
+    if any(axis -> collect(axis) == collect(time_steps), other_axes)
+        return
+    end
+    shown = join(_axis_summary.(other_axes), "; ")
+    throw(
+        ArgumentError(
+            "$(model_label()): a dual was requested for constraint key " *
+            "$(encode_key_as_string(key)), whose axes after its rows are $shown. The " *
+            "model has $(length(time_steps)) time steps, and the store writes a dual per " *
+            "model time step, so only a constraint with an axis equal to the time steps " *
+            "has a per-step dual. Remove $(nameof(get_entry_type(key))) from `duals`.",
+        ),
+    )
+end
+
+function _axis_summary(axis)
+    if length(axis) <= 6
+        return repr(collect(axis))
+    end
+    return "$(length(axis)) values starting $(repr(collect(axis)[1:3]))"
+end
+
+# Reuse every axis of the existing constraint container so the dual matches the
 # constraint exactly. Network reductions (radial / degree-two) drop branches that
 # pass the device-model filter, so the constraint axis is a strict subset of
-# IS.get_name.(devices). Sizing the dual from the device list would leave the dual
-# broadcast in process_duals incompatible with the constraint matrix.
+# IS.get_name.(devices), and a constraint can have axes besides its rows and time.
+# Sizing the dual from the device list and the time steps would leave the dual copy
+# in process_duals incompatible with the constraint matrix.
 function _assign_dual_from_existing!(
     container::OptimizationContainer,
     key::ConstraintKey,
     existing::DenseAxisArray,
     ::Type{D},
-    time_steps,
+    model_label::Function,
 ) where {D}
-    row_axis = axes(existing)[1]
+    _require_time_steps_axis(
+        key,
+        axes(existing),
+        get_time_steps(container),
+        model_label,
+    )
     add_dual_container!(
         container,
         get_entry_type(key),
         D,
-        row_axis,
-        time_steps;
+        axes(existing)...;
         meta = key.meta,
     )
     return
@@ -168,7 +223,7 @@ function _assign_dual_from_existing!(
     key::ConstraintKey,
     existing::SparseAxisArray,
     ::Type{D},
-    time_steps,
+    ::Function,
 ) where {D}
     # The dual must mirror the constraint's sparse keys exactly. Routing through
     # `add_dual_container!`'s `sparse_container_spec(Float64, axs...)` would feed
@@ -180,6 +235,6 @@ function _assign_dual_from_existing!(
         Dict(k => zero(Float64) for k in keys(existing.data)),
     )
     const_key = ConstraintKey(get_entry_type(key), D, key.meta)
-    _assign_container!(container.duals, const_key, dual_container)
+    _assign_container!(container, container.duals, const_key, dual_container)
     return
 end

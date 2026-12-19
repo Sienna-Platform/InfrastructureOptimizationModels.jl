@@ -3,11 +3,11 @@
 # Reference: Beach, Burlacu, Hager, Hildebrand (2024).
 
 "Auxiliary continuous variables (g₀, …, g_L) for sawtooth quadratic approximation."
-struct SawtoothAuxVariable <: VariableType end
+struct SawtoothAuxVariable <: ApproximationVariableType end
 "Binary variables (α₁, …, α_L) for sawtooth quadratic approximation."
-struct SawtoothBinaryVariable <: VariableType end
+struct SawtoothBinaryVariable <: ApproximationVariableType end
 "Variable result in tightened version."
-struct SawtoothTightenedVariable <: VariableType end
+struct SawtoothTightenedVariable <: ApproximationVariableType end
 "Links g₀ to the normalized x value in sawtooth quadratic approximation."
 struct SawtoothLinkingConstraint <: ConstraintType end
 "Constrains g_j based on g_{j-1}."

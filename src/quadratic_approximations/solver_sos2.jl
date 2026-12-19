@@ -2,7 +2,7 @@
 # Uses solver-native MOI.SOS2 constraints for adjacency enforcement.
 
 "lambda_var (λ) convex combination weight variables for SOS2 quadratic approximation."
-struct QuadraticVariable <: SparseVariableType end
+struct QuadraticVariable <: ApproximationVariableType end
 "Links x to the weighted sum of breakpoints in SOS2 quadratic approximation."
 struct SOS2LinkingConstraint <: ConstraintType end
 "Expression for the weighted sum of breakpoints Σ λ_i * x_i linking x to lambda variables."

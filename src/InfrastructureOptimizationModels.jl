@@ -19,6 +19,7 @@ import InfrastructureSystems
 import InfrastructureSystems.InfrastructureMatrices:
     AbstractInfrastructureNetworkMatrix, AbstractInfrastructureNetworkReductionData
 import InfrastructureSystems: @assert_op, TableFormat, list_recorder_events, get_name
+import InfrastructureSystems: resolve_ids_and_names
 import InfrastructureSystems:
     get_value_curve, get_power_units, get_function_data, get_proportional_term,
     get_quadratic_term
@@ -377,7 +378,7 @@ export add_service_variables!, requires_initialization
 
 # more extension points
 export write_outputs!
-export write_model_outputs!, resolve_component_axis
+export write_model_outputs!, resolve_ids_and_names
 export built_for_recurrent_solves
 export get_incompatible_devices
 
@@ -699,9 +700,14 @@ include("operation/decision_model.jl")
 include("operation/emulation_model.jl")
 include("operation/problem_outputs.jl")
 include("outputs/descriptors.jl")
+include("outputs/key_meaning.jl")
+include("outputs/output_index.jl")
+include("outputs/output_hooks.jl")
 include("outputs/key_traits.jl")
 include("outputs/component_axes.jl")
 include("outputs/store_writer.jl")
+include("outputs/shared_rows.jl")
+include("outputs/check_planning.jl")
 include("operation/time_series_interface.jl")
 include("operation/optimization_debugging.jl")
 include("operation/model_numerical_analysis_utils.jl")

@@ -244,3 +244,95 @@ end
     @test length(devices_map[MockRenewableGen]) == 1
     @test isempty(IOM.contributing_device_types(model, "other"))
 end
+
+module DupA
+import InfrastructureOptimizationModels as IOM
+struct DupVariable <: IOM.VariableType end
+struct DupConstraint <: IOM.ConstraintType end
+end
+
+module DupB
+import InfrastructureOptimizationModels as IOM
+struct DupVariable <: IOM.VariableType end
+end
+
+module DupC
+import InfrastructureOptimizationModels as IOM
+struct DupVariable <: IOM.ExpressionType end
+end
+
+@testset "two keys with one key string fail" begin
+    container = make_test_container(1:2)
+    IOM.add_variable_container!(container, DupA.DupVariable, MockComponentType, ["a"], 1:2)
+    err = @test_throws ArgumentError IOM.add_variable_container!(
+        container,
+        DupB.DupVariable,
+        MockComponentType,
+        ["a"],
+        1:2,
+    )
+    @test occursin("DupVariable__MockComponentType", err.value.msg)
+    @test occursin("DupA", err.value.msg)
+    @test occursin("DupB", err.value.msg)
+
+    @testset "keys of different families collide" begin
+        container = make_test_container(1:2)
+        IOM.add_variable_container!(
+            container,
+            DupA.DupVariable,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        err = @test_throws ArgumentError IOM.add_expression_container!(
+            container,
+            DupC.DupVariable,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        @test occursin("DupVariable__MockComponentType", err.value.msg)
+        @test occursin("DupA", err.value.msg)
+        @test occursin("DupC", err.value.msg)
+    end
+
+    @testset "a constraint and its dual share one key" begin
+        container = make_test_container(1:2)
+        IOM.add_constraints_container!(
+            container,
+            DupA.DupConstraint,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        IOM.add_dual_container!(
+            container,
+            DupA.DupConstraint,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        @test IOM.has_container_key(container, DupA.DupConstraint, MockComponentType)
+        @test !isempty(IOM.get_duals(container))
+    end
+
+    @testset "reset releases the key strings" begin
+        container = make_test_container(1:2)
+        IOM.add_variable_container!(
+            container,
+            DupA.DupVariable,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        IOM.reset_optimization_model!(container)
+        IOM.add_variable_container!(
+            container,
+            DupB.DupVariable,
+            MockComponentType,
+            ["a"],
+            1:2,
+        )
+        @test IOM.has_container_key(container, DupB.DupVariable, MockComponentType)
+    end
+end

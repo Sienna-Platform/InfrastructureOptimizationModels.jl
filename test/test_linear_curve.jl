@@ -384,7 +384,8 @@ end
             IS.LinearCurve(8.0),  # MMBTU/MWh
             IS.NaturalUnit(),
             IS.CommodityUnits.MMBtu,
-            5.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU
+            5.0, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,  # $/MMBTU,
+            IS.EnergyInputType.FUEL,
         )
 
         InfrastructureOptimizationModels.add_variable_cost_to_objective!(
@@ -547,6 +548,7 @@ end
             IS.CommodityUnits.MMBtu,
             ts_key,
             IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
+            IS.EnergyInputType.FUEL,
         )
 
         IOM.add_variable_cost_to_objective!(

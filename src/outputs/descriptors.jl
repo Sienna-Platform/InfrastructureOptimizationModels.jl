@@ -1,87 +1,29 @@
-"""
-Return the ids and the component names of the `labels` of type `U` in `sys`, in the order of
-`labels`. An empty id vector gives a label-only axis. A system type extends this.
-"""
-function resolve_component_axis(sys, ::Type{U}, labels::Vector{String}) where {U}
-    throw(
-        ArgumentError(
-            "resolve_component_axis is not implemented for system type $(typeof(sys)).",
-        ),
-    )
-end
-
-_param_name(p::Type) = string(nameof(p))
-_param_name(p) = string(p)
-
-"Return the names of the type parameters of `T`. A type parameter that is not a type gives its `string`."
-function _type_params(::Type{T}) where {T}
-    return String[_param_name(p) for p in Base.unwrap_unionall(T).parameters]
-end
-
-_component_parts(::Type{U}) where {U} = _type_params(U)
-
-function _component_parts(::Type{ComponentPairKey{A, B}}) where {A, B}
-    return vcat(_type_params(A), [string(nameof(B))], _type_params(B))
-end
+"Return the entry type that the dataset of `key` stores: the name of its entry type without type parameters."
+entry_type_name(::OptimizationContainerKey{T}) where {T} = string(nameof(T))
 
 """
-Return the dataset meta of a key with the types `T` and `U` and the meta `meta`. The meta
-joins with `_` the names of the type parameters of `T`, the names of the type parameters of
-`U` (a pair key adds the second type name and its parameters), and `meta`. Empty parts are
-skipped.
+Return the `IS.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
+`qualifiers`. Its entry type is the name of the entry type of `key` without type parameters,
+and its annotation `container` names the output container of the entry type. The traits of
+`key` and `model` give the quantity kind and units.
 """
-function _dataset_meta(::Type{T}, ::Type{U}, meta::String) where {T, U}
-    parts = vcat(_type_params(T), _component_parts(U), [meta])
-    return join(filter(!isempty, parts), "_")
-end
-
-"Return the dataset meta of `key`. The type parameters of the key types keep the datasets apart."
-function get_meta(key::OptimizationContainerKey{T, U}) where {T, U}
-    return _dataset_meta(T, U, key.meta)
-end
-
-"Return the tuple of component types that form the axes of component type `U`."
-_axis_types(::Type{U}) where {U} = (U,)
-_axis_types(::Type{ComponentPairKey{A, B}}) where {A, B} = (A, B)
-
-"Return the `IS.OutputDataset` of `key`. The first axis type of `U` gives the component type."
 function dataset_descriptor(
-    key::OptimizationContainerKey{T, U};
+    key::OptimizationContainerKey{T},
+    model;
+    name::String,
     axes::Vector{<:IS.OutputAxis},
-) where {T, U}
-    return _dataset_descriptor(
-        T,
-        string(nameof(first(_axis_types(U)))),
-        get_meta(key),
-        axes,
-    )
-end
-
-"Return the `IS.OutputDataset` of `key` for a dataset that has no component."
-function dataset_descriptor_componentless(
-    key::OptimizationContainerKey{T, U};
-    axes::Vector{<:IS.OutputAxis},
-) where {T, U}
-    return _dataset_descriptor(T, "", get_meta(key), axes)
-end
-
-"Return the `IS.OutputDataset` of the key type `T`. The key type traits give the container, quantity kind, and units."
-function _dataset_descriptor(
-    ::Type{T},
-    component_type::String,
-    meta::String,
-    axes::Vector{<:IS.OutputAxis},
-) where {T <: OptimizationKeyType}
-    unit_system = output_unit_system(T)
+    qualifiers::Dict{String, String},
+) where {T}
+    unit_system = output_unit_system(key, model)
     return IS.dataset_descriptor(
-        container_name(T),
-        string(nameof(T)),
-        component_type,
-        meta,
+        name,
+        entry_type_name(key),
         axes;
-        quantity_kind = quantity_kind(T),
+        quantity_kind = quantity_kind(key, model),
         unit_system = unit_system,
-        natural_units = _natural_units(unit_system, T),
+        natural_units = _natural_units(unit_system, key, model),
+        qualifiers = qualifiers,
+        annotations = Dict("container" => container_name(T)),
     )
 end
 
@@ -138,6 +80,75 @@ function settings_dict(settings::Settings, base_power::Float64)
     )
     _add_optimizer!(dict, get_optimizer(settings))
     return dict
+end
+
+"""
+Return the extra scalar settings that the outputs metadata of `model` stores. The default
+is empty. A domain package adds a method for its model type. Each value must be a string,
+a number, or a `Bool`. A key in `RESERVED_OUTPUT_SETTINGS` is an error.
+"""
+function output_settings(::AbstractOptimizationModel)
+    return Dict{String, Any}()
+end
+
+"The setting keys that IOM writes. `output_settings` must not use them."
+const RESERVED_OUTPUT_SETTINGS =
+    ("horizon", "interval", "resolution", "base_power", "optimizer")
+
+"""
+Return the attachments that the outputs artifact of `model` declares, as a
+`Vector{IS.OutputAttachment}`. The default is empty. A domain package adds a method for
+its model type.
+"""
+function output_attachments(::AbstractOptimizationModel)
+    return IS.OutputAttachment[]
+end
+
+"""
+Write the declared `attachment` of `model` into `group`. A domain package must add a method
+for each attachment that its `output_attachments` method declares.
+"""
+function write_output_attachment!(
+    group::HDF5.Group,
+    model::AbstractOptimizationModel,
+    attachment::IS.OutputAttachment,
+)
+    throw(
+        ArgumentError(
+            "No write_output_attachment! method for attachment \"$(IS.get_name(attachment))\" of model type $(nameof(typeof(model))).",
+        ),
+    )
+end
+
+"""
+Return the callable that checks the JSON form of the outputs document of `model`. IS passes
+it as `check` to the outputs writer and calls it with the document. A domain package must
+add a method for its model type. The default throws an `ArgumentError`.
+"""
+function output_document_check(model::AbstractOptimizationModel)
+    throw(
+        ArgumentError(
+            "No output_document_check method for model type $(nameof(typeof(model))). Define IOM.output_document_check for it.",
+        ),
+    )
+end
+
+"""
+Merge `output_settings(model)` into `dict`. Throw an `ArgumentError` when a key is in
+`RESERVED_OUTPUT_SETTINGS` or is already in `dict`.
+"""
+function add_output_settings!(dict::Dict{String, Any}, model::AbstractOptimizationModel)
+    for (key, value) in output_settings(model)::Dict{String, Any}
+        if key in RESERVED_OUTPUT_SETTINGS || haskey(dict, key)
+            throw(
+                ArgumentError(
+                    "output_settings of model type $(nameof(typeof(model))) sets the key \"$key\", which IOM writes. Use a different key.",
+                ),
+            )
+        end
+        dict[key] = value
+    end
+    return
 end
 
 "Return `name` in lower snake case. Each character outside `[a-z0-9]` becomes `_`."

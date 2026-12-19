@@ -54,6 +54,28 @@ function _sanitize_model_name(name::AbstractString)
     return sanitized
 end
 
+# The stores, the output readers, and the outputs writer take time as the last index
+# position of every array. `output_index(model, key)` gives where a dense array has it. An
+# index that does not fit the array leaves it as it is: its key writes no dataset, or the
+# outputs writer rejects the key. A sparse array is flattened with time last.
+_store_array(model, key::OptimizationContainerKey, values, time_steps::UnitRange{Int}) =
+    _to_dense_output(values, time_steps)
+
+function _store_array(
+    model,
+    key::OptimizationContainerKey,
+    values::DenseAxisArray,
+    ::UnitRange{Int},
+)
+    index = output_index(model, key)
+    count = ndims(values)
+    if !index_fits(index, count) || index.time == count
+        return values
+    end
+    order = vcat(filter(!=(index.time), collect(1:count)), index.time)
+    return DenseAxisArray(permutedims(values.data, order), axes(values)[order]...)
+end
+
 # Aliases used for clarity in the method dispatches so it is possible to know if writing to
 # DecisionModel data or EmulationModel data
 # Note: DecisionModelIndexType and EmulationModelIndexType are defined in core/definitions.jl
@@ -102,7 +124,7 @@ function write_model_dual_outputs!(
 
     for (key, constraint) in get_duals(container)
         !should_write_resulting_value(key) && continue
-        data = _to_dense_output(jump_value.(constraint), time_steps)
+        data = _store_array(model, key, jump_value.(constraint), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -138,7 +160,8 @@ function write_model_parameter_outputs!(
     parameters = get_parameters(container)
     for key in keys(parameters)
         !should_write_resulting_value(key) && continue
-        data = _to_dense_output(calculate_parameter_values(container, key), time_steps)
+        data =
+            _store_array(model, key, calculate_parameter_values(container, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -178,7 +201,7 @@ function write_model_variable_outputs!(
 
     for key in keys(get_variables(container))
         !should_write_resulting_value(key) && continue
-        data = _to_dense_output(lookup_value(container, key), time_steps)
+        data = _store_array(model, key, lookup_value(container, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -218,7 +241,7 @@ function write_model_aux_variable_outputs!(
 
     for (key, variable) in get_aux_variables(container)
         !should_write_resulting_value(key) && continue
-        data = _to_dense_output(jump_value.(variable), time_steps)
+        data = _store_array(model, key, jump_value.(variable), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&
@@ -258,7 +281,7 @@ function write_model_expression_outputs!(
 
     for key in keys(get_expressions(container))
         !should_write_resulting_value(key) && continue
-        data = _to_dense_output(lookup_value(container, key), time_steps)
+        data = _store_array(model, key, lookup_value(container, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&

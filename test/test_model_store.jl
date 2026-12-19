@@ -262,3 +262,56 @@ end
               data
     end
 end
+
+struct StepDualConstraint <: IOM.ConstraintType end
+
+# Rows (device, time, step): time is at index position 2.
+IOM.output_index(::IOM.ConstraintKey{StepDualConstraint, MockThermalGen}) =
+    IOM.OutputIndex((MockThermalGen, IOM.LabelPosition("step")), 2)
+
+struct StoreOutputModel <: IOM.AbstractOptimizationModel
+    container::IOM.OptimizationContainer
+    store::IOM.DecisionModelStore
+end
+IOM.get_optimization_container(m::StoreOutputModel) = m.container
+IOM.get_store(m::StoreOutputModel) = m.store
+IOM.get_name(::StoreOutputModel) = :store_output_model
+
+@testset "A dual with time at index position 2 reads back under its own labels" begin
+    container = mock_output_container(1:3)
+    key = IOM.ConstraintKey(StepDualConstraint, MockThermalGen)
+    # The dual of row (g, t, s) is 100g + 10t + s.
+    IOM.get_duals(container)[key] = DenseAxisArray(
+        [100.0 * g + 10.0 * t + s for g in 1:2, t in 1:3, s in 1:2],
+        ["g1", "g2"], 1:3, 1:2,
+    )
+    store = IOM.DecisionModelStore()
+    store.duals[key] = valtype(store.duals)()
+    model = StoreOutputModel(container, store)
+    initial_time = DateTime(2024, 1, 1)
+    IOM.write_model_dual_outputs!(store, model, initial_time, initial_time, nothing)
+
+    # (name, step, time) => value
+    expected = Dict(
+        ("g1", 1, 1) => 111.0, ("g1", 1, 2) => 121.0, ("g1", 1, 3) => 131.0,
+        ("g1", 2, 1) => 112.0, ("g1", 2, 2) => 122.0, ("g1", 2, 3) => 132.0,
+        ("g2", 1, 1) => 211.0, ("g2", 1, 2) => 221.0, ("g2", 1, 3) => 231.0,
+        ("g2", 2, 1) => 212.0, ("g2", 2, 2) => 222.0, ("g2", 2, 3) => 232.0,
+    )
+    df = IOM.read_dual(model, key)
+    @test DataFrames.nrow(df) == 12
+    @test Dict((r.name, r.name2, r.time_index) => r.value for r in eachrow(df)) ==
+          expected
+
+    timestamps = StepRange(initial_time, Dates.Millisecond(Dates.Hour(1)),
+        initial_time + Dates.Hour(2))
+    outputs = IOM.OptimizationProblemOutputs(
+        1.0, timestamps, IS.SystemData(), IS.make_uuid(), Dict(), Dict(),
+        Dict(key => df), Dict(), Dict(), DataFrames.DataFrame(),
+        IOM.OptimizationContainerMetadata(), "test_model", mktempdir(), mktempdir(),
+    )
+    timed = @test_logs min_level = Logging.Warn IOM.read_dual(outputs, key)
+    @test Dict(
+        (r.name, r.name2, Dates.hour(r.DateTime) + 1) => r.value for r in eachrow(timed)
+    ) == expected
+end

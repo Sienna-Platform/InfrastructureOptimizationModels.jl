@@ -292,6 +292,7 @@ function _add_pwl_constraint_compact!(
         con_key = ConstraintKey(PiecewiseLinearCostConstraint, T)
         contents = Dict{Tuple{String, Int}, Union{Nothing, JuMP.ConstraintRef}}()
         _assign_container!(
+            container,
             container.constraints,
             con_key,
             JuMP.Containers.SparseAxisArray(contents),
@@ -382,6 +383,7 @@ function add_pwl_linking_constraint!(
         con_key = ConstraintKey(K, C)
         contents = Dict{Tuple{String, Int}, Union{Nothing, JuMP.ConstraintRef}}()
         _assign_container!(
+            container,
             container.constraints,
             con_key,
             JuMP.Containers.SparseAxisArray(contents),
@@ -426,6 +428,7 @@ function add_pwl_normalization_constraint!(
         con_key = ConstraintKey(K, C)
         contents = Dict{Tuple{String, Int}, Union{Nothing, JuMP.ConstraintRef}}()
         _assign_container!(
+            container,
             container.constraints,
             con_key,
             JuMP.Containers.SparseAxisArray(contents),

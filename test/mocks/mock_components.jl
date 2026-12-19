@@ -162,57 +162,82 @@ IOM.supports_outages(::Type{MockSecurityConstrainedFormulation}) = true
 # Mock component type for use as type parameter in container keys
 # This replaces PSY.ThermalStandard etc. in tests that don't need real PSY types
 # Subtypes IS.InfrastructureSystemsComponent so it works with VariableKey, ConstraintKey, etc.
-struct MockComponentType <: IS.InfrastructureSystemsComponent end
+# Each instance carries its own id.
+struct MockComponentType <: IS.InfrastructureSystemsComponent
+    internal::IS.InfrastructureSystemsInternal
+end
+MockComponentType() = MockComponentType(IS.InfrastructureSystemsInternal())
+MockComponentType(id::Int) = MockComponentType(IS.InfrastructureSystemsInternal(; id = id))
 struct MockComponentType2 <: IS.InfrastructureSystemsComponent end
 
 struct MockBusType <: IS.InfrastructureSystemsComponent end
 struct ParamMarkerA end
 struct ParamMarkerB end
 struct ParamComponent{D} <: IS.InfrastructureSystemsComponent end
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{<:ParamComponent},
     labels::Vector{String},
 ) = ([parse(Int, l[end:end]) for l in labels], labels)
 # Two types with one `nameof`. Their components have equal names and different ids.
 struct SameNameComponent{D} <: IS.InfrastructureSystemsComponent end
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{SameNameComponent{ParamMarkerA}},
     labels::Vector{String},
 ) = (collect(1:length(labels)), labels)
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{SameNameComponent{ParamMarkerB}},
     labels::Vector{String},
 ) = (collect(11:(10 + length(labels))), labels)
+# An entity with an id, for the members of aggregate rows.
+struct MockAggregateMember <: IS.InfrastructureSystemsComponent
+    internal::IS.InfrastructureSystemsInternal
+end
+MockAggregateMember(id::Int) =
+    MockAggregateMember(IS.InfrastructureSystemsInternal(; id = id))
+struct MockService <: IS.InfrastructureSystemsComponent end
+IOM.resolve_ids_and_names(
+    ::MockSystem,
+    ::Type{MockService},
+    labels::Vector{String},
+) = ([100 + parse(Int, l[end:end]) for l in labels], labels)
+# Names that hold the name delimiter, so ids come from a table, not from the name.
+struct MockDelimitedType <: IS.InfrastructureSystemsComponent end
+const MOCK_DELIMITED_IDS = Dict("a__b" => 7, "c" => 8)
+IOM.resolve_ids_and_names(
+    ::MockSystem,
+    ::Type{MockDelimitedType},
+    labels::Vector{String},
+) = ([MOCK_DELIMITED_IDS[l] for l in labels], labels)
 struct MockLabelOnlyType <: IS.InfrastructureSystemsComponent end
 struct MockShortIdsType <: IS.InfrastructureSystemsComponent end
 struct MockShortNamesType <: IS.InfrastructureSystemsComponent end
-IOM.resolve_component_axis(::MockSystem, ::Type{MockShortIdsType}, labels::Vector{String}) =
+IOM.resolve_ids_and_names(::MockSystem, ::Type{MockShortIdsType}, labels::Vector{String}) =
     ([1], labels)
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{MockShortNamesType},
     labels::Vector{String},
 ) = ([1, 2], labels[1:1])
 
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{MockComponentType},
     labels::Vector{String},
 ) =
     ([parse(Int, l[end:end]) for l in labels], labels)
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{MockComponentType2},
     labels::Vector{String},
 ) =
     ([parse(Int, l[end:end]) for l in labels], labels)
 # Bus labels are numbers. The canonical labels are the bus names.
-IOM.resolve_component_axis(::MockSystem, ::Type{MockBusType}, labels::Vector{String}) =
+IOM.resolve_ids_and_names(::MockSystem, ::Type{MockBusType}, labels::Vector{String}) =
     ([parse(Int, l) for l in labels], ["bus" * l for l in labels])
-IOM.resolve_component_axis(
+IOM.resolve_ids_and_names(
     ::MockSystem,
     ::Type{MockLabelOnlyType},
     labels::Vector{String},

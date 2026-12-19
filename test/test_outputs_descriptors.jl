@@ -1,35 +1,125 @@
+struct LabelTestVariable <: IOM.VariableType end
+IOM.output_unit_system(::Type{LabelTestVariable}) = IS.SU
+IOM.quantity_kind(::Type{LabelTestVariable}) = "ActivePower"
+IOM.output_value_factor(::Type{LabelTestVariable}) = 1.0
+
+struct UnitParamTag end
+struct UnitParamComponent{T, U <: IS.AbstractUnitSystem} <:
+       IS.InfrastructureSystemsComponent end
+struct TagOnlyComponent{T} <: IS.InfrastructureSystemsComponent end
+
+struct LabelTestModel <: IOM.AbstractOptimizationModel end
+struct NoLabelTestModel <: IOM.AbstractOptimizationModel end
+
+IOM.output_unit_system(
+    ::IOM.VariableKey{LabelTestVariable, MockComponentType},
+    ::LabelTestModel,
+) =
+    IS.NU
+IOM.quantity_kind(
+    ::IOM.VariableKey{LabelTestVariable, MockComponentType},
+    ::LabelTestModel,
+) =
+    "VolumeFlowRate"
+IOM.natural_units(
+    ::IOM.VariableKey{LabelTestVariable, MockComponentType},
+    ::LabelTestModel,
+) =
+    "m3/s"
 
 @testset "Outputs descriptors" begin
     @testset "dataset descriptor from key" begin
         d = IOM.dataset_descriptor(
-            IOM.VariableKey(TestVariableType, MockComponentType);
+            IOM.VariableKey(TestVariableType, MockComponentType),
+            NoLabelTestModel();
+            name = "TestVariableType__MockComponentType",
             axes = IS.OutputAxis[
                 IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
-                IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType", true)], 2),
+                IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType")], 2),
                 IS.HorizonAxis(Hour(1), 4),
             ],
+            qualifiers = Dict("bound" => "lower"),
         )
+        @test IS.get_name(d) == "TestVariableType__MockComponentType"
         @test IS.get_entry_type(d) == "TestVariableType"
-        @test IS.get_component_type(d) == "MockComponentType"
-        @test IS.get_container(d) == "variables"
+        @test IS.get_annotations(d) == Dict("container" => "variables")
+        @test IS.get_qualifiers(d) == Dict("bound" => "lower")
         @test IS.get_chunks(d) == [1, 2, 4]
-        @test IS.dataset_key(d) == ("TestVariableType", "MockComponentType", "")
         @test IS.get_axis_names(d) == ["execution", "MockComponentType", "horizon"]
     end
 
-    @testset "pair key component type" begin
-        key = IOM.VariableKey(
-            TestVariableType,
-            IOM.ComponentPairKey{MockComponentType, MockComponentType2},
-        )
+    @testset "entry type name drops type parameters" begin
         d = IOM.dataset_descriptor(
-            key;
-            axes = IS.OutputAxis[
-                IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
-                IS.HorizonAxis(Hour(1), 4),
-            ],
+            IOM.VariableKey(ParamVar{ParamMarkerA}, MockComponentType),
+            NoLabelTestModel();
+            name = "x",
+            axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)],
+            qualifiers = Dict{String, String}(),
         )
-        @test IS.get_component_type(d) == "MockComponentType"
+        @test IS.get_entry_type(d) == "ParamVar"
+    end
+
+    @testset "model trait arms override the key type traits" begin
+        axes = IS.OutputAxis[
+            IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
+            IS.ComponentAxis([IS.ComponentAxisColumn("MockComponentType")], 2),
+            IS.HorizonAxis(Hour(1), 4),
+        ]
+        none = Dict{String, String}()
+        key = IOM.VariableKey(LabelTestVariable, MockComponentType)
+        default = IOM.dataset_descriptor(
+            key,
+            NoLabelTestModel();
+            name = "d",
+            axes = axes,
+            qualifiers = none,
+        )
+        @test IS.get_quantity_kind(default) == "ActivePower"
+        @test IS.get_unit_system(default) == IS.SU
+        d = IOM.dataset_descriptor(
+            key,
+            LabelTestModel();
+            name = "d",
+            axes = axes,
+            qualifiers = none,
+        )
+        @test IS.get_quantity_kind(d) == "VolumeFlowRate"
+        @test IS.get_unit_system(d) == IS.NU
+        @test IS.get_units(d) == "m3/s"
+        other = IOM.dataset_descriptor(
+            IOM.VariableKey(LabelTestVariable, MockComponentType2),
+            LabelTestModel();
+            name = "d",
+            axes = axes,
+            qualifiers = none,
+        )
+        @test IS.get_quantity_kind(other) == "ActivePower"
+        componentless = IOM.dataset_descriptor(
+            key,
+            LabelTestModel();
+            name = "d",
+            axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)],
+            qualifiers = none,
+        )
+        @test IS.get_quantity_kind(componentless) == "VolumeFlowRate"
+    end
+
+    @testset "type parameters drop the unit-system parameter" begin
+        @test IOM._canonical_params(UnitParamComponent{UnitParamTag}) == [UnitParamTag]
+        @test IOM._canonical_params(UnitParamComponent{UnitParamTag, IS.SystemBaseUnit}) ==
+              [UnitParamTag]
+        @test IOM._canonical_params(TagOnlyComponent{UnitParamTag}) == [UnitParamTag]
+        @test isempty(IOM._canonical_params(MockComponentType))
+    end
+
+    @testset "component type parameters are not qualifiers" begin
+        for U in (
+            UnitParamComponent{UnitParamTag},
+            IOM.ComponentPairKey{UnitParamComponent{UnitParamTag}, MockComponentType},
+        )
+            meaning = IOM.output_key_meaning(nothing, IOM.VariableKey(TestVariableType, U))
+            @test meaning.qualifiers == Dict{String, String}()
+        end
     end
 
     params = IOM.ModelStoreParams(
@@ -81,7 +171,7 @@
     end
 
     @testset "resolve component axis stub" begin
-        @test_throws ArgumentError IOM.resolve_component_axis(
+        @test_throws ArgumentError IOM.resolve_ids_and_names(
             nothing,
             MockComponentType,
             ["a"],

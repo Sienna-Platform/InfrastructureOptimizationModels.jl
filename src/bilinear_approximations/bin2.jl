@@ -5,7 +5,7 @@
 "Expression container for bilinear product (x·y) approximation results."
 struct BilinearProductExpression <: ExpressionType end
 "Variable container for bilinear product (x ̇y) approximation results."
-struct BilinearProductVariable <: VariableType end
+struct BilinearProductVariable <: ApproximationVariableType end
 "Expression container for adding variables."
 struct VariableSumExpression <: ExpressionType end
 "Expression container for subtracting variables."

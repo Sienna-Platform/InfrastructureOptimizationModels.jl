@@ -1,11 +1,11 @@
 "Binary discretization variables β_i ∈ {0,1} in the NMDT decomposition of xh."
-struct NMDTBinaryVariable <: VariableType end
+struct NMDTBinaryVariable <: ApproximationVariableType end
 "Residual variable δ ∈ [0, 2^{−L}] capturing the NMDT discretization error."
-struct NMDTResidualVariable <: VariableType end
+struct NMDTResidualVariable <: ApproximationVariableType end
 "McCormick linearization variables u_i ≈ β_i · y in NMDT binary-continuous products."
-struct NMDTBinaryContinuousProductVariable <: VariableType end
+struct NMDTBinaryContinuousProductVariable <: ApproximationVariableType end
 "Variable z ≈ δ · y linearizing the residual-continuous product in NMDT."
-struct NMDTResidualProductVariable <: VariableType end
+struct NMDTResidualProductVariable <: ApproximationVariableType end
 
 "Expression container for the NMDT binary discretization: Σ 2^{−i}·β_i + δ ≈ xh."
 struct NMDTDiscretizationExpression <: ExpressionType end
