@@ -5,8 +5,7 @@ entry_type_name(::OptimizationContainerKey{T}) where {T} = string(nameof(T))
 Return the `IS.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
 `qualifiers`. Its entry type is the name of the entry type of `key` without type parameters,
 and its annotation `container` names the output container of the entry type. The traits of
-`key` and `model` give the quantity kind and units. The method with no `model` passes
-`nothing`.
+`key` and `model` give the quantity kind and units.
 """
 function dataset_descriptor(
     key::OptimizationContainerKey{T},
@@ -25,21 +24,6 @@ function dataset_descriptor(
         natural_units = _natural_units(unit_system, key, model),
         qualifiers = qualifiers,
         annotations = Dict("container" => container_name(T)),
-    )
-end
-
-function dataset_descriptor(
-    key::OptimizationContainerKey;
-    name::String,
-    axes::Vector{<:IS.OutputAxis},
-    qualifiers::Dict{String, String},
-)
-    return dataset_descriptor(
-        key,
-        nothing;
-        name = name,
-        axes = axes,
-        qualifiers = qualifiers,
     )
 end
 

@@ -30,7 +30,8 @@ IOM.natural_units(
 @testset "Outputs descriptors" begin
     @testset "dataset descriptor from key" begin
         d = IOM.dataset_descriptor(
-            IOM.VariableKey(TestVariableType, MockComponentType);
+            IOM.VariableKey(TestVariableType, MockComponentType),
+            NoLabelTestModel();
             name = "TestVariableType__MockComponentType",
             axes = IS.OutputAxis[
                 IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3),
@@ -49,7 +50,8 @@ IOM.natural_units(
 
     @testset "entry type name drops type parameters" begin
         d = IOM.dataset_descriptor(
-            IOM.VariableKey(ParamVar{ParamMarkerA}, MockComponentType);
+            IOM.VariableKey(ParamVar{ParamMarkerA}, MockComponentType),
+            NoLabelTestModel();
             name = "x",
             axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)],
             qualifiers = Dict{String, String}(),
@@ -65,19 +67,15 @@ IOM.natural_units(
         ]
         none = Dict{String, String}()
         key = IOM.VariableKey(LabelTestVariable, MockComponentType)
-        default = IOM.dataset_descriptor(key; name = "d", axes = axes, qualifiers = none)
-        @test IS.get_quantity_kind(default) == "ActivePower"
-        @test IS.get_unit_system(default) == IS.SU
-        same = IOM.dataset_descriptor(
+        default = IOM.dataset_descriptor(
             key,
             NoLabelTestModel();
             name = "d",
             axes = axes,
             qualifiers = none,
         )
-        @test IS.get_quantity_kind(same) == IS.get_quantity_kind(default)
-        @test IS.get_unit_system(same) == IS.get_unit_system(default)
-        @test IS.get_units(same) == IS.get_units(default)
+        @test IS.get_quantity_kind(default) == "ActivePower"
+        @test IS.get_unit_system(default) == IS.SU
         d = IOM.dataset_descriptor(
             key,
             LabelTestModel();
