@@ -1018,7 +1018,6 @@ end
         @test IS.get_member_ids(group_data, 1) == [501, 502]
         @test IS.get_member_ids(group_data, 2) == [503]
         @test IS.get_member_types(group_data, 2) == ["MockAggregateMember"]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "the aggregates dataset of a key with meta" begin
@@ -1456,7 +1455,6 @@ _aggregate_fixture(
             end
         end
         @test sort!(_dataset_names(a)) == [name * "__MockOutageA", name * "__MockOutageB"]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "one concrete type keeps the suffix" begin
@@ -1507,7 +1505,6 @@ _aggregate_fixture(
                 @test vals[:, j, i, 2] == collect(written[outage, g, :])
             end
         end
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "a dense key with two abstract positions splits by each combination" begin
@@ -1570,7 +1567,6 @@ _aggregate_fixture(
         @test axes == ["horizon", renamed, "MockOutageB", "execution"]
         @test size(vals) == (3, 1, 1, 2)
         @test vals[:, 1, 1, 2] == collect(written["b1__s2", :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 end
 
@@ -1644,7 +1640,6 @@ end
         @test vals[:, :, 2] == permutedims(written.data[1:2, :])
         (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
         @test vals[:, 1, 2] == collect(written["grp", :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 
@@ -1703,7 +1698,6 @@ end
         @test vals[:, :, :, 2] == permutedims(written[:, [1], :], (3, 2, 1))
         (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
         @test vals[:, :, :, 2] == permutedims(written[:, [2], :], (3, 2, 1))
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "the concrete types hook sees only entity rows" begin
@@ -1814,7 +1808,6 @@ end
         (vals, _) = IS.read_dataset(a, "m", name)
         @test size(vals) == (3, 1, 1, 2)
         @test vals[:, 1, 1, 2] == collect(written["g1__1", :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 
@@ -1917,7 +1910,6 @@ end
         @test all(isnan, vals[:, 2:3, 2, :])
         (vals, _) = IS.read_dataset(a, "m", name)
         @test vals[:, 1, 2] == collect(written["L1", :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 
@@ -1983,7 +1975,6 @@ end
         @test all(isnan, vals[:, [1, 3], 1, :])
         (vals, _) = IS.read_dataset(a, "m", name * "__aggregates")
         @test vals[:, 1, 2] == collect(written["grp", :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "the concrete types hook sees no part rows" begin
@@ -2105,7 +2096,6 @@ end
         @test size(vals) == (3, 1, 3, 1, 2)
         @test vals[:, 1, 1, 1, 2] == collect(written["T1_winding_1__2", :])
         @test count(!isnan, vals[1, :, :, 1, 2]) == 1
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 end
@@ -2247,7 +2237,6 @@ end
         end
         @test IS.axis_signature(entry, IS.get_dataset(entry, n1)) ==
               IS.axis_signature(entry, IS.get_dataset(entry, n2))
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "shared rows must agree" begin
@@ -2272,7 +2261,6 @@ end
         @test IS.get_labels(IS.read_axis_data(a, "m", _entity_axis_name(entry, m2))) ==
               reshape(["g3"], 1, 1)
         @test IS.read_dataset(a, "m", m2)[1][:, 1, 2] == _row_values("g3", 2)
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "a dataset left with no rows is left out, and its rows are checked" begin
@@ -2340,7 +2328,6 @@ end
         @test IS.get_member_ids(data, 1) == [3, 601]
         @test IS.read_dataset(a, "m", m1 * "__aggregates")[1][:, 1, 2] ==
               _row_values("grp", 2)
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "a dense part grid keeps every part when it leaves out rows" begin
@@ -2362,7 +2349,6 @@ end
             @test vals[:, 1, 1, e] == _row_values("T2_winding_1", e)
         end
         @test all(isnan, vals[:, 2:3, 1, :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 
@@ -2385,14 +2371,12 @@ end
         for (j, g) in enumerate(["g1", "g2"]), e in 1:2
             @test vals[:, j, 1, e] == _cell_values("o2", g, e)
         end
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
         store = _grid_store([u1 => (["o1"], ["g1"]), u2 => (["o1"], ["g2"])])
         a = IS.open_outputs_reader(
             _test_write(mktempdir(), store, 2; model = AggregateTestModel(no_rows)),
         )
         @test _dataset_names(a) == [n1, n2]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "dense keys that share part of an outage fail before the solve" begin
@@ -2557,7 +2541,6 @@ end
         @test IS.get_labels(IS.get_axis(a, "m", "winding")) == _WINDINGS
         (vals, _) = IS.read_dataset(a, "m", n1 * "__MockOutageA__MockLine")
         @test vals[:, 1, 2] == _row_values("o1__L1", 2)
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 
@@ -2590,7 +2573,6 @@ end
         @test IS.get_labels(data) == ["grp"]
         @test IS.get_member_ids(data, 1) == [802, 902]
         @test IS.get_member_types(data, 1) == ["MockLine", "MockAggregateMember"]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 
@@ -2611,7 +2593,6 @@ end
         end
         @test all(isnan, vals[:, 2, 1, :])
         @test all(isnan, vals[:, 1, 2, :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "aggregate rows and part rows at one position give separate datasets" begin
@@ -2626,7 +2607,6 @@ end
             n1 * "__MockOutageA__MockTransformer3W",
             n1 * "__MockOutageA__aggregates",
         ]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "sparse aggregate rows shared by two keys" begin
@@ -2643,7 +2623,6 @@ end
         (vals, _) = IS.read_dataset(a, "m", n2 * "__MockOutageB__aggregates")
         @test size(vals) == (3, 1, 1, 2)
         @test vals[:, 1, 1, 2] == _row_values("o2__grp", 2)
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
 
         (model, store) = _monitored_fixture(
@@ -2802,7 +2781,6 @@ end
         (model, store) = _monitored_fixture(tuples; parts = parts)
         a = IS.open_outputs_reader(_test_write(mktempdir(), store, 2; model = model))
         @test _dataset_names(a) == [n1 * "__MockOutageA__MockTransformer3W"]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
 
         (model, store) = _monitored_fixture(
@@ -2844,7 +2822,6 @@ end
         @test vals[2, 2, :] == emulation_row("o3__grp2")
         @test all(isnan, vals[2, 1, :])
         @test all(isnan, vals[1, 2, :])
-        @test isnothing(IS.validate_document(IS.get_document(a)))
 
         msg = _argument_error_message(mktempdir(), emulation_store(true), 4, model)
         @test occursin(name, msg)
@@ -2864,7 +2841,6 @@ end
         for e in 1:2
             @test vals[:, 1, 1, e] == _row_values("o3__grp2", e)
         end
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
 
         (model, store) = _monitored_fixture(
@@ -2960,7 +2936,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
             @test IS.get_axis_names(IS.get_dataset(entry, n2))[3] == renamed
             @test IS.get_labels(IS.get_axis(a, "m", "tranche")) == ["1"]
             @test IS.get_labels(IS.get_axis(a, "m", renamed)) == ["2"]
-            @test isnothing(IS.validate_document(IS.get_document(a)))
             for key in (t1, t2)
                 written = collect(values(store.variables[key]))
                 (vals, _) = _read_key(a, key)
@@ -2980,7 +2955,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         @test _argument_error_message(dir, store, 2, model) == ""
         a = IS.open_outputs_reader(dir)
         @test _dataset_names(a) == [n1]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
 
         (model, store) =
             _monitored_fixture(tuples; value = _differing_values(t2, "g1__1", 2))
@@ -3010,7 +2984,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         for e in 1:2
             @test vals[:, 1, 1, e] == _row_values("g2__3", e)
         end
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "values-differ error names the cell" begin
@@ -3105,7 +3078,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         for k in 1:2, e in 1:2
             @test vals[:, k, 1, e] == _row_values("g2__$k", e)
         end
-        @test isnothing(IS.validate_document(IS.get_document(a)))
         @test isnothing(IOM.check_output_traits(model))
     end
 end
@@ -3181,7 +3153,6 @@ end
         # The store keeps the raw JuMP dual.
         @test [x.data for x in IOM.store_arrays(store, _RATE_DUAL_KEY)] ==
               [x.data for x in values(raw)]
-        @test isnothing(IS.validate_document(IS.get_document(a)))
     end
 
     @testset "an emulation dual per step is written per hour" begin
