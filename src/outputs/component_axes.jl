@@ -1,4 +1,4 @@
-"Axes and axis data of one model. `dataset_axes!` adds component and aggregate axes."
+"Axes and axis data of one model. `register_planned_axis!` adds the axes of a dataset."
 struct AxisRegistry
     axes::Dict{String, IS.OutputAxis}
     data::Dict{Tuple{String, String}, IS.AbstractAxisData}
@@ -277,45 +277,6 @@ function _planned_component_axis(
     )
 end
 
-"""
-Add a component axis for `labels` to `reg`. Return the axis name. Every label resolves to the
-id of a component of type `U`. A `KeyEntityQualifiers` `meaning` adds its entity as the first
-column, the same in every row. An axis with the same columns, ids, and labels is used again.
-`position` is the position of the component type in the key: a second component type of one
-dataset has its own fallback name.
-"""
-function register_component_axis!(
-    reg::AxisRegistry,
-    sys,
-    meaning::OutputKeyMeaning,
-    ::Type{U},
-    labels::Vector{String},
-    dataset_name::String,
-    position::Int,
-) where {U}
-    axis = _plan_component_axis!(reg, sys, meaning, U, labels, dataset_name, position)
-    return register_planned_axis!(reg, axis, dataset_name)
-end
-
-function register_component_axis!(
-    reg::AxisRegistry,
-    sys,
-    ::Type{U},
-    labels::Vector{String},
-    dataset_name::String,
-    position::Int = 1,
-) where {U}
-    return register_component_axis!(
-        reg,
-        sys,
-        KeyQualifiers(Dict{String, String}()),
-        U,
-        labels,
-        dataset_name,
-        position,
-    )
-end
-
 # An axis with the same name and data is used again. When the name holds other rows, the
 # axis gets the subset of `dataset_name`, then of `dataset_name` and `position`.
 function _register_entity_axis!(
@@ -373,23 +334,6 @@ function _plan_aggregate_axis(
         dataset_name,
     )
     return PlannedAggregateAxis(rows.axis, data, position)
-end
-
-"""
-Add an aggregate axis for `labels` to `reg`. Return the axis name. The axis is named
-`rows.axis`, and the members of the row of each label are `rows.members[label]`, stored by
-id and type name. An axis with the same name and rows is used again. When the name holds
-other rows, the axis gets a subset, as a component axis does.
-"""
-function register_aggregate_axis!(
-    reg::AxisRegistry,
-    rows::AggregateRows,
-    labels::Vector{String},
-    dataset_name::String,
-    position::Int = 1,
-)
-    axis = _plan_aggregate_axis(reg, rows, labels, dataset_name, position)
-    return register_planned_axis!(reg, axis, dataset_name)
 end
 
 function _aggregate_axis_data(
@@ -572,7 +516,10 @@ end
 
 """
 Return the planned axes of a dense dataset, one or two per position of `index`, in index
-order: see `dataset_axes!`.
+order, from `labels`, the labels of each position except time. A component type gives a
+component axis, and `meaning` adds its entity to the first of them. A label position gives a
+label axis, an `AggregateRows` gives an aggregate axis, and a `PartGroup` gives a component
+axis of its entities and a label axis of its parts.
 """
 function plan_dataset_axes!(
     reg::AxisRegistry,
@@ -608,25 +555,6 @@ function plan_dataset_axes!(
         )
     end
     return axes
-end
-
-"""
-Add one axis per position of `index` to `reg`, from `labels`, the labels of each position
-except time. A component type gives a component axis, and `meaning` adds its entity to the
-first of them. A label position gives a label axis, an `AggregateRows` gives an aggregate
-axis, and a `PartGroup` gives a component axis of its entities and a label axis of its parts.
-Return the axis names in index order.
-"""
-function dataset_axes!(
-    reg::AxisRegistry,
-    sys,
-    index::OutputIndex,
-    meaning::OutputKeyMeaning,
-    labels::Vector{Vector{String}},
-    dataset_name::String,
-)
-    axes = plan_dataset_axes!(reg, sys, index, meaning, labels, dataset_name)
-    return String[register_planned_axis!(reg, axis, dataset_name) for axis in axes]
 end
 
 """
@@ -796,37 +724,17 @@ function _check_sparse_rows_axis(
 end
 
 """
-Add the axes of a sparse key to `reg`. Return the axis names, and the `SparseScatter` that
-places the store columns of `layout` in the values of the dataset. Each position of `index`
-except time is a concrete component type, a label position, an `AggregateRows`, or a
-`PartGroup`. The component types and the part group share one component axis, with a column
-each in index order and a row per distinct tuple of their entities in `layout`, and
-`meaning` adds its entity as its first column. Then each other position adds an axis, in
-index order: a label axis of the labels in `layout`, an aggregate axis of the aggregate rows
-in `layout`, or the label axis of every part of the part group. The dataset is dense over
-its axes, and a cell that no tuple reaches holds the fill value. `layout` may be a part of
-`whole`, the layout of the key: the store rows of the scatter are the rows of the columns in
-`whole`.
-"""
-function dataset_axes!(
-    reg::AxisRegistry,
-    sys,
-    index::OutputIndex,
-    meaning::OutputKeyMeaning,
-    layout::SparseEntry,
-    dataset_name::String,
-    whole::SparseEntry = layout,
-)
-    (axes, scatter) =
-        plan_dataset_axes!(reg, sys, index, meaning, layout, dataset_name, whole)
-    names = String[register_planned_axis!(reg, axis, dataset_name) for axis in axes]
-    return (names, scatter)
-end
-
-"""
 Return the planned axes of a sparse dataset, the component axis and then one axis per other
-position, and the `SparseScatter` that places the store columns of `layout` in its values:
-see `dataset_axes!`.
+position, and the `SparseScatter` that places the store columns of `layout` in its values.
+Each position of `index` except time is a concrete component type, a label position, an
+`AggregateRows`, or a `PartGroup`. The component types and the part group share one component
+axis, with a column each in index order and a row per distinct tuple of their entities in
+`layout`, and `meaning` adds its entity as its first column. Then each other position adds an
+axis, in index order: a label axis of the labels in `layout`, an aggregate axis of the
+aggregate rows in `layout`, or the label axis of every part of the part group. The dataset is
+dense over its axes, and a cell that no tuple reaches holds the fill value. `layout` may be a
+part of `whole`, the layout of the key: the store rows of the scatter are the rows of the
+columns in `whole`.
 """
 function plan_dataset_axes!(
     reg::AxisRegistry,
