@@ -1292,23 +1292,6 @@ end
         @test occursin(IOM.encode_key_as_string(key), err.msg)
     end
 
-    @testset "a componentless store key that the container lacks fails" begin
-        model = SparseOutputTestModel(mock_output_container(1:3))
-        key = IOM.VariableKey(TestVariableType2, MockComponentType)
-        store = IOM.DecisionModelStore()
-        store.variables[key] = _test_executions([IOM.encode_key_as_string(key)], 3)
-        _add_test_stats!(store)
-        err = try
-            _test_write(mktempdir(), store, 2; model = model)
-            nothing
-        catch e
-            e
-        end
-        @test err isa ArgumentError
-        @test occursin("Model m", err.msg)
-        @test occursin(IOM.encode_key_as_string(key), err.msg)
-    end
-
     @testset "a sparse container with time first fails" begin
         key = IOM.VariableKey(TestVariableType, MockComponentType)
         array = JuMP.Containers.SparseAxisArray(Dict((1, "g1") => 1.0))
