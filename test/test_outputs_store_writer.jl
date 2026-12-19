@@ -247,6 +247,20 @@ function _test_write(
     )
 end
 
+"Return the outputs metadata, axis data, and datasets of `store` for a `NoHookTestModel`."
+function _test_metadata(store; system_to_file::Bool = true)
+    _register_dense_keys!(NoHookTestModel(), store)
+    return IOM.outputs_metadata(
+        NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
+        IOM.Settings(
+            MockSystem(); horizon = Hour(3), interval = Hour(1), resolution = Hour(1),
+            system_to_file = system_to_file,
+        ),
+        _TEST_PRODUCER, DateTime(2024, 1, 1),
+        first(IOM.optimizer_stats_table(store.optimizer_stats)),
+    )
+end
+
 function _test_executions(labels, steps::Int)
     return IOM.OrderedDict(
         t => DenseAxisArray(
@@ -767,17 +781,7 @@ end
             "lb",
         )
         store.variables[key] = _test_executions(["g1", "g2"], ["h1", "h2", "h3"], 3)
-        _add_test_stats!(store)
-        _register_dense_keys!(NoHookTestModel(), store)
-        (metadata, _, datasets) = IOM.outputs_metadata(
-            NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
-            IOM.Settings(
-                MockSystem(); horizon = Hour(3), interval = Hour(1),
-                resolution = Hour(1),
-            ),
-            _TEST_PRODUCER, DateTime(2024, 1, 1),
-            first(IOM.optimizer_stats_table(store.optimizer_stats)),
-        )
+        (metadata, _, datasets) = _test_metadata(_add_test_stats!(store))
         dataset = only(datasets).dataset
         @test IS.get_name(dataset) == IOM.encode_key_as_string(key)
         @test IS.get_qualifiers(dataset) == Dict("bound" => "lower")
@@ -801,17 +805,7 @@ end
             return _written_datasets(store)
         end
         function _written_datasets(store)
-            _add_test_stats!(store)
-            table = first(IOM.optimizer_stats_table(store.optimizer_stats))
-            _register_dense_keys!(NoHookTestModel(), store)
-            (metadata, _, datasets) = IOM.outputs_metadata(
-                NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
-                IOM.Settings(
-                    MockSystem(); horizon = Hour(3), interval = Hour(1),
-                    resolution = Hour(1),
-                ),
-                _TEST_PRODUCER, DateTime(2024, 1, 1), table,
-            )
+            (_, _, datasets) = _test_metadata(_add_test_stats!(store))
             return Dict(
                 IS.get_name(kd.dataset) => IS.get_qualifiers(kd.dataset) for kd in datasets
             )
@@ -924,17 +918,8 @@ end
 
     @testset "systems always declare the bundle" begin
         for system_to_file in (true, false)
-            store = _test_decision_store()
-            table = first(IOM.optimizer_stats_table(store.optimizer_stats))
-            _register_dense_keys!(NoHookTestModel(), store)
-            (metadata, _, _) = IOM.outputs_metadata(
-                NoHookTestModel(), "m", store, _test_params(2), MockSystem(),
-                IOM.Settings(
-                    MockSystem(); horizon = Hour(3), interval = Hour(1),
-                    resolution = Hour(1), system_to_file = system_to_file,
-                ),
-                _TEST_PRODUCER, DateTime(2024, 1, 1), table,
-            )
+            (metadata, _, _) =
+                _test_metadata(_test_decision_store(); system_to_file = system_to_file)
             uuid = Base.UUID(UInt128(1))
             @test IS.get_systems(metadata) ==
                   Dict(string(uuid) => IOM.make_system_dirname(uuid))

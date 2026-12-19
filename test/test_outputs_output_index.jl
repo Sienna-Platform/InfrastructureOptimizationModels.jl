@@ -72,18 +72,6 @@ function _index_arrays(labels, second, steps::Int)
     ]
 end
 
-function _index_metadata(store, steps::Int)
-    _register_dense_keys!(NoHookTestModel(), store)
-    return IOM.outputs_metadata(
-        NoHookTestModel(), "m", store, _test_params(2; horizon = steps), MockSystem(),
-        IOM.Settings(
-            MockSystem(); horizon = Hour(steps), interval = Hour(1), resolution = Hour(1),
-        ),
-        _TEST_PRODUCER, DateTime(2024, 1, 1),
-        first(IOM.optimizer_stats_table(store.optimizer_stats)),
-    )
-end
-
 @testset "Output index" begin
     @testset "default index" begin
         @test IOM.output_index(IOM.VariableKey(TestVariableType, MockComponentType)) ==
@@ -224,7 +212,7 @@ end
         )
         arrays = _index_arrays(["s1", "s2"], ["g1", "g2", "g3"], 3)
         store = _index_store(key, arrays)
-        (_, _, datasets) = _index_metadata(store, 3)
+        (_, _, datasets) = _test_metadata(store)
         @test IS.get_axis_names(only(datasets).dataset) ==
               ["execution", "MockComponentType2", "MockComponentType", "horizon"]
     end
