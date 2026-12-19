@@ -136,6 +136,7 @@ end
 IOM.output_document_check(::NoHookTestModel) = _noop_check
 IOM.output_document_check(::SettingsHookTestModel) = _noop_check
 IOM.output_document_check(m::CheckHookTestModel) = m.check
+IOM.output_document_check(::MockOutputModel) = _noop_check
 
 """
 A model whose `output_aggregate_rows` gives `rows[position]` and whose `output_part_rows`
@@ -1134,13 +1135,6 @@ struct SparseFamilyExpression <: IOM.ExpressionType end
 struct SparseFamilyParameter <: IOM.ParameterType end
 struct SparseFamilyDense <: IOM.VariableType end
 
-struct SparseOutputTestModel <: IOM.AbstractOptimizationModel
-    container::IOM.OptimizationContainer
-end
-IOM.get_optimization_container(model::SparseOutputTestModel) = model.container
-IOM.get_name(::SparseOutputTestModel) = :sparse_output_test_model
-IOM.output_document_check(::SparseOutputTestModel) = _noop_check
-
 # Add a sparse `key` over `tuples` (index tuples without time) to `container`. Return the
 # store column labels of the key, in store order.
 function _add_sparse_key!(
@@ -1171,7 +1165,7 @@ function _sparse_fixture(key::IOM.OptimizationContainerKey, tuples::Vector{<:Tup
     store = IOM.DecisionModelStore()
     store.variables[key] = _test_executions(labels, 3)
     _add_test_stats!(store)
-    return (SparseOutputTestModel(container), store, labels)
+    return (AggregateTestModel(container, Dict{Int, IOM.AggregateRows}()), store, labels)
 end
 
 @testset "Outputs writer sparse entries" begin
@@ -1247,7 +1241,7 @@ end
     end
 
     @testset "a store key that the container lacks fails" begin
-        model = SparseOutputTestModel(mock_output_container(1:3))
+        model = MockOutputModel(mock_output_container(1:3))
         key = IOM.VariableKey(TestVariableType, MockComponentType)
         store = IOM.DecisionModelStore()
         store.variables[key] = _test_executions(["g1", "g2"], 3)
@@ -1307,7 +1301,7 @@ end
             0.0
         IOM.get_multiplier_array(container.parameters[keys_by_family[5]])[("s1", "g1", 1)] =
             1.0
-        model = SparseOutputTestModel(container)
+        model = AggregateTestModel(container, Dict{Int, IOM.AggregateRows}())
         reg = IOM.AxisRegistry("m", IS.OutputAxis[])
         for key in keys_by_family
             layout = IOM.entry_layout(
@@ -1377,6 +1371,13 @@ IOM.output_index(::IOM.VariableKey{OutageDenseVariable, MockComponentType}) =
 IOM.output_index(::IOM.VariableKey{OutageDenseTwiceVariable, MockComponentType}) =
     IOM.OutputIndex((AbstractMockOutage, AbstractMockOutage), 3)
 
+function _mock_outage_type(label::String)
+    if startswith(label, "a")
+        return MockOutageA
+    end
+    return MockOutageB
+end
+
 for T in (
     OutageTestVariable,
     OutageDenseVariable,
@@ -1384,32 +1385,46 @@ for T in (
     OutageLabelVariable,
 )
     @eval function IOM.output_concrete_types(
-        ::SparseOutputTestModel,
+        ::AggregateTestModel,
         ::IOM.VariableKey{$T, MockComponentType},
         ::Int,
         labels::Vector{String},
     )
-        return DataType[startswith(l, "a") ? MockOutageA : MockOutageB for l in labels]
+        return DataType[_mock_outage_type(l) for l in labels]
     end
 end
 
-# A model whose container holds the dense `key` over the labels `first_labels` and
-# `second_labels`.
-function _dense_fixture(key::IOM.OptimizationContainerKey, first_labels, second_labels)
-    container = mock_output_container(1:3)
-    IOM.add_variable_container!(
-        container,
-        IOM.get_entry_type(key),
-        IOM.get_component_type(key),
-        first_labels,
-        second_labels,
-        1:3,
-    )
+"""
+Return a model whose container holds each dense key of `grids`, `key => labels`, with one
+label vector per index position except time, whose `output_aggregate_rows` gives `rows`, and
+whose `output_part_rows` gives `parts`; and a decision store with the values of each key.
+"""
+function _aggregate_fixture(
+    grids::Vector{<:Pair};
+    rows::Dict{Int, IOM.AggregateRows} = Dict{Int, IOM.AggregateRows}(),
+    parts::Dict{Int, IOM.PartRows} = Dict{Int, IOM.PartRows}(),
+)
+    model = AggregateTestModel(rows, parts)
     store = IOM.DecisionModelStore()
-    store.variables[key] = _test_executions(first_labels, second_labels, 3)
-    _add_test_stats!(store)
-    return (SparseOutputTestModel(container), store)
+    for (key, labels) in grids
+        IOM.add_variable_container!(
+            IOM.get_optimization_container(model),
+            IOM.get_entry_type(key),
+            IOM.get_component_type(key),
+            labels...,
+            1:3,
+        )
+        store.variables[key] = _test_executions(labels..., 3)
+    end
+    return (model, _add_test_stats!(store))
 end
+
+_aggregate_fixture(
+    key::IOM.OptimizationContainerKey,
+    rows::Dict{Int, IOM.AggregateRows},
+    labels::Vector{String}...;
+    parts::Dict{Int, IOM.PartRows} = Dict{Int, IOM.PartRows}(),
+) = _aggregate_fixture([key => labels]; rows = rows, parts = parts)
 
 @testset "Outputs writer abstract positions" begin
     key = IOM.VariableKey(OutageTestVariable, MockComponentType)
@@ -1456,12 +1471,12 @@ end
         (model, store, _) = _sparse_fixture(missing_key, [("s1", "g1", "a1")])
         err = @test_throws ArgumentError IOM.check_output_traits(model)
         msg = err.value.msg
-        @test startswith(msg, "Model sparse_output_test_model:")
+        @test startswith(msg, "Model aggregate_test_model:")
         @test occursin(IOM.encode_key_as_string(missing_key), msg)
         @test occursin("AbstractMockOutage", msg)
         write_msg = _argument_error_message(mktempdir(), store, 2, model)
         @test occursin(
-            "Model sparse_output_test_model, key $(IOM.encode_key_as_string(missing_key))",
+            "Model aggregate_test_model, key $(IOM.encode_key_as_string(missing_key))",
             write_msg,
         )
         @test occursin("AbstractMockOutage", write_msg)
@@ -1471,7 +1486,7 @@ end
         dense_key = IOM.VariableKey(OutageDenseVariable, MockComponentType)
         dense_name = IOM.encode_key_as_string(dense_key)
         outages = ["a1", "b2", "a3", "b4"]
-        (model, store) = _dense_fixture(dense_key, outages, ["g1", "g2"])
+        (model, store) = _aggregate_fixture([dense_key => (outages, ["g1", "g2"])])
         dir = _test_write(mktempdir(), store, 2; model = model)
         a = IS.open_outputs_reader(dir)
         @test sort!(_dataset_names(a)) ==
@@ -1498,7 +1513,7 @@ end
     @testset "a dense key with two abstract positions splits by each combination" begin
         twice = IOM.VariableKey(OutageDenseTwiceVariable, MockComponentType)
         twice_name = IOM.encode_key_as_string(twice)
-        (model, store) = _dense_fixture(twice, ["a1", "b2", "a3"], ["b1", "a2"])
+        (model, store) = _aggregate_fixture([twice => (["a1", "b2", "a3"], ["b1", "a2"])])
         dir = _test_write(mktempdir(), store, 2; model = model)
         a = IS.open_outputs_reader(dir)
         @test sort!(_dataset_names(a)) == [
@@ -1520,7 +1535,7 @@ end
     @testset "an emulation dense key splits by the concrete type" begin
         dense_key = IOM.VariableKey(OutageDenseVariable, MockComponentType)
         dense_name = IOM.encode_key_as_string(dense_key)
-        (model, _) = _dense_fixture(dense_key, ["a1", "b2", "a3"], ["g1", "g2"])
+        (model, _) = _aggregate_fixture([dense_key => (["a1", "b2", "a3"], ["g1", "g2"])])
         values_array = DenseAxisArray(
             reshape(collect(1.0:24.0), 3, 2, 4), ["a1", "b2", "a3"], ["g1", "g2"], 1:4,
         )
@@ -1574,13 +1589,6 @@ IOM.output_index(::IOM.VariableKey{SubnetworkBranchVariable, MockComponentType})
 IOM.output_index(::IOM.VariableKey{AggregateOutageVariable, MockComponentType}) =
     IOM.OutputIndex((AbstractMockOutage,), 2)
 
-function _mock_outage_type(label::String)
-    if startswith(label, "a")
-        return MockOutageA
-    end
-    return MockOutageB
-end
-
 # The labels that the concrete types hook of `AggregateOutageVariable` was asked about.
 const _CONCRETE_TYPE_LABELS = String[]
 
@@ -1592,40 +1600,6 @@ function IOM.output_concrete_types(
 )
     append!(_CONCRETE_TYPE_LABELS, labels)
     return DataType[_mock_outage_type(l) for l in labels]
-end
-
-function IOM.output_concrete_types(
-    ::AggregateTestModel,
-    ::IOM.VariableKey{OutageDenseVariable, MockComponentType},
-    ::Int,
-    labels::Vector{String},
-)
-    return DataType[_mock_outage_type(l) for l in labels]
-end
-
-"""
-Return a model whose container holds the dense `key` over `labels`, one label vector per index
-position except time, whose `output_aggregate_rows` gives `rows`, and whose `output_part_rows`
-gives `parts`; and a decision store with the values of `key`.
-"""
-function _aggregate_fixture(
-    key::IOM.OptimizationContainerKey,
-    rows::Dict{Int, IOM.AggregateRows},
-    labels::Vector{String}...;
-    parts::Dict{Int, IOM.PartRows} = Dict{Int, IOM.PartRows}(),
-)
-    model = AggregateTestModel(rows, parts)
-    IOM.add_variable_container!(
-        IOM.get_optimization_container(model),
-        IOM.get_entry_type(key),
-        IOM.get_component_type(key),
-        labels...,
-        1:3,
-    )
-    store = IOM.DecisionModelStore()
-    store.variables[key] = _test_executions(labels..., 3)
-    _add_test_stats!(store)
-    return (model, store)
 end
 
 "Return the `ArgumentError` message of `check_output_traits(model)`, or an empty string."
@@ -2944,26 +2918,6 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         "key $n2 has a value at the cell [(\"g1\") with ids [1]; tranche \"2\"], " *
         "which no earlier key holds"
 
-    # A model and a decision store that hold each dense key of `grids`,
-    # `key => (components, tranches)`.
-    function dense_fixture(grids)
-        model = AggregateTestModel(Dict{Int, IOM.AggregateRows}())
-        store = IOM.DecisionModelStore()
-        for (key, (components, tranches)) in grids
-            IOM.add_variable_container!(
-                IOM.get_optimization_container(model),
-                IOM.get_entry_type(key),
-                IOM.get_component_type(key),
-                components,
-                tranches,
-                1:3,
-            )
-            store.variables[key] = _test_executions(components, tranches, 3)
-        end
-        _add_test_stats!(store)
-        return (model, store)
-    end
-
     for (case, (model, store)) in (
         ("other labels", _monitored_fixture(other_labels)),
         (
@@ -2976,7 +2930,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         ),
         (
             "other labels in dense keys",
-            dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g1"], ["2"])]),
+            _aggregate_fixture([t1 => (["g1"], ["1"]), t2 => (["g1"], ["2"])]),
         ),
     )
         @testset "a shared row with $case fails before the solve" begin
@@ -2993,7 +2947,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
 
     for (case, (model, store)) in (
         ("sparse", _monitored_fixture([t1 => [("g1", "1")], t2 => [("g2", "2")]])),
-        ("dense", dense_fixture([t1 => (["g1"], ["1"]), t2 => (["g2"], ["2"])])),
+        ("dense", _aggregate_fixture([t1 => (["g1"], ["1"]), t2 => (["g2"], ["2"])])),
     )
         @testset "$case label axis renamed on a clash" begin
             @test isnothing(IOM.check_output_traits(model))
@@ -3118,7 +3072,7 @@ IOM.output_index(::IOM.VariableKey{RepeatedBoundVariable, MockComponentType}) =
         key = IOM.VariableKey(RepeatedBoundVariable, MockComponentType)
         name = IOM.encode_key_as_string(key)
         dense =
-            _aggregate_fixture(key, Dict{Int, IOM.AggregateRows}(), ["g1"], ["lb", "ub"])
+            _aggregate_fixture([key => (["g1"], ["lb", "ub"])])
         sparse = _monitored_fixture([key => [("g1", "lb"), ("g2", "ub"), ("g2", "lb")]])
         for (model, store) in (dense, sparse)
             write_msg = _argument_error_message(mktempdir(), store, 2, model)
@@ -3271,7 +3225,7 @@ end
             _test_write(
                 mktempdir(), store, 2;
                 horizon = 12,
-                model = SparseOutputTestModel(container),
+                model = AggregateTestModel(container, Dict{Int, IOM.AggregateRows}()),
                 resolution = resolution,
             ),
         )
