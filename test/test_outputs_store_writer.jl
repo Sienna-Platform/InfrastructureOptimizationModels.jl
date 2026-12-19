@@ -880,37 +880,21 @@ end
         end
     end
 
-    @testset "fuel consumption is skipped with a log, legacy store keeps it" begin
-        store = _test_decision_store()
-        key = IOM.ExpressionKey(IOM.FuelConsumptionExpression, MockComponentType)
-        store.expressions[key] = _test_executions(["g1", "g2"], 3)
-        @test IOM.should_write_resulting_value(key)
-        @test haskey(store.expressions, key)
-        dir = mktempdir()
-        @test_logs (:info, r"FuelConsumptionExpression") _test_write(dir, store, 2)
-        @test haskey(store.expressions, key)
-        metadata = IS.get_document(IS.open_outputs_reader(dir))
-        names =
-            [IS.get_entry_type(d) for d in IS.get_datasets(only(IS.get_models(metadata)))]
-        @test !any(occursin("Fuel", n) for n in names)
-        @test "TestVariableType" in names
-    end
-
-    @testset "approximation variables are left out, the store keeps them" begin
-        store = _test_decision_store()
-        key = IOM.VariableKey(IOM.SawtoothAuxVariable, MockComponentType, "x_sq")
-        store.variables[key] = _test_executions(["g1", "g2"], 3)
-        name = IOM.encode_key_as_string(key)
-        dir = mktempdir()
-        @test_logs (:info, Regex(name)) _test_write(dir, store, 2)
-        @test haskey(store.variables, key)
-        datasets = IS.get_datasets(
-            only(IS.get_models(IS.get_document(IS.open_outputs_reader(dir)))),
-        )
-        names = [IS.get_name(d) for d in datasets]
-        @test name ∉ names
-        @test !any(IS.get_entry_type(d) == "SawtoothAuxVariable" for d in datasets)
-        @test "TestVariableType__MockComponentType" in names
+    @testset "keys that write no dataset are skipped with a log, the store keeps them" begin
+        fuel = IOM.ExpressionKey(IOM.FuelConsumptionExpression, MockComponentType)
+        sawtooth = IOM.VariableKey(IOM.SawtoothAuxVariable, MockComponentType, "x_sq")
+        written =
+            ["TestVariableType2__MockComponentType", "TestVariableType__MockComponentType"]
+        for (field, key) in ((:expressions, fuel), (:variables, sawtooth))
+            store = _test_decision_store()
+            entries = IOM.get_data_field(store, field)
+            entries[key] = _test_executions(["g1", "g2"], 3)
+            dir = mktempdir()
+            pattern = (:info, Regex(IOM.encode_key_as_string(key)))
+            @test_logs pattern _test_write(dir, store, 2)
+            @test haskey(entries, key)
+            @test _dataset_names(IS.open_outputs_reader(dir)) == written
+        end
     end
 
     @testset "systems always declare the bundle" begin
