@@ -30,7 +30,7 @@ TimerOutputs = "a759f4b9-e2f1-59dc-863e-4aeb61b1ea8f"
 InfrastructureOutputSchemas = "4c5cfe00-742f-4387-a1ed-0db451bc13e6"
 
 [compat]
-CSV = "0.10.15"
+CSV = "1"
 DataFrames = "1"
 DataFramesMeta = "~0.15"
 DataStructures = "~0.18, ~0.19"
