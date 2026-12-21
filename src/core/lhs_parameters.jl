@@ -3,7 +3,7 @@
 #################################################################################
 
 """
-Whether `name` has a series row in the LHS parameter container `key`. Components without one
+Whether `name` has a series row in the LHS [`ParameterContainer`](@ref) `key`. Components without one
 contribute a fixed coefficient chosen by the formulation.
 """
 function has_lhs_parameter_component(

@@ -353,7 +353,7 @@ get_objective_expression(container::OptimizationContainer) = container.objective
 get_serialization_task(container::OptimizationContainer) = container.serialization_task
 
 """
-Return `true` if [`set_time_mapping!`](@ref) attached a time mapping to `container`.
+Return `true` if [`set_time_mapping!`](@ref) attached an [`AbstractTimeMapping`](@ref) to `container`.
 """
 has_time_mapping(container::OptimizationContainer) =
     _has_time_mapping(container.time_mapping)
@@ -1383,7 +1383,7 @@ end
     should_add_parameter(container, key) -> Bool
     should_add_parameter(container, key, devices, model) -> Bool
 
-Whether a build adds the parameter container `key`. A model that rebuilds every step (see
+Whether a build adds the [`ParameterContainer`](@ref) `key`. A model that rebuilds every step (see
 [`get_rebuild_model`](@ref)) keeps its parameter containers across rebuilds, with the values
 written for the current step (see [`reset_optimization_model!`](@ref)), so an existing
 container is reused rather than added again.
@@ -1408,8 +1408,8 @@ end
 """
     on_parameter_reused!(container, key, devices, model)
 
-Extension point called by [`should_add_parameter`](@ref) when a rebuild reuses the parameter
-container `key` instead of adding it. A method recomputes what a build derives from the
+Extension point called by [`should_add_parameter`](@ref) when a rebuild reuses the [`ParameterContainer`](@ref)
+`key` instead of adding it. A method recomputes what a build derives from the
 parameter, such as its multipliers, for `devices` under `model`. Default: no-op.
 """
 on_parameter_reused!(::OptimizationContainer, ::ParameterKey, devices, model) = nothing

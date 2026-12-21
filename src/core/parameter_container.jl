@@ -87,7 +87,7 @@ end
 
 """
 [`ParameterAttributes`](@ref) subtype for parameters whose values are fed from another
-model's optimization container entry identified by `attribute_key` (an
+model's [`OptimizationContainer`](@ref) entry identified by `attribute_key` (an
 [`OptimizationContainerKey`](@ref) of type `T`), along with the set of `affected_keys`.
 """
 struct VariableValueAttributes{T <: OptimizationContainerKey} <: ParameterAttributes

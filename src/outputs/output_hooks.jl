@@ -27,7 +27,7 @@ end
 The aggregate rows of an index position of a key: rows that are each a set of entities with
 no id of its own, such as a parallel branch group or a subnetwork. `axis` names the
 aggregate axis that holds them. `members` maps the label of each aggregate row to its member
-entities, one or more; the outputs file stores the id (`IS.get_id`) and the type name of
+entities, one or more; the outputs file stores the id (`InfrastructureSystems.get_id`) and the type name of
 each member.
 """
 struct AggregateRows
@@ -55,7 +55,7 @@ The part rows of an index position of a key: rows that each hold one part of an 
 as one winding of a three-winding transformer. `axis` names the label axis of the parts, and
 `labels` holds the label of every part, in order. `rows` maps the label of each part row to
 its entity and the index of its part in `labels`. The outputs file stores the id
-(`IS.get_id`), the type name, and the label (`IS.output_label`) of each entity.
+(`InfrastructureSystems.get_id`), the type name, and the label (`InfrastructureSystems.output_label`) of each entity.
 """
 struct PartRows
     axis::String

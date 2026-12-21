@@ -172,7 +172,7 @@ tightens lower bounds with an epigraph relaxation via `_tighten_lower_bounds!`.
 
 # Arguments
 - `config::DNMDTQuadConfig`: configuration with `depth` (binary discretization levels) and `epigraph_depth` (LP tightening depth; 0 to disable, default 3×depth)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -230,7 +230,7 @@ Stores results in a `QuadraticExpression` container.
 
 # Arguments
 - `config::DNMDTQuadConfig`: configuration with `depth` (binary discretization levels) and `epigraph_depth` (LP tightening depth; 0 to disable, default 3×depth)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -270,7 +270,7 @@ container. Optionally tightens lower bounds with an epigraph relaxation.
 
 # Arguments
 - `config::NMDTQuadConfig`: configuration with `depth` (binary discretization levels) and `epigraph_depth` (LP tightening depth; 0 to disable, default 3×depth)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -327,7 +327,7 @@ Stores results in a `QuadraticExpression` container.
 
 # Arguments
 - `config::NMDTQuadConfig`: configuration with `depth` (binary discretization levels) and `epigraph_depth` (LP tightening depth; 0 to disable, default 3×depth)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

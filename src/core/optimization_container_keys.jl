@@ -4,7 +4,7 @@ auxiliary variables, and initial conditions in an [`OptimizationContainer`](@ref
 
 Type parameters:
 - `T <: OptimizationKeyType`: entry type (e.g., a [`VariableType`](@ref) or [`ConstraintType`](@ref)).
-- `U <: InfrastructureSystems.InfrastructureSystemsType`: component type associated with the entry.
+- `U <: `[`InfrastructureSystems.InfrastructureSystemsType`](@extref): component type associated with the entry.
 """
 abstract type OptimizationContainerKey{
     T <: OptimizationKeyType,
@@ -48,7 +48,7 @@ struct AuxVarKey{T <: AuxVariableType, U <: InfrastructureSystemsType} <:
 end
 
 """
-Key indexing a parameter container in an [`OptimizationContainer`](@ref) by
+Key indexing a [`ParameterContainer`](@ref) in an [`OptimizationContainer`](@ref) by
 [`ParameterType`](@ref) `T`, component type `U`, and optional metadata string `meta`.
 """
 struct ParameterKey{T <: ParameterType, U <: InfrastructureSystemsType} <:

@@ -443,7 +443,7 @@ function serialize_optimization_model(model::AbstractOptimizationModel)
 end
 
 """
-Instantiate the template's network model from the template's branch and service models.
+Instantiate the template's [`NetworkModel`](@ref) from the template's branch and service models.
 
 Downstream packages implement
 `instantiate_network_model!(network_model, branch_models, service_models, number_of_steps, sys)`

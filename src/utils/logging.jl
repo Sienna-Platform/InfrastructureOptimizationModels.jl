@@ -14,7 +14,7 @@ Log group (`:BranchConstructor`) for branch model construction log messages.
 """
 const LOG_GROUP_BRANCH_CONSTRUCTIONS = :BranchConstructor
 """
-Log group (`:ServicesConstructor`) for service model construction log messages.
+Log group (`:ServicesConstructor`) for [`ServiceModel`](@ref) construction log messages.
 """
 const LOG_GROUP_SERVICE_CONSTUCTORS = :ServicesConstructor
 const LOG_GROUP_MODELS_VALIDATION = :ModelValidation
@@ -29,7 +29,7 @@ messages.
 """
 const LOG_GROUP_BUILD_INITIAL_CONDITIONS = :InitialConditionsBuild
 """
-Log group (`:NetworkConstructor`) for network model construction log messages.
+Log group (`:NetworkConstructor`) for [`NetworkModel`](@ref) construction log messages.
 """
 const LOG_GROUP_NETWORK_CONSTRUCTION = :NetworkConstructor
 const LOG_GROUP_MODEL_STORE = :ModelStore

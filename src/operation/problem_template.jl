@@ -1,13 +1,13 @@
 
 """
-Dictionary mapping component type names (`Symbol`) to [`DeviceModel`](@ref) instances in a
-problem template.
+Dictionary mapping component type names (`Symbol`) to [`DeviceModel`](@ref) instances in an
+[`AbstractProblemTemplate`](@ref).
 """
 const DevicesModelContainer = Dict{Symbol, DeviceModel}
 
 """
-Dictionary mapping service type names (`Symbol`) to [`ServiceModel`](@ref) instances in a
-problem template.
+Dictionary mapping service type names (`Symbol`) to [`ServiceModel`](@ref) instances in an
+[`AbstractProblemTemplate`](@ref).
 """
 const ServicesModelContainer = Dict{Symbol, ServiceModel}
 
@@ -105,7 +105,7 @@ function get_network_formulation(template::AbstractProblemTemplate)
 end
 
 """
-Return the HVDC network model configured for `template`, or `nothing` if not applicable.
+Return the HVDC [`NetworkModel`](@ref) configured for `template`, or `nothing` if not applicable.
 
 Downstream packages must implement this method for their concrete
 [`AbstractProblemTemplate`](@ref) subtype.
@@ -195,7 +195,7 @@ function set_network_model!(template::AbstractProblemTemplate, args...)
 end
 
 """
-Set the HVDC network model on `template`.
+Set the HVDC [`NetworkModel`](@ref) on `template`.
 
 Downstream packages must implement this method for their concrete
 [`AbstractProblemTemplate`](@ref) subtype.

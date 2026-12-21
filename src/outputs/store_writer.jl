@@ -1004,7 +1004,7 @@ function write_executions!(
     return
 end
 
-"Write one declared attachment of `model` into an HDF5 group. `IS.write_attachment!` calls it."
+"Write one declared attachment of `model` into an HDF5 group. `InfrastructureSystems.write_attachment!` calls it."
 struct OutputAttachmentWriter{M <: AbstractOptimizationModel} <: Function
     model::M
     attachment::IS.OutputAttachment

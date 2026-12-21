@@ -389,7 +389,7 @@ variable_cost(
 ) = 0.0
 
 """
-Extension point: get the initial condition type for a given constraint, device, and formulation.
+Extension point: get the [`InitialConditionType`](@ref) for a given constraint, device, and formulation.
 Concrete implementations in POM. Used for ramp constraints.
 """
 _get_initial_condition_type(
@@ -413,6 +413,6 @@ function update_container_parameter_values! end
 """
 Component type associated with network duals. Returns [`PowerSystems.ACBus`](@extref) when
 passed in `nothing`. Only called in a single spot in [`add_constraint_dual!`](@ref) for the
-network model.
+[`NetworkModel`](@ref).
 """
 function component_for_network_dual end
