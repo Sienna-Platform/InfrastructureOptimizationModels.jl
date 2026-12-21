@@ -343,7 +343,7 @@ Convert a `DenseAxisArray` containing components to an outputs `DataFrame` consu
   Otherwise, it will have the column `"time_index"`, representing the index of the time
   dimension.
 - `::Val{TableFormat.Value}`: Format of the table to create (see
-  [`InfrastructureSystems.TableFormat`](@extref)).
+  `InfrastructureSystems.TableFormat`).
   If it is `TableFormat.LONG`, the `DataFrame` will have the column `"name"`, and, if
   the data has three dimensions, `"name2"`.
   If it is `TableFormat.WIDE`, the `DataFrame` will have columns for each component. Wide

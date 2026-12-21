@@ -68,7 +68,7 @@ get_quadratic_cost_per_system_unit(
 
 """
 [`InfrastructureSystems.PiecewiseLinearData`](@extref) normalized to system base. x-coords
-(power) rescale as power values; y-coords (\$/h) are invariant under power-base changes.
+(power) rescale as power values; y-coords (`\$/h`) are invariant under power-base changes.
 """
 function get_piecewise_pointcurve_per_system_unit(
     cost_component::IS.PiecewiseLinearData,

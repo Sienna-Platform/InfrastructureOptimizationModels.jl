@@ -82,7 +82,7 @@ Parameter to define fuel cost time series
 struct FuelCostParameter <: ObjectiveFunctionParameter end
 
 """
-The expression an [`InfrastructureSystems.EnergyInputCurve`](@extref) fills with the energy
+The expression an `InfrastructureSystems.EnergyInputCurve` fills with the energy
 its device takes in: [`FuelConsumptionExpression`](@ref) for `FUEL`,
 [`HeatConsumptionExpression`](@ref) for `HEAT`.
 """
@@ -94,7 +94,7 @@ _energy_input_consumption_expression(::Val{IS.EnergyInputType.HEAT}) =
     HeatConsumptionExpression
 
 """
-The cost expression an [`InfrastructureSystems.EnergyInputCurve`](@extref) prices into:
+The cost expression an `InfrastructureSystems.EnergyInputCurve` prices into:
 [`FuelCostExpression`](@ref) for `FUEL`, [`HeatCostExpression`](@ref) for `HEAT`.
 """
 energy_input_cost_expression(curve::IS.EnergyInputCurve) =

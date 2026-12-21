@@ -545,7 +545,7 @@ is restored afterwards. A released model holds its JuMP model again after the re
 
 The model must have been built with `rebuild_model = true`, so that its retained parameters
 do not refer to the JuMP model that the reset empties; otherwise this throws an
-[`InfrastructureSystems.ConflictingInputsError`](@extref) before it changes the model. If
+`InfrastructureSystems.ConflictingInputsError` before it changes the model. If
 the build throws, the model's status is set to [`ModelBuildStatus`](@ref)`.FAILED` and the
 error is rethrown; a build that succeeds sets it to [`ModelBuildStatus`](@ref)`.BUILT`.
 """

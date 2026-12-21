@@ -198,7 +198,7 @@ struct CurtailmentCostExpression <: CostExpressions end
 
 """
 Heat input cost expression per device and time step (priced from a heat-based
-[`InfrastructureSystems.EnergyInputCurve`](@extref)), in natural currency units (USD).
+`InfrastructureSystems.EnergyInputCurve`), in natural currency units (USD).
 Automatically propagates into [`ProductionCostExpression`](@ref). Stored in an
 [`OptimizationContainer`](@ref) under an [`ExpressionKey`](@ref) as a `JuMP.QuadExpr`.
 """
@@ -206,7 +206,7 @@ struct HeatCostExpression <: ConstituentCostExpression end
 
 """
 Abstract supertype for energy input consumption [`ExpressionType`](@ref)s per device and
-time step, populated from an [`InfrastructureSystems.EnergyInputCurve`](@extref) in the
+time step, populated from an `InfrastructureSystems.EnergyInputCurve` in the
 natural energy input units of the curve. Stored in an [`OptimizationContainer`](@ref) under
 an [`ExpressionKey`](@ref).
 """
@@ -214,14 +214,14 @@ abstract type EnergyInputConsumptionExpression <: ExpressionType end
 
 """
 Fuel consumption expression per device and time step, populated from a fuel-based
-[`InfrastructureSystems.EnergyInputCurve`](@extref) in the natural energy input units of the
+`InfrastructureSystems.EnergyInputCurve` in the natural energy input units of the
 curve. Stored in an [`OptimizationContainer`](@ref) under an [`ExpressionKey`](@ref).
 """
 struct FuelConsumptionExpression <: EnergyInputConsumptionExpression end
 
 """
 Heat consumption expression per device and time step, populated from a heat-based
-[`InfrastructureSystems.EnergyInputCurve`](@extref) in the natural energy input units of the
+`InfrastructureSystems.EnergyInputCurve` in the natural energy input units of the
 curve. Stored in an [`OptimizationContainer`](@ref) under an [`ExpressionKey`](@ref).
 """
 struct HeatConsumptionExpression <: EnergyInputConsumptionExpression end

@@ -57,7 +57,7 @@ Establishes the model for a particular device specified by type. Uses the keywor
     N-1 contingencies to model when the formulation is security-constrained. `nothing`
     means no selection, so every outage in the system is modeled; a vector models exactly
     those outages, so an empty vector models none. The constructor stores
-    [`InfrastructureSystems.get_id`](@extref)`(outage)` of each entry, readable with [`get_selected_outage_ids`](@ref), so
+    `InfrastructureSystems.get_id(outage)` of each entry, readable with [`get_selected_outage_ids`](@ref), so
     each outage must already be attached to the system. Power-specific validation (e.g.
     checking that entries are [`PowerSystems.Outage`](@extref) subtypes) and the resolution of the selection
     into the model's `outages` field live in `PowerOperationsModels`. If `B` is not security-constrained, a non-empty value is

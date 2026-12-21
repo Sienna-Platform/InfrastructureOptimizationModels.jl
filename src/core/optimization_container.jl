@@ -170,7 +170,7 @@ time-series type `T`.
 - `global_normalization_constant::Float64`: Scaling factor dividing model quantities (e.g., system base power).
 - `system_uuid::Base.UUID`: UUID of the associated system.
 
-Throws [`InfrastructureSystems.ConflictingInputsError`](@extref) if both a custom `jump_model`
+Throws `InfrastructureSystems.ConflictingInputsError` if both a custom `jump_model`
 and `direct_mode_optimizer = true` in `settings` are provided.
 """
 function OptimizationContainer(
@@ -1192,7 +1192,7 @@ end
 
 """
 Return the variable container stored in `container` under [`VariableKey`](@ref) `key` (or
-under `VariableKey(T, U, meta)`). Throws [`InfrastructureSystems.InvalidValue`](@extref) if
+under `VariableKey(T, U, meta)`). Throws `InfrastructureSystems.InvalidValue` if
 not found.
 """
 get_variable(container::OptimizationContainer, key::VariableKey) =
@@ -1223,7 +1223,7 @@ end
 """
 Return the auxiliary variable container stored in `container` under [`AuxVarKey`](@ref)
 `key` (or under `AuxVarKey(T, U, meta)`). Throws
-[`InfrastructureSystems.InvalidValue`](@extref) if not found.
+`InfrastructureSystems.InvalidValue` if not found.
 """
 get_aux_variable(container::OptimizationContainer, key::AuxVarKey) =
     _get_entry(container, key)
@@ -1293,7 +1293,7 @@ end
 """
 Return the constraint container stored in `container` under [`ConstraintKey`](@ref) `key`
 (or under `ConstraintKey(T, U, meta)`). Throws
-[`InfrastructureSystems.InvalidValue`](@extref) if not found.
+`InfrastructureSystems.InvalidValue` if not found.
 """
 get_constraint(container::OptimizationContainer, key::ConstraintKey) =
     _get_entry(container, key)
@@ -1358,7 +1358,7 @@ values. Default `false`; `true` for [`LeftHandSideTimeSeriesParameter`](@ref).
 
 Such a parameter is stored as `Float64` (see [`get_param_eltype`](@ref)). Allocating one in a
 container built for recurrent solves while `rebuild_model` is off throws an
-[`InfrastructureSystems.ConflictingInputsError`](@extref): the formulation package sets
+`InfrastructureSystems.ConflictingInputsError`: the formulation package sets
 `rebuild_model = true` before the build, typically at template validation, so that every
 parameter and initial condition is allocated as a number.
 """
@@ -1496,7 +1496,7 @@ end
 """
 Return the [`ParameterContainer`](@ref) stored in `container` under [`ParameterKey`](@ref)
 `key` (or under `ParameterKey(T, U, meta)`). Throws
-[`InfrastructureSystems.InvalidValue`](@extref) if not found.
+`InfrastructureSystems.InvalidValue` if not found.
 """
 get_parameter(container::OptimizationContainer, key::ParameterKey) =
     _get_entry(container, key)
@@ -1680,7 +1680,7 @@ end
 """
 Return the expression container stored in `container` under [`ExpressionKey`](@ref) `key`
 (or under `ExpressionKey(T, U, meta)`). Throws
-[`InfrastructureSystems.InvalidValue`](@extref) if not found.
+`InfrastructureSystems.InvalidValue` if not found.
 """
 get_expression(container::OptimizationContainer, key::ExpressionKey) =
     _get_entry(container, key)
@@ -1756,7 +1756,7 @@ end
 """
 Return the vector of [`InitialCondition`](@ref) entries stored in `container` for
 [`InitialConditionType`](@ref) `T` and component type `D` (or for an `InitialConditionKey`).
-Throws [`InfrastructureSystems.InvalidValue`](@extref) if not found.
+Throws `InfrastructureSystems.InvalidValue` if not found.
 """
 get_initial_condition(
     container::OptimizationContainer, ::Type{T}, ::Type{D},

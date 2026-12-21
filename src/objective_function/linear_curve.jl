@@ -35,7 +35,7 @@ cost expression for an [`OptimizationContainer`](@ref) model.
   - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
   - `var_key::`[`VariableKey`](@ref) : the variable name
   - `component_name::String` : the `component_name` of the variable container
-  - `cost_component::`[`InfrastructureSystems.EnergyInputCurve`](@extref)`{`[`InfrastructureSystems.LinearCurve`](@extref)`}` : container for cost to be associated with variable
+  - `cost_component::InfrastructureSystems.EnergyInputCurve{`[`InfrastructureSystems.LinearCurve`](@extref)`}` : container for cost to be associated with variable
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,

@@ -94,7 +94,7 @@ that should be minimized).
 # Arguments
 - `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
-- `rate`: scalar cost rate (e.g., \$/MWh, \$/MMBTU)
+- `rate`: scalar cost rate (e.g., `\$/MWh`, `\$/MMBTU`)
 - `E`: target expression type (caller provides)
 - `C`: component type
 - `name`: component name
@@ -125,7 +125,7 @@ time-invariant part of the objective.
 # Arguments
 - `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
-- `rate`: scalar cost rate (e.g., \$/MWh, \$/MMBTU)
+- `rate`: scalar cost rate (e.g., `\$/MWh`, `\$/MMBTU`)
 - `E`: target expression type (caller provides, e.g., [`ProductionCostExpression`](@ref))
 - `C`: component type
 - `name`: component name
@@ -192,7 +192,7 @@ are regenerated each step; invariant terms stay constant.
 # Arguments
 - `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
-- `rate`: scalar cost rate (e.g., \$/MWh)
+- `rate`: scalar cost rate (e.g., `\$/MWh`)
 - `E`: target expression type (caller provides, e.g., [`ProductionCostExpression`](@ref))
 - `C`: component type
 - `name`: component name
@@ -226,7 +226,7 @@ objective for each time step.
 - `container`: the [`OptimizationContainer`](@ref)
 - `T`: variable type (caller provides)
 - `component`: the component (used for name and variable lookup)
-- `cost_term`: raw proportional cost (e.g., \$/MWh before normalization)
+- `cost_term`: raw proportional cost (e.g., `\$/MWh` before normalization)
 - `units_scaling_multiplier`: system base power in the power units of `cost_term`
 - `multiplier`: additional scalar (e.g., `objective_function_multiplier`, fuel cost)
 - `E`: target cost expression type (e.g., [`FuelCostExpression`](@ref), [`VOMCostExpression`](@ref)).

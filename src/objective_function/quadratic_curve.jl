@@ -213,7 +213,7 @@ linear cost term `sum(variable)*cost_data[2]`
 * `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
 * `var_key::`[`VariableKey`](@ref) : the variable name
 * `component_name::String` : the `component_name` of the variable container
-* `cost_component::`[`InfrastructureSystems.EnergyInputCurve`](@extref)`{`[`InfrastructureSystems.QuadraticCurve`](@extref)`}` : container for quadratic factors
+* `cost_component::InfrastructureSystems.EnergyInputCurve{`[`InfrastructureSystems.QuadraticCurve`](@extref)`}` : container for quadratic factors
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,

@@ -183,7 +183,7 @@ Creates piecewise linear cost function using a sum of variables and expression w
   - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
   - `var_key::`[`VariableKey`](@ref) : the variable name
   - `component_name::String` : the `component_name` of the variable container
-  - `cost_function::`[`InfrastructureSystems.EnergyInputCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}` : container for piecewise linear cost
+  - `cost_function::InfrastructureSystems.EnergyInputCurve{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}` : container for piecewise linear cost
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,

@@ -389,7 +389,7 @@ end
 Validate that `network_model` is compatible with the template's branch models, checking
 missing branch models (via [`requires_all_branch_models`](@ref)) and branch filtering
 support (via [`supports_branch_filtering`](@ref) and [`ignores_branch_filtering`](@ref)).
-Throws [`InfrastructureSystems.ConflictingInputsError`](@extref) on incompatible
+Throws `InfrastructureSystems.ConflictingInputsError` on incompatible
 configurations.
 """
 function validate_network_model(

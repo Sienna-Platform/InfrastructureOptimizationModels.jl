@@ -3,7 +3,7 @@
 
 Container for the outputs of an optimization problem, including variable values, dual values,
 parameter values, expression values, and optimizer statistics. Subtypes
-[`InfrastructureSystems.Outputs`](@extref).
+`InfrastructureSystems.Outputs`.
 
 This type stores all output data from solving an optimization problem and provides methods
 to read, export, and serialize the outputs. Instead of accessing the output dictionary
@@ -252,8 +252,8 @@ end
 
 """
 Return the `StepRange` of realized `Dates.DateTime` timestamps for an
-[`InfrastructureSystems.Outputs`](@extref) instance, optionally sliced by `start_time` and
-number of steps `len`. Throws [`InfrastructureSystems.InvalidValue`](@extref) if the
+`InfrastructureSystems.Outputs` instance, optionally sliced by `start_time` and
+number of steps `len`. Throws `InfrastructureSystems.InvalidValue` if the
 requested range falls outside the available outputs.
 """
 function get_realized_timestamps(
@@ -623,7 +623,7 @@ Return the values for the requested variable key for a problem.
 - `start_time::Dates.DateTime`: Start time of the requested outputs
 - `len::Int`: Number of time steps to return
 - `table_format::TableFormat.Value`: Format of the table to be returned (see
-  [`InfrastructureSystems.TableFormat`](@extref)). Default is `TableFormat.LONG`, where the
+  `InfrastructureSystems.TableFormat`). Default is `TableFormat.LONG`, where the
   columns are `DateTime`, `name`, and `value` when the data has two dimensions and
   `DateTime`, `name`, `name2`, and `value` when the data has three dimensions.
   Set to `TableFormat.WIDE` to pivot the names as columns.
@@ -669,7 +669,7 @@ type tuples.
   - `variables`: Vector of variable key specifications
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_variables(res::OptimizationProblemOutputs, variables; kwargs...)
     return read_variables(res, [VariableKey(x...) for x in variables]; kwargs...)
@@ -725,7 +725,7 @@ step length in hours (see `dual_scales_with_resolution`); these values do not.
     [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_dual(
     res::OptimizationProblemOutputs,
@@ -767,7 +767,7 @@ type tuples.
   - `duals`: Vector of dual key specifications
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_duals(res::OptimizationProblemOutputs, duals; kwargs...)
     return read_duals(res, [ConstraintKey(x...) for x in duals]; kwargs...)
@@ -820,7 +820,7 @@ Return the values for the requested parameter key for a problem.
     [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_parameter(
     res::OptimizationProblemOutputs,
@@ -862,7 +862,7 @@ type tuples.
   - `parameters`: Vector of parameter key specifications
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_parameters(res::OptimizationProblemOutputs, parameters; kwargs...)
     return read_parameters(res, [ParameterKey(x...) for x in parameters]; kwargs...)
@@ -917,7 +917,7 @@ Return the values for the requested auxiliary variable key for a problem.
     [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_aux_variable(
     res::OptimizationProblemOutputs,
@@ -959,7 +959,7 @@ type tuples.
   - `aux_variables`: Vector of auxiliary variable key specifications
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_aux_variables(res::OptimizationProblemOutputs, aux_variables; kwargs...)
     return read_aux_variables(res, [AuxVarKey(x...) for x in aux_variables]; kwargs...)
@@ -1015,7 +1015,7 @@ Return the values for the requested expression key for a problem.
     [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_expression(
     res::OptimizationProblemOutputs,
@@ -1057,7 +1057,7 @@ type tuples. When called without `expressions`, returns all stored expressions.
   - `expressions`: Vector of expression key specifications
   - `start_time::Dates.DateTime`: Initial time of the requested outputs
   - `len::Int`: Number of time steps to return
-  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
+  - `table_format`: `InfrastructureSystems.TableFormat` (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_expressions(res::OptimizationProblemOutputs; kwargs...)
     return read_expressions(res, collect(keys(res.expression_values)); kwargs...)
@@ -1132,7 +1132,7 @@ variables, expressions, and optimizer statistics.
 
 # Arguments
 
-  - `res::Outputs`: [`InfrastructureSystems.Outputs`](@extref) instance
+  - `res::Outputs`: `InfrastructureSystems.Outputs` instance
   - `save_path::AbstractString`: Path to save outputs (defaults to the outputs directory)
 """
 function export_realized_outputs(res::Outputs)
@@ -1181,7 +1181,7 @@ Save the optimizer statistics to CSV or JSON.
 
 # Arguments
 
-  - `res::Outputs`: [`OptimizationProblemOutputs`](@ref) (or [`InfrastructureSystems.Outputs`](@extref)) instance
+  - `res::Outputs`: [`OptimizationProblemOutputs`](@ref) (or `InfrastructureSystems.Outputs`) instance
   - `directory::AbstractString`: Target directory
   - `format = "csv"`: Output format, either `"csv"` or `"json"`
 """
