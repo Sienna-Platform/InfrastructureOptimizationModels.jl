@@ -1,5 +1,5 @@
 """
-Stores outputs data for one DecisionModel
+Stores output data and [`OptimizerStats`](@ref) for one [`DecisionModel`](@ref).
 """
 mutable struct DecisionModelStore <: AbstractModelStore
     # All DenseAxisArrays have axes (column names, row indexes)

@@ -27,8 +27,8 @@ Return the factor that turns a store value of an output key type into a value in
 its dataset's label: the label says m3, and the store holds km3, so the factor is 1e9. The
 outputs writer multiplies every value of the dataset by it (and divides a dual per model step
 by the step length in hours, see `dual_scales_with_resolution`). The model store,
-`read_variable`, `read_dual`, and the outputs that read the store keep the store values.
-There is no default: each key type that writes a dataset must define it, and
+[`read_variable`](@ref), [`read_dual`](@ref), and the outputs that read the store keep the
+store values. There is no default: each key type that writes a dataset must define it, and
 `check_output_traits` lists each written key type that does not.
 """
 function output_value_factor(::Type{T}) where {T <: OptimizationKeyType}
@@ -88,7 +88,7 @@ its dual is a cost per unit power per step. The outputs writer divides such a du
 step length in hours of the model's settings, so the outputs file holds a cost per unit
 energy at any resolution. A row that multiplies power by the step length, such as an energy
 balance, has a dual per unit energy already: return `false` for it. The model store,
-`read_dual`, and the outputs that read the store keep the raw JuMP dual.
+[`read_dual`](@ref), and the outputs that read the store keep the raw JuMP dual.
 
 There is no default: the package that defines a constraint type whose dual can be written
 must define it, and `check_output_traits` lists each written dual whose type does not.

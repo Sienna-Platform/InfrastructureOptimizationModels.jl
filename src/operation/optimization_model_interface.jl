@@ -5,6 +5,9 @@ isempty(model::AbstractOptimizationModel) =
     get_status(get_internal(model)) == ModelBuildStatus.EMPTY
 warm_start_enabled(model::AbstractOptimizationModel) =
     get_warm_start(get_optimization_container(model).settings)
+"""
+Return `true` if `model` was built for recurrent solves (e.g., within a simulation).
+"""
 built_for_recurrent_solves(model::AbstractOptimizationModel) =
     get_optimization_container(model).built_for_recurrent_solves
 get_constraints(model::AbstractOptimizationModel) =
@@ -13,6 +16,9 @@ get_execution_count(model::AbstractOptimizationModel) =
     get_execution_count(get_internal(model))
 get_executions(model::AbstractOptimizationModel) = get_executions(get_internal(model))
 get_initial_time(model::AbstractOptimizationModel) = get_initial_time(get_settings(model))
+"""
+Return the internal state struct (`ModelInternal`) of `model`.
+"""
 get_internal(model::AbstractOptimizationModel) = model.internal
 
 is_released(model::AbstractOptimizationModel) = is_released(get_internal(model))
@@ -36,6 +42,9 @@ function get_jump_model(model::AbstractOptimizationModel)
     return get_jump_model(get_container(get_internal(model)))
 end
 
+"""
+Return the name (`Symbol`) of `model`.
+"""
 get_name(model::AbstractOptimizationModel) = model.name
 get_store(model::AbstractOptimizationModel) = model.store
 is_synchronized(model::AbstractOptimizationModel) =
@@ -100,6 +109,9 @@ function set_sequence_uuid!(model::AbstractOptimizationModel, val)
 end
 get_status(model::AbstractOptimizationModel) = get_status(get_internal(model))
 get_system(model::AbstractOptimizationModel) = model.sys
+"""
+Return the [`AbstractProblemTemplate`](@ref) associated with `model`.
+"""
 get_template(model::AbstractOptimizationModel) = model.template
 
 """
@@ -363,12 +375,24 @@ divides a dual per model step by the step length in hours (see
 `dual_scales_with_resolution`); these values do not.
 """
 read_dual(model::AbstractOptimizationModel, key::ConstraintKey) = _read_outputs(model, key)
+"""
+Return the stored parameter values for `key` from `model` as a `DataFrame`.
+"""
 read_parameter(model::AbstractOptimizationModel, key::ParameterKey) =
     _read_outputs(model, key)
+"""
+Return the stored auxiliary variable values for `key` from `model` as a `DataFrame`.
+"""
 read_aux_variable(model::AbstractOptimizationModel, key::AuxVarKey) =
     _read_outputs(model, key)
+"""
+Return the stored variable values for `key` from `model` as a `DataFrame`.
+"""
 read_variable(model::AbstractOptimizationModel, key::VariableKey) =
     _read_outputs(model, key)
+"""
+Return the stored expression values for `key` from `model` as a `DataFrame`.
+"""
 read_expression(model::AbstractOptimizationModel, key::ExpressionKey) =
     _read_outputs(model, key)
 
@@ -377,6 +401,9 @@ function _read_outputs(model::AbstractOptimizationModel, key::OptimizationContai
     return to_outputs_dataframe(array, nothing, Val(TableFormat.LONG))
 end
 
+"""
+Return the [`OptimizerStats`](@ref) recorded in the store of `model` as a `DataFrame`.
+"""
 read_optimizer_stats(model::AbstractOptimizationModel) =
     read_optimizer_stats(get_store(model))
 
@@ -403,6 +430,10 @@ end
 
 const _JUMP_MODEL_FILENAME = "jump_model.json"
 
+"""
+Serialize the JuMP optimization model of `model` to `jump_model.json` in the model's output
+directory.
+"""
 function serialize_optimization_model(model::AbstractOptimizationModel)
     serialize_optimization_model(
         get_optimization_container(model),
@@ -451,6 +482,9 @@ function list_all_keys(x::AbstractOptimizationModel)
     )
 end
 
+"""
+Serialize the JuMP optimization model of `model` to `save_path` in MathOptFormat (JSON).
+"""
 function serialize_optimization_model(model::AbstractOptimizationModel, save_path::String)
     serialize_jump_optimization_model(
         get_jump_model(get_optimization_container(model)),
@@ -459,9 +493,18 @@ function serialize_optimization_model(model::AbstractOptimizationModel, save_pat
     return
 end
 
+"""
+Wait for any in-flight asynchronous model serialization task on `model` to finish.
+See also [`serialize_optimization_model`](@ref).
+"""
 wait_for_serialization!(model::AbstractOptimizationModel) =
     wait_for_serialization!(get_optimization_container(model))
 
+"""
+Serialize the JuMP optimization model of `model` to `save_path` using the
+[`OptimizationModelExportFormat`](@ref) specified by `fmt`. When multiple Julia threads are
+available, writing runs asynchronously; call [`wait_for_serialization!`](@ref) to synchronize.
+"""
 function serialize_optimization_model(
     model::AbstractOptimizationModel,
     save_path::String,
@@ -482,10 +525,12 @@ end
 """
     build_problem!(container, template, sys, catalog::ScheduleCatalog)
 
-Extension point: build the optimization problem described by `template` for the system `sys`
-into `container`, whose JuMP model is empty. `catalog` is the model's [`ScheduleCatalog`](@ref)
-of `sys`, so the build reads the schedules without scanning the system. Downstream packages
-add a method for their template and system types; [`rebuild_model!`](@ref) calls it.
+Extension point: build the optimization problem described by `template` (an
+[`AbstractProblemTemplate`](@ref)) for the system `sys` into `container` (an
+[`OptimizationContainer`](@ref)), whose JuMP model is empty. `catalog` is the model's
+[`ScheduleCatalog`](@ref) of `sys`, so the build reads the schedules without scanning the
+system. Downstream packages add a method for their template and system types;
+[`rebuild_model!`](@ref) calls it.
 """
 function build_problem! end
 
@@ -500,9 +545,9 @@ is restored afterwards. A released model holds its JuMP model again after the re
 
 The model must have been built with `rebuild_model = true`, so that its retained parameters
 do not refer to the JuMP model that the reset empties; otherwise this throws an
-`IS.ConflictingInputsError` before it changes the model. If the build throws, the model's
-status is set to `ModelBuildStatus.FAILED` and the error is rethrown; a build that succeeds
-sets it to `ModelBuildStatus.BUILT`.
+[`InfrastructureSystems.ConflictingInputsError`](@extref) before it changes the model. If
+the build throws, the model's status is set to [`ModelBuildStatus`](@ref)`.FAILED` and the
+error is rethrown; a build that succeeds sets it to [`ModelBuildStatus`](@ref)`.BUILT`.
 """
 function rebuild_model!(model::AbstractOptimizationModel; initial_time::Dates.DateTime)
     container = get_optimization_container(model)
@@ -540,11 +585,12 @@ end
 """
     update_model_parameters!(container, model, state)
 
-Extension point: refresh, once per model per simulation step, the parameters whose values
-come from the model itself (for example from its own system and the step's window) rather
-than from the simulation `state`. The simulation calls it before updating each parameter key
-with [`update_container_parameter_values!`](@ref); in the Sienna stack, PowerSimulations
-drives that loop. Default: no-op.
+Extension point: refresh, once per model per simulation step, the parameters in
+`container` (an [`OptimizationContainer`](@ref)) whose values come from `model` (an
+[`AbstractOptimizationModel`](@ref), for example from its own system and the step's window)
+rather than from the simulation `state`. The simulation calls it before updating each
+parameter key with [`update_container_parameter_values!`](@ref); in the Sienna stack,
+`PowerSimulations` drives that loop. Default: no-op.
 """
 update_model_parameters!(::OptimizationContainer, ::AbstractOptimizationModel, state) =
     nothing

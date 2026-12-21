@@ -1,10 +1,35 @@
 
+"""
+Dictionary mapping component type names (`Symbol`) to [`DeviceModel`](@ref) instances in a
+problem template.
+"""
 const DevicesModelContainer = Dict{Symbol, DeviceModel}
+
+"""
+Dictionary mapping service type names (`Symbol`) to [`ServiceModel`](@ref) instances in a
+problem template.
+"""
 const ServicesModelContainer = Dict{Symbol, ServiceModel}
 
+"""
+Abstract supertype for optimization problem templates that define the network, device,
+branch, and service formulations used to construct an [`AbstractOptimizationModel`](@ref).
+
+Downstream packages (such as `PowerOperationsModels`) define concrete subtypes and implement
+the template interface: [`get_device_models`](@ref), [`get_branch_models`](@ref),
+[`get_service_models`](@ref), [`get_network_model`](@ref), [`get_network_formulation`](@ref),
+[`set_device_model!`](@ref), [`set_service_model!`](@ref), [`set_network_model!`](@ref),
+[`finalize_template!`](@ref), and [`make_solve_context`](@ref).
+"""
 abstract type AbstractProblemTemplate end
 
 # Interface defaults — concrete implementations provided by downstream packages
+"""
+Return the [`DevicesModelContainer`](@ref) of device models registered in `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_device_models(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -15,6 +40,12 @@ function get_device_models(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Return the [`BranchModelContainer`](@ref) of branch models registered in `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_branch_models(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -25,6 +56,12 @@ function get_branch_models(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Return the [`ServicesModelContainer`](@ref) of service models registered in `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_service_models(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -35,6 +72,12 @@ function get_service_models(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Return the [`NetworkModel`](@ref) configured for `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_network_model(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -45,6 +88,12 @@ function get_network_model(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Return the network formulation type configured for `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_network_formulation(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -55,6 +104,12 @@ function get_network_formulation(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Return the HVDC network model configured for `template`, or `nothing` if not applicable.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_hvdc_network_model(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -68,8 +123,8 @@ end
 """
     get_evaluations(template::AbstractProblemTemplate) -> EvaluationContainer
 
-Return the evaluator configurations of `template`.
-Downstream packages implement it for their template type.
+Return the [`EvaluationContainer`](@ref) of evaluator configurations for `template`.
+Downstream packages implement it for their [`AbstractProblemTemplate`](@ref) subtype.
 """
 function get_evaluations(template::AbstractProblemTemplate)
     throw(
@@ -84,8 +139,8 @@ end
 """
     set_evaluations!(template::AbstractProblemTemplate, evaluations::EvaluationContainer)
 
-Replace the evaluator configurations of `template`.
-Downstream packages implement it for their template type.
+Replace the [`EvaluationContainer`](@ref) of evaluator configurations in `template`.
+Downstream packages implement it for their [`AbstractProblemTemplate`](@ref) subtype.
 """
 function set_evaluations!(template::AbstractProblemTemplate, ::EvaluationContainer)
     throw(
@@ -107,6 +162,12 @@ function get_component_types(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Return the underlying model associated with `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function get_model(template::AbstractProblemTemplate)
     throw(
         ArgumentError(
@@ -117,6 +178,12 @@ function get_model(template::AbstractProblemTemplate)
     )
 end
 
+"""
+Set the [`NetworkModel`](@ref) on `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function set_network_model!(template::AbstractProblemTemplate, args...)
     throw(
         ArgumentError(
@@ -127,6 +194,12 @@ function set_network_model!(template::AbstractProblemTemplate, args...)
     )
 end
 
+"""
+Set the HVDC network model on `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function set_hvdc_network_model!(template::AbstractProblemTemplate, args...)
     throw(
         ArgumentError(
@@ -137,6 +210,12 @@ function set_hvdc_network_model!(template::AbstractProblemTemplate, args...)
     )
 end
 
+"""
+Attach or update a [`DeviceModel`](@ref) in `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function set_device_model!(template::AbstractProblemTemplate, args...)
     throw(
         ArgumentError(
@@ -147,6 +226,12 @@ function set_device_model!(template::AbstractProblemTemplate, args...)
     )
 end
 
+"""
+Attach or update a [`ServiceModel`](@ref) in `template`.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function set_service_model!(template::AbstractProblemTemplate, args...)
     throw(
         ArgumentError(
@@ -157,6 +242,12 @@ function set_service_model!(template::AbstractProblemTemplate, args...)
     )
 end
 
+"""
+Finalize and validate `template` before constructing an optimization model.
+
+Downstream packages must implement this method for their concrete
+[`AbstractProblemTemplate`](@ref) subtype.
+"""
 function finalize_template!(template::AbstractProblemTemplate, args...)
     throw(
         ArgumentError(
@@ -172,7 +263,7 @@ end
 
 Make the [`AbstractSolveContext`](@ref) for one solve from `template`.
 `solve_model!` calls this function before each solve.
-Downstream packages must implement it for their template type.
+Downstream packages must implement it for their [`AbstractProblemTemplate`](@ref) subtype.
 """
 function make_solve_context(template::AbstractProblemTemplate)
     throw(
@@ -228,7 +319,7 @@ function _deepcopy_sharing_network_data(template::AbstractProblemTemplate)
 end
 
 """
-Return the set of device types whose formulation is FixedOutput (incompatible with
+Return the set of device types whose formulation is [`FixedOutput`](@ref) (incompatible with
 service provision).
 """
 function get_incompatible_devices(devices_template::Dict)
