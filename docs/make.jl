@@ -32,7 +32,7 @@ makedocs(
     format = Documenter.HTML(
         prettyurls = haskey(ENV, "GITHUB_ACTIONS"),
         size_threshold = nothing,),
-    sitename = "github.com/Sienna-Platform/InfrastructureOptimizationModels.jl",
+    sitename = "InfrastructureOptimizationModels.jl",
     authors = "Sienna-Platform",
     pages = Any[p for p in pages],
     draft = false,
