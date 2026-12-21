@@ -2,16 +2,17 @@
     mutable struct OptimizationProblemOutputs <: Outputs
 
 Container for the outputs of an optimization problem, including variable values, dual values,
-parameter values, expression values, and optimizer statistics.
+parameter values, expression values, and optimizer statistics. Subtypes
+[`InfrastructureSystems.Outputs`](@extref).
 
 This type stores all output data from solving an optimization problem and provides methods
 to read, export, and serialize the outputs. Instead of accessing the output dictionary
-fields directly, use the `read_foo` functions.
+fields directly, use the `read_*` functions.
 
 # Fields
 - `global_normalization_constant::Float64`: Global normalization constant (for example, the system base power in a power model) used for per-unit conversion
 - `timestamps::Vector{Dates.DateTime}`: Time stamps for each step in the outputs
-- `source_data::Union{Nothing, InfrastructureSystemsType}`: Reference to the source data (e.g., system)
+- `source_data::Union{Nothing, InfrastructureSystemsType}`: Reference to the source data (e.g., an [`InfrastructureSystems.InfrastructureSystemsType`](@extref) system)
 - `source_data_uuid::Base.UUID`: UUID of the source data for validation. Internal usage.
 - `aux_variable_values::Dict{AuxVarKey, DataFrame}`: Auxiliary variable outputs. See [`read_aux_variable`](@ref) and [`read_aux_variables`](@ref)
 - `variable_values::Dict{VariableKey, DataFrame}`: Decision variable outputs. See [`read_variable`](@ref) and [`read_variables`](@ref)
@@ -19,7 +20,7 @@ fields directly, use the `read_foo` functions.
 - `parameter_values::Dict{ParameterKey, DataFrame}`: Parameter outputs. See [`read_parameter`](@ref) and [`read_parameters`](@ref)
 - `expression_values::Dict{ExpressionKey, DataFrame}`: Expression outputs. See [`read_expression`](@ref) and [`read_expressions`](@ref)
 - `optimizer_stats::DataFrame`: Optimizer statistics for each solve
-- `optimization_container_metadata::OptimizationContainerMetadata`: Metadata about the optimization container. Internal usage.
+- `optimization_container_metadata::OptimizationContainerMetadata`: Metadata about the [`OptimizationContainer`](@ref). Internal usage.
 - `model_type::String`: Type of optimization model. Internal usage.
 - `outputs_dir::String`: Directory where outputs are stored
 - `output_dir::String`: Directory for exported output
@@ -77,35 +78,124 @@ function OptimizationProblemOutputs(
     )
 end
 
+"""
+Return the [`AuxVarKey`](@ref)s for all auxiliary variables stored in `res`.
+"""
 list_aux_variable_keys(res::OptimizationProblemOutputs) =
     collect(keys(res.aux_variable_values))
+
+"""
+Return the string-encoded names of all auxiliary variables stored in `res`.
+"""
 list_aux_variable_names(res::OptimizationProblemOutputs) =
     encode_keys_as_strings(keys(res.aux_variable_values))
+
+"""
+Return the [`VariableKey`](@ref)s for all decision variables stored in `res`.
+"""
 list_variable_keys(res::OptimizationProblemOutputs) = collect(keys(res.variable_values))
+
+"""
+Return the string-encoded names of all decision variables stored in `res`.
+"""
 list_variable_names(res::OptimizationProblemOutputs) =
     encode_keys_as_strings(keys(res.variable_values))
+
+"""
+Return the [`ParameterKey`](@ref)s for all parameters stored in `res`.
+"""
 list_parameter_keys(res::OptimizationProblemOutputs) = collect(keys(res.parameter_values))
+
+"""
+Return the string-encoded names of all parameters stored in `res`.
+"""
 list_parameter_names(res::OptimizationProblemOutputs) =
     encode_keys_as_strings(keys(res.parameter_values))
+
+"""
+Return the [`ConstraintKey`](@ref)s for all duals stored in `res`.
+"""
 list_dual_keys(res::OptimizationProblemOutputs) = collect(keys(res.dual_values))
+
+"""
+Return the string-encoded names of all duals stored in `res`.
+"""
 list_dual_names(res::OptimizationProblemOutputs) =
     encode_keys_as_strings(keys(res.dual_values))
+
+"""
+Return the [`ExpressionKey`](@ref)s for all expressions stored in `res`.
+"""
 list_expression_keys(res::OptimizationProblemOutputs) = collect(keys(res.expression_values))
+
+"""
+Return the string-encoded names of all expressions stored in `res`.
+"""
 list_expression_names(res::OptimizationProblemOutputs) =
     encode_keys_as_strings(keys(res.expression_values))
+
+"""
+Return the vector of `Dates.DateTime` timestamps for each time step in `res`.
+"""
 get_timestamps(res::OptimizationProblemOutputs) = res.timestamps
+
+"""
+Return the global normalization constant (e.g., system base power) stored in `res` for
+per-unit conversion.
+"""
 get_global_normalization_constant(res::OptimizationProblemOutputs) =
     res.global_normalization_constant
+
+"""
+Return the dictionary mapping [`ConstraintKey`](@ref)s to raw dual `DataFrame`s stored in
+`res`. Prefer [`read_dual`](@ref) and [`read_duals`](@ref) for timestamp-joined outputs.
+"""
 get_dual_values(res::OptimizationProblemOutputs) = res.dual_values
+
+"""
+Return the dictionary mapping [`ExpressionKey`](@ref)s to raw expression `DataFrame`s
+stored in `res`. Prefer [`read_expression`](@ref) and [`read_expressions`](@ref) for
+timestamp-joined outputs.
+"""
 get_expression_values(res::OptimizationProblemOutputs) = res.expression_values
+
+"""
+Return the dictionary mapping [`VariableKey`](@ref)s to raw variable `DataFrame`s stored in
+`res`. Prefer [`read_variable`](@ref) and [`read_variables`](@ref) for timestamp-joined
+outputs.
+"""
 get_variable_values(res::OptimizationProblemOutputs) = res.variable_values
+
+"""
+Return the dictionary mapping [`AuxVarKey`](@ref)s to raw auxiliary variable `DataFrame`s
+stored in `res`. Prefer [`read_aux_variable`](@ref) and [`read_aux_variables`](@ref) for
+timestamp-joined outputs.
+"""
 get_aux_variable_values(res::OptimizationProblemOutputs) = res.aux_variable_values
 get_total_cost(res::OptimizationProblemOutputs) = get_objective_value(res)
+
+"""
+Return the `DataFrame` of optimizer statistics recorded for `res`.
+"""
 get_optimizer_stats(res::OptimizationProblemOutputs) = res.optimizer_stats
+
+"""
+Return the dictionary mapping [`ParameterKey`](@ref)s to raw parameter `DataFrame`s stored
+in `res`. Prefer [`read_parameter`](@ref) and [`read_parameters`](@ref) for
+timestamp-joined outputs.
+"""
 get_parameter_values(res::OptimizationProblemOutputs) = res.parameter_values
+
+"""
+Return the source data ([`InfrastructureSystems.InfrastructureSystemsType`](@extref) or
+`nothing`) attached to `res`.
+"""
 get_source_data(res::OptimizationProblemOutputs) = res.source_data
 # `get_system` is the power-domain name for the same data; keep the alias here so callers
 # holding an `OptimizationProblemOutputs` need not know which of the two to reach for.
+"""
+Return the source system attached to `res`. Alias for [`get_source_data`](@ref).
+"""
 get_system(res::OptimizationProblemOutputs) = get_source_data(res)
 
 """
@@ -130,10 +220,19 @@ get_output_values(x::OptimizationProblemOutputs, ::ExpressionKey) = x.expression
 get_output_values(x::OptimizationProblemOutputs, ::ParameterKey) = x.parameter_values
 get_output_values(x::OptimizationProblemOutputs, ::VariableKey) = x.variable_values
 
+"""
+Return the objective value recorded in `res`'s optimizer statistics for the given `execution`
+index (defaults to `1`).
+"""
 function get_objective_value(res::OptimizationProblemOutputs, execution = 1)
     return res.optimizer_stats[execution, :objective_value]
 end
 
+"""
+Return the time step resolution between consecutive timestamps in `res`, or `nothing` if
+`res` has fewer than two timestamps. Warns and returns the first resolution if multiple
+resolutions are present.
+"""
 function get_resolution(res::OptimizationProblemOutputs)
     # Method return the resolution between timestamps.
     # If multiple resolutions are present it returns the first observed.
@@ -151,6 +250,12 @@ function get_resolution(res::OptimizationProblemOutputs)
     return
 end
 
+"""
+Return the `StepRange` of realized `Dates.DateTime` timestamps for an
+[`InfrastructureSystems.Outputs`](@extref) instance, optionally sliced by `start_time` and
+number of steps `len`. Throws [`InfrastructureSystems.InvalidValue`](@extref) if the
+requested range falls outside the available outputs.
+"""
 function get_realized_timestamps(
     res::IS.Outputs;
     start_time::Union{Nothing, Dates.DateTime} = nothing,
@@ -249,7 +354,10 @@ function export_output(::Type{CSV.File}, filename, df::DataFrame)
 end
 
 """
-Exports all outputs from the operations problem.
+Export outputs from an [`OptimizationProblemOutputs`](@ref) instance to CSV files under its
+configured output directory. When called without an
+[`OptimizationProblemOutputsExport`](@ref) specification, exports all variables, auxiliary
+variables, duals, parameters, and optimizer statistics.
 """
 function export_outputs(outputs::OptimizationProblemOutputs; kwargs...)
     exports = OptimizationProblemOutputsExport(
@@ -318,10 +426,14 @@ function _validate_keys(existing_keys, output_keys)
     return
 end
 
+"""
+Return the `DataFrame` of optimizer statistics stored in `res`.
+"""
 read_optimizer_stats(res::OptimizationProblemOutputs) = res.optimizer_stats
 
 """
-Set the system in the outputs instance.
+Set the source data ([`InfrastructureSystems.InfrastructureSystemsType`](@extref)) in an
+[`OptimizationProblemOutputs`](@ref) instance.
 
 Does not verify that `source` produced these outputs: the only identity IOM records is
 `source_data_uuid`, and resolving it for a domain system is the caller's job. Callers that
@@ -339,11 +451,12 @@ const _PROBLEM_OUTPUTS_FILENAME = "problem_outputs.bin"
 
 # TODO test this in IS
 """
-Serialize the outputs to a binary file.
+Serialize the [`OptimizationProblemOutputs`](@ref) to a binary file in `directory`.
 
 It is recommended that `directory` be the directory that contains a serialized
-AbstractOptimizationModel. That will allow automatic deserialization of the PowerSystems.System.
-The `OptimizationProblemOutputs` instance can be deserialized with `OptimizationProblemOutputs(directory)`.
+[`AbstractOptimizationModel`](@ref). That will allow automatic deserialization of the
+[`PowerSystems.System`](@extref). The [`OptimizationProblemOutputs`](@ref) instance can be
+deserialized with `OptimizationProblemOutputs(directory)`.
 """
 function serialize_outputs(res::OptimizationProblemOutputs, directory::AbstractString)
     mkpath(directory)
@@ -354,8 +467,9 @@ function serialize_outputs(res::OptimizationProblemOutputs, directory::AbstractS
 end
 
 """
-Construct a OptimizationProblemOutputs instance from a serialized directory. It is up to the
-user or a higher-level package to set the source data using [`set_source_data!`](@ref).
+Construct an [`OptimizationProblemOutputs`](@ref) instance from a serialized directory. It
+is up to the user or a higher-level package to set the source data using
+[`set_source_data!`](@ref).
 """
 function OptimizationProblemOutputs(directory::AbstractString)
     filename = joinpath(directory, _PROBLEM_OUTPUTS_FILENAME)
@@ -499,20 +613,20 @@ end
 
 """
 Return the values for the requested variable key for a problem.
-Accepts a vector of keys for the return of the values.
 
 # Arguments
 
-- `res::OptimizationProblemOutputs`: Optimization problem outputs
-- `variable::Tuple{Type{<:VariableType}, Type{<:IS.InfrastructureSystemsComponent}`: Tuple with variable type
-  and device type for the desired outputs
+- `res::OptimizationProblemOutputs`: [`OptimizationProblemOutputs`](@ref) instance
+- `args...`: Key specification — a [`VariableKey`](@ref), an encoded key string, or a
+  [`VariableType`](@ref) and
+  [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
 - `start_time::Dates.DateTime`: Start time of the requested outputs
-- `len::Int`: length of outputs
-- `table_format::TableFormat.Value`: Format of the table to be returned. Default is
-  `TableFormat.LONG` where the columns are `DateTime`, `name`, and `value` when the data
-  has two dimensions and `DateTime`, `name`, `name2`, and `value` when the data has three
-  dimensions.
-  Set to it `TableFormat.WIDE` to pivot the names as columns.
+- `len::Int`: Number of time steps to return
+- `table_format::TableFormat.Value`: Format of the table to be returned (see
+  [`InfrastructureSystems.TableFormat`](@extref)). Default is `TableFormat.LONG`, where the
+  columns are `DateTime`, `name`, and `value` when the data has two dimensions and
+  `DateTime`, `name`, `name2`, and `value` when the data has three dimensions.
+  Set to `TableFormat.WIDE` to pivot the names as columns.
   Note: `TableFormat.WIDE` is not supported when the data has more than two dimensions.
 """
 function read_variable(
@@ -546,13 +660,16 @@ end
 
 """
 Return the values for the requested variable keys for a problem.
-Accepts a vector of keys for the return of the values.
+Accepts a vector of [`VariableKey`](@ref)s, encoded key strings, or
+([`VariableType`](@ref), [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
+type tuples.
 
 # Arguments
 
-  - `variables::Vector{Tuple{Type{<:VariableType}, Type{<:IS.InfrastructureSystemsComponent}}` : Tuple with variable type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `variables`: Vector of variable key specifications
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_variables(res::OptimizationProblemOutputs, variables; kwargs...)
     return read_variables(res, [VariableKey(x...) for x in variables]; kwargs...)
@@ -597,15 +714,18 @@ end
 
 """
 Return the values for the requested dual key for a problem.
-Accepts a vector of keys for the return of the values.
 The values are the raw JuMP duals. The outputs file divides a dual per model step by the
 step length in hours (see `dual_scales_with_resolution`); these values do not.
 
 # Arguments
 
-  - `dual::Tuple{Type{<:ConstraintType}, Type{<:IS.InfrastructureSystemsComponent}` : Tuple with dual type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `res::OptimizationProblemOutputs`: [`OptimizationProblemOutputs`](@ref) instance
+  - `args...`: Key specification — a [`ConstraintKey`](@ref), an encoded key string, or a
+    [`ConstraintType`](@ref) and
+    [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_dual(
     res::OptimizationProblemOutputs,
@@ -638,13 +758,16 @@ end
 
 """
 Return the values for the requested dual keys for a problem.
-Accepts a vector of keys for the return of the values.
+Accepts a vector of [`ConstraintKey`](@ref)s, encoded key strings, or
+([`ConstraintType`](@ref), [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
+type tuples.
 
 # Arguments
 
-  - `duals::Vector{Tuple{Type{<:ConstraintType}, Type{<:IS.InfrastructureSystemsComponent}}` : Tuple with dual type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `duals`: Vector of dual key specifications
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_duals(res::OptimizationProblemOutputs, duals; kwargs...)
     return read_duals(res, [ConstraintKey(x...) for x in duals]; kwargs...)
@@ -688,13 +811,16 @@ end
 
 """
 Return the values for the requested parameter key for a problem.
-Accepts a vector of keys for the return of the values.
 
 # Arguments
 
-  - `parameter::Tuple{Type{<:ParameterType}, Type{<:IS.InfrastructureSystemsComponent}` : Tuple with parameter type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `res::OptimizationProblemOutputs`: [`OptimizationProblemOutputs`](@ref) instance
+  - `args...`: Key specification — a [`ParameterKey`](@ref), an encoded key string, or a
+    [`ParameterType`](@ref) and
+    [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_parameter(
     res::OptimizationProblemOutputs,
@@ -727,13 +853,16 @@ end
 
 """
 Return the values for the requested parameter keys for a problem.
-Accepts a vector of keys for the return of the values.
+Accepts a vector of [`ParameterKey`](@ref)s, encoded key strings, or
+([`ParameterType`](@ref), [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
+type tuples.
 
 # Arguments
 
-  - `parameters::Vector{Tuple{Type{<:ParameterType}, Type{<:IS.InfrastructureSystemsComponent}}` : Tuple with parameter type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `parameters`: Vector of parameter key specifications
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_parameters(res::OptimizationProblemOutputs, parameters; kwargs...)
     return read_parameters(res, [ParameterKey(x...) for x in parameters]; kwargs...)
@@ -778,14 +907,17 @@ function read_parameters(res::Outputs; kwargs...)
 end
 
 """
-Return the values for the requested aux_variable key for a problem.
-Accepts a vector of keys for the return of the values.
+Return the values for the requested auxiliary variable key for a problem.
 
 # Arguments
 
-  - `aux_variable::Tuple{Type{<:AuxVariableType}, Type{<:IS.InfrastructureSystemsComponent}` : Tuple with aux_variable type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `res::OptimizationProblemOutputs`: [`OptimizationProblemOutputs`](@ref) instance
+  - `args...`: Key specification — an [`AuxVarKey`](@ref), an encoded key string, or an
+    [`AuxVariableType`](@ref) and
+    [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_aux_variable(
     res::OptimizationProblemOutputs,
@@ -817,14 +949,17 @@ function read_aux_variable(
 end
 
 """
-Return the values for the requested aux_variable keys for a problem.
-Accepts a vector of keys for the return of the values.
+Return the values for the requested auxiliary variable keys for a problem.
+Accepts a vector of [`AuxVarKey`](@ref)s, encoded key strings, or
+([`AuxVariableType`](@ref), [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
+type tuples.
 
 # Arguments
 
-  - `aux_variables::Vector{Tuple{Type{<:AuxVariableType}, Type{<:IS.InfrastructureSystemsComponent}}` : Tuple with aux_variable type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `aux_variables`: Vector of auxiliary variable key specifications
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_aux_variables(res::OptimizationProblemOutputs, aux_variables; kwargs...)
     return read_aux_variables(res, [AuxVarKey(x...) for x in aux_variables]; kwargs...)
@@ -871,13 +1006,16 @@ end
 
 """
 Return the values for the requested expression key for a problem.
-Accepts a vector of keys for the return of the values.
 
 # Arguments
 
-  - `expression::Tuple{Type{<:ExpressionType}, Type{<:IS.InfrastructureSystemsComponent}` : Tuple with expression type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `res::OptimizationProblemOutputs`: [`OptimizationProblemOutputs`](@ref) instance
+  - `args...`: Key specification — an [`ExpressionKey`](@ref), an encoded key string, or an
+    [`ExpressionType`](@ref) and
+    [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) type pair
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_expression(
     res::OptimizationProblemOutputs,
@@ -910,13 +1048,16 @@ end
 
 """
 Return the values for the requested expression keys for a problem.
-Accepts a vector of keys for the return of the values.
+Accepts a vector of [`ExpressionKey`](@ref)s, encoded key strings, or
+([`ExpressionType`](@ref), [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
+type tuples. When called without `expressions`, returns all stored expressions.
 
 # Arguments
 
-  - `expressions::Vector{Tuple{Type{<:ExpressionType}, Type{<:IS.InfrastructureSystemsComponent}}` : Tuple with expression type and device type for the desired outputs
-  - `start_time::Dates.DateTime` : initial time of the requested outputs
-  - `len::Int`: length of outputs
+  - `expressions`: Vector of expression key specifications
+  - `start_time::Dates.DateTime`: Initial time of the requested outputs
+  - `len::Int`: Number of time steps to return
+  - `table_format`: [`InfrastructureSystems.TableFormat`](@extref) (`TableFormat.LONG` or `TableFormat.WIDE`)
 """
 function read_expressions(res::OptimizationProblemOutputs; kwargs...)
     return read_expressions(res, collect(keys(res.expression_values)); kwargs...)
@@ -986,13 +1127,13 @@ function read_outputs_with_keys(
 end
 
 """
-Save the realized outputs to CSV files for all variables, paramaters, duals, auxiliary variables,
-expressions, and optimizer statistics.
+Save the realized outputs to CSV files for all variables, parameters, duals, auxiliary
+variables, expressions, and optimizer statistics.
 
 # Arguments
 
-  - `res::Outputs`: Outputs
-  - `save_path::AbstractString` : path to save outputs (defaults to simulation path)
+  - `res::Outputs`: [`InfrastructureSystems.Outputs`](@extref) instance
+  - `save_path::AbstractString`: Path to save outputs (defaults to the outputs directory)
 """
 function export_realized_outputs(res::Outputs)
     save_path = mkpath(joinpath(get_output_dir(res), "export"))
@@ -1036,13 +1177,13 @@ function export_realized_outputs(
 end
 
 """
-Save the optimizer statistics to CSV or JSON
+Save the optimizer statistics to CSV or JSON.
 
 # Arguments
 
-  - `res::OptimizationProblemOutputs`: Outputs
-  - `directory::AbstractString` : target directory
-  - `format = "CSV"` : can be "csv" or "json
+  - `res::Outputs`: [`OptimizationProblemOutputs`](@ref) (or [`InfrastructureSystems.Outputs`](@extref)) instance
+  - `directory::AbstractString`: Target directory
+  - `format = "csv"`: Output format, either `"csv"` or `"json"`
 """
 function export_optimizer_stats(
     res::Outputs,
