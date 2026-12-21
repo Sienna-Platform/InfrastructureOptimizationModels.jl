@@ -138,7 +138,7 @@ end
         variable_type::Type{<:VariableType},
         devices,
         model::DeviceModel,
-        network_model::AbstractNetworkContainer,
+        network_model::AbstractNetworkModel,
     )
 
 Add device variables to system-wide expression.
@@ -150,7 +150,7 @@ function add_to_expression!(
     variable_type::Type{<:VariableType},
     devices,
     model::DeviceModel,
-    network_model::AbstractNetworkContainer,
+    network_model::AbstractNetworkModel,
 )
     error(
         "add_to_expression! not implemented for expression_type=$expression_type, variable_type=$variable_type, device_type=$(typeof(devices.values[1]))",

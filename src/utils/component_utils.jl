@@ -15,7 +15,7 @@ _to_is_resolution(resolution::Dates.Millisecond) =
     resolution == UNSET_RESOLUTION ? nothing : resolution
 
 function get_available_components(
-    model::AbstractNetworkContainer,
+    model::AbstractNetworkModel,
     ::Type{T},
     sys::IS.InfrastructureSystemsContainer,
 ) where {T <: IS.InfrastructureSystemsComponent}
