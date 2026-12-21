@@ -52,23 +52,23 @@ Establishes the NetworkModel for a given AC network formulation type.
 
 # Accepted keyword arguments
 - `use_slacks::Bool` = false
-    Adds slack buses to the network modeling.
+  Adds slack buses to the network modeling.
 - `slack_penalty::Real` = `BALANCE_SLACK_COST`
-    Objective cost of one unit of balance slack per hour, applied when `use_slacks` is `true`.
-    Must be finite and nonnegative.
+  Objective cost of one unit of balance slack per hour, applied when `use_slacks` is `true`.
+  Must be finite and nonnegative.
 - `network_source::AbstractNetworkSource` = `DefaultNetworkSource()`
-    Declares which network the model is built on and how it is reduced. The default
-    builds it from the system with no reductions. Concrete sources (a reduction
-    specification, a prebuilt matrix, a prebuilt factorization core) live in the
-    matrix-aware downstream package.
+  Declares which network the model is built on and how it is reduced. The default
+  builds it from the system with no reductions. Concrete sources (a reduction
+  specification, a prebuilt matrix, a prebuilt factorization core) live in the
+  matrix-aware downstream package.
 - `irreducible_components::IS.ComponentSelector` = `IS.make_selector()`
-    Selects the components whose buses the network reduction must keep, in addition to
-    the buses that the template keeps. The matrix-aware downstream package resolves the
-    selector to bus numbers. The default selects no component.
+  Selects the components whose buses the network reduction must keep, in addition to
+  the buses that the template keeps. The matrix-aware downstream package resolves the
+  selector to bus numbers. The default selects no component.
 - `duals::Vector{DataType}` = Vector{DataType}()
-    Constraint types for which duals should be recorded.
+  Constraint types for which duals should be recorded.
 - `attributes::Dict{String, Any}` = Dict{String, Any}()
-    Free-form options for the network model. Read them with `get_attribute`.
+  Free-form options for the network model. Read them with `get_attribute`.
 
 # Notes
 - `network_data` holds every matrix and the reduction data derived from
@@ -77,11 +77,16 @@ Establishes the NetworkModel for a given AC network formulation type.
   fields managed by the model.
 - `subsystem` can be set after construction via `set_subsystem!(model, id)`.
 
-# Examples (concrete types like PTDFPowerModel, CopperPlatePowerModel are defined in PowerSimulations)
-# nw = NetworkModel(PTDFPowerModel;
-#                   network_source = NetworkReductionSpec(RadialReduction()))
-#
-# nw2 = NetworkModel(CopperPlatePowerModel)
+# Examples
+```julia
+# Concrete network formulation types (e.g. PTDFPowerModel, CopperPlatePowerModel)
+# are defined in downstream packages such as PowerOperationsModels.
+nw = NetworkModel(
+    PTDFPowerModel;
+    network_source = NetworkReductionSpec(RadialReduction()),
+)
+nw2 = NetworkModel(CopperPlatePowerModel)
+```
 """
 mutable struct NetworkModel{T <: AbstractNetworkModel}
     use_slacks::Bool

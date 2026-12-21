@@ -19,8 +19,8 @@ enable passing values between operation models at simulation time.
 
 # Arguments
 
--`::Type{D}`: Power System Service Type
--`::Type{B}`: Abstract Service Formulation
+- `::Type{D}`: Power System Service Type
+- `::Type{B}`: Abstract Service Formulation
 
 # Accepted Key Words
 
@@ -29,7 +29,9 @@ enable passing values between operation models at simulation time.
 
 # Example
 
+```julia
 reserves = ServiceModel(PSY.VariableReserve{PSY.ReserveUp}, RangeReserve)
+```
 """
 mutable struct ServiceModel{D <: IS.InfrastructureSystemsComponent, B}
     # Heterogeneous by design: concrete Vector of the abstract type, not a UnionAll field.
