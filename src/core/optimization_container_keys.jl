@@ -1,3 +1,11 @@
+"""
+Abstract supertype for keys indexing variables, constraints, parameters, expressions,
+auxiliary variables, and initial conditions in an [`OptimizationContainer`](@ref).
+
+Type parameters:
+- `T <: OptimizationKeyType`: entry type (e.g., a [`VariableType`](@ref) or [`ConstraintType`](@ref)).
+- `U <: InfrastructureSystems.InfrastructureSystemsType`: component type associated with the entry.
+"""
 abstract type OptimizationContainerKey{
     T <: OptimizationKeyType,
     U <: InfrastructureSystemsType,
@@ -12,21 +20,37 @@ abstract type OptimizationContainerKey{
 get_first_dimension_output_column_name(::OptimizationContainerKey) = "name"
 get_second_dimension_output_column_name(::OptimizationContainerKey) = "name2"
 
+"""
+Key indexing a variable container in an [`OptimizationContainer`](@ref) by
+[`VariableType`](@ref) `T`, component type `U`, and optional metadata string `meta`.
+"""
 struct VariableKey{T <: VariableType, U <: InfrastructureSystemsType} <:
        OptimizationContainerKey{T, U}
     meta::String
 end
 
+"""
+Key indexing a constraint container in an [`OptimizationContainer`](@ref) by
+[`ConstraintType`](@ref) `T`, component type `U`, and optional metadata string `meta`.
+"""
 struct ConstraintKey{T <: ConstraintType, U <: InfrastructureSystemsType} <:
        OptimizationContainerKey{T, U}
     meta::String
 end
 
+"""
+Key indexing an auxiliary variable container in an [`OptimizationContainer`](@ref) by
+[`AuxVariableType`](@ref) `T`, component type `U`, and optional metadata string `meta`.
+"""
 struct AuxVarKey{T <: AuxVariableType, U <: InfrastructureSystemsType} <:
        OptimizationContainerKey{T, U}
     meta::String
 end
 
+"""
+Key indexing a parameter container in an [`OptimizationContainer`](@ref) by
+[`ParameterType`](@ref) `T`, component type `U`, and optional metadata string `meta`.
+"""
 struct ParameterKey{T <: ParameterType, U <: InfrastructureSystemsType} <:
        OptimizationContainerKey{T, U}
     meta::String
@@ -37,14 +61,25 @@ struct InitialConditionKey{T <: InitialConditionType, U <: InfrastructureSystems
     meta::String
 end
 
+"""
+Key indexing an expression container in an [`OptimizationContainer`](@ref) by
+[`ExpressionType`](@ref) `T`, component type `U`, and optional metadata string `meta`.
+"""
 struct ExpressionKey{T <: ExpressionType, U <: InfrastructureSystemsType} <:
        OptimizationContainerKey{T, U}
     meta::String
 end
 
+"""
+Return the entry type parameter `T` of an [`OptimizationContainerKey`](@ref).
+"""
 get_entry_type(
     ::OptimizationContainerKey{T, <:InfrastructureSystemsType},
 ) where {T <: OptimizationKeyType} = T
+
+"""
+Return the component type parameter `U` of an [`OptimizationContainerKey`](@ref).
+"""
 get_component_type(
     ::OptimizationContainerKey{<:OptimizationKeyType, U},
 ) where {U <: InfrastructureSystemsType} = U
