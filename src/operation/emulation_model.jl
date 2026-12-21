@@ -1,3 +1,35 @@
+"""
+    EmulationModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
+
+A single-step optimization model (`horizon == resolution`) that emulates real-time operation
+against realized [`InfrastructureSystems.SingleTimeSeries`](@extref) data from an
+[`InfrastructureSystems.InfrastructureSystemsContainer`](@extref), for example a
+[`PowerSystems.System`](@extref).
+
+Unlike a [`DecisionModel`](@ref), which optimizes over a multi-period forecast, an
+`EmulationModel` solves one time step at a time with no look-ahead. In a simulation it
+advances the system state between decision steps. It receives setpoints or commitments from
+upstream [`DecisionModel`](@ref)s through feedforwards and records realized outputs at each
+step.
+
+# Key Components
+- `template`: an [`AbstractProblemTemplate`](@ref) that defines the [`NetworkModel`](@ref),
+  [`DeviceModel`](@ref)s, and [`ServiceModel`](@ref)s for the single-step problem.
+- `sys`: the system container that supplies components and realized
+  [`InfrastructureSystems.SingleTimeSeries`](@extref) data.
+- `internal`: holds the [`OptimizationContainer`](@ref), configured with
+  `horizon == resolution` and recurrent-solve parameter updates, and the [`Settings`](@ref).
+- `store`: the [`EmulationModelStore`](@ref), which records the realized trajectory step by step.
+
+# Problem Type Parameter `M`
+`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream
+packages such as `PowerOperationsModels` define concrete subtypes of
+[`AbstractOptimizationProblem`](@ref), supply convenience constructors, and extend
+[`finalize_template!`](@ref) and [`validate_time_series!`](@ref).
+
+See also [`DecisionModel`](@ref) for multi-period look-ahead optimization, and
+[`Settings`](@ref) for the solver and model keyword arguments.
+"""
 mutable struct EmulationModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
     name::Symbol
     template::AbstractProblemTemplate
@@ -18,11 +50,14 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Settings-taking constructor — finalizes the template, builds the
-`OptimizationContainer` with single-time-series data, and validates time
-series. Both `finalize_template!` and `validate_time_series!` are extension
-points implemented by downstream packages for their concrete template/model
-types.
+Construct an [`EmulationModel`](@ref) from an explicit [`Settings`](@ref) object. Finalizes
+the template, builds the [`OptimizationContainer`](@ref) with
+[`InfrastructureSystems.SingleTimeSeries`](@extref) data, and validates time series. Both
+[`finalize_template!`](@ref) and [`validate_time_series!`](@ref) are extension points
+implemented by downstream packages for their concrete [`AbstractProblemTemplate`](@ref) and
+model types.
+
+See [`EmulationModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function EmulationModel{M}(
     template::AbstractProblemTemplate,
@@ -69,9 +104,11 @@ end
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         kwargs...) where {M<:AbstractOptimizationProblem}
 
-Kwargs constructor — builds a `Settings` (with `horizon == resolution`, since
-emulation models solve one step at a time) and delegates to the Settings-taking
-constructor.
+Construct an [`EmulationModel`](@ref) from keyword arguments. Builds a [`Settings`](@ref)
+instance (with `horizon == resolution`, since emulation models solve one step at a time) and
+delegates to the `Settings`-taking [`EmulationModel`](@ref) constructor.
+
+See [`EmulationModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function EmulationModel{M}(
     template::AbstractProblemTemplate,
@@ -138,7 +175,8 @@ end
     EmulationModel(::Type{M}, template, sys, jump_model=nothing; kwargs...)
         where {M <: AbstractOptimizationProblem}
 
-Type-first dispatch variant.
+Type-first dispatch variant of [`EmulationModel`](@ref) that delegates to the kwargs
+constructor for problem type `M`.
 """
 function EmulationModel(
     ::Type{M},

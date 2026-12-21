@@ -25,14 +25,14 @@ end
         settings::Settings,
     ) where {M <: AbstractOptimizationProblem} -> Type{<:IS.TimeSeriesData}
 
-Extension point called by the `DecisionModel{M}` constructor before the
-`OptimizationContainer` is built. Prepares the time series in `sys` for a problem of
+Extension point called by the [`DecisionModel`](@ref) constructor before the
+[`OptimizationContainer`](@ref) is built. Prepares the time series in `sys` for a problem of
 type `M` and returns the time series type the container reads.
 
-The default transforms `SingleTimeSeries` into `DeterministicSingleTimeSeries` when the
-settings call for it (see `auto_transform_time_series!`) and returns the system's
-deterministic forecast type. Downstream packages can add their own methods that are
-specific to their problem type.
+The default transforms [`InfrastructureSystems.SingleTimeSeries`](@extref) into
+[`InfrastructureSystems.DeterministicSingleTimeSeries`](@extref) when the settings call for
+it (see `auto_transform_time_series!`) and returns the system's deterministic forecast type.
+Downstream packages can add their own methods that are specific to their problem type.
 """
 function prepare_time_series!(
     ::Type{<:AbstractOptimizationProblem},
@@ -43,6 +43,39 @@ function prepare_time_series!(
     return get_deterministic_time_series_type(sys)
 end
 
+"""
+    DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
+
+A multi-period look-ahead optimization model that solves an operational decision problem
+(such as unit commitment or economic dispatch) over a finite `horizon`, using forecast time
+series from an [`InfrastructureSystems.InfrastructureSystemsContainer`](@extref), for example
+a [`PowerSystems.System`](@extref).
+
+A `DecisionModel` can be built and solved once for a single horizon. It can also run
+repeatedly in a rolling-horizon simulation, advancing by `interval` between solves and
+passing results to downstream models through feedforwards.
+
+# Key Components
+- `template`: an [`AbstractProblemTemplate`](@ref) that defines the [`NetworkModel`](@ref),
+  [`DeviceModel`](@ref)s, and [`ServiceModel`](@ref)s for the mathematical formulation.
+- `sys`: the system container that supplies components and deterministic forecast time
+  series ([`InfrastructureSystems.Deterministic`](@extref) or
+  [`InfrastructureSystems.DeterministicSingleTimeSeries`](@extref)).
+- `internal`: holds the [`OptimizationContainer`](@ref) (JuMP model, variables, constraints,
+  parameters, and expressions), the [`Settings`](@ref), and the build status.
+- `store`: the [`DecisionModelStore`](@ref), which holds outputs for each execution step.
+
+# Problem Type Parameter `M`
+`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream
+packages such as `PowerOperationsModels` define concrete subtypes of
+[`AbstractOptimizationProblem`](@ref). They also supply defaulting constructors that fill in
+`global_normalization_constant` and `system_uuid`, and they extend the lifecycle hooks
+[`prepare_time_series!`](@ref), [`finalize_template!`](@ref), and
+[`validate_time_series!`](@ref).
+
+See also [`EmulationModel`](@ref) for single-step execution against realized data, and
+[`Settings`](@ref) for the solver and horizon keyword arguments.
+"""
 mutable struct DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
     name::Symbol
     template::AbstractProblemTemplate
@@ -63,10 +96,14 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Settings-taking constructor — prepares time series, builds the `OptimizationContainer`,
-finalizes the template, and validates time series. `prepare_time_series!`,
-`finalize_template!`, and `validate_time_series!` are extension points: downstream
-packages provide methods for their problem, `AbstractProblemTemplate`, and model types.
+Construct a [`DecisionModel`](@ref) from an explicit [`Settings`](@ref) object. Prepares
+time series, builds the [`OptimizationContainer`](@ref), finalizes the template, and
+validates time series. [`prepare_time_series!`](@ref), [`finalize_template!`](@ref), and
+[`validate_time_series!`](@ref) are extension points: downstream packages provide methods
+for their [`AbstractOptimizationProblem`](@ref), [`AbstractProblemTemplate`](@ref), and
+model types.
+
+See [`DecisionModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function DecisionModel{M}(
     template::AbstractProblemTemplate,
@@ -115,9 +152,11 @@ end
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         kwargs...) where {M<:AbstractOptimizationProblem}
 
-Kwargs constructor — accepts horizon/resolution/interval and all the standard
-solver/model settings, builds a `Settings`, and delegates to the
-settings-taking constructor.
+Construct a [`DecisionModel`](@ref) from keyword arguments. Accepts `horizon`, `resolution`,
+`interval`, and standard solver/model options, builds a [`Settings`](@ref) instance, and
+delegates to the `Settings`-taking [`DecisionModel`](@ref) constructor.
+
+See [`DecisionModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function DecisionModel{M}(
     template::AbstractProblemTemplate,
@@ -191,7 +230,8 @@ end
     DecisionModel(::Type{M}, template, sys, jump_model=nothing; kwargs...)
         where {M <: AbstractOptimizationProblem}
 
-Type-first dispatch variant.
+Type-first dispatch variant of [`DecisionModel`](@ref) that delegates to the kwargs
+constructor for problem type `M`.
 """
 function DecisionModel(
     ::Type{M},
