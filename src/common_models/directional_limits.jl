@@ -2,7 +2,17 @@
 Direction of flow on a two-terminal component, relative to its from and to terminals.
 """
 abstract type FlowDirection end
+
+"""
+[`FlowDirection`](@ref) singleton for flow from the `from` terminal to the `to` terminal,
+stored with constraint meta `"ft"`.
+"""
 struct FromTo <: FlowDirection end
+
+"""
+[`FlowDirection`](@ref) singleton for flow from the `to` terminal to the `from` terminal,
+stored with constraint meta `"tf"`.
+"""
 struct ToFrom <: FlowDirection end
 
 """Meta tag for a directional constraint container ("ft" or "tf")."""

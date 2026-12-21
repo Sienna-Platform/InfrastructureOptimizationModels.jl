@@ -25,6 +25,11 @@
 ##################################################
 
 # might belong in POM, but here for now.
+"""
+Abstract [`ParameterType`](@ref) for parameters whose values are populated from another
+container's variable or auxiliary-variable values (e.g., feedforward parameters). Allocated
+via [`add_variable_value_parameter_container!`](@ref).
+"""
 abstract type VariableValueParameter <: ParameterType end
 """
 Parameter to define unit commitment status updated from the system state
@@ -72,6 +77,16 @@ function _sos_status(
     return SOSStatusVariable.NO_VARIABLE
 end
 
+"""
+Determine the [`SOSStatusVariable`](@ref) mode (`NO_VARIABLE`, `PARAMETER`, or `VARIABLE`)
+used to normalize piecewise linear lambda variables for `component` under formulation `V`
+in `container`.
+
+Returns `SOSStatusVariable.NO_VARIABLE` when [`skip_proportional_cost`](@ref)`(component)` is
+`true` or for service formulations, `SOSStatusVariable.PARAMETER` when `container` holds an
+[`OnStatusParameter`](@ref) for `T`, and `SOSStatusVariable.VARIABLE` when both
+[`uses_commitment_variables`](@ref)`(T)` and `uses_commitment_formulation(V)` are `true`.
+"""
 function _get_sos_value(
     container::OptimizationContainer,
     ::Type{V},
@@ -161,14 +176,14 @@ The on status of `component` at step `t` under device formulation `F`:
   - the component status (see [`get_component_statuses`](@ref)) for a component that is
     always committed (see [`skip_proportional_cost`](@ref)), which is committed whenever it
     is active;
-  - otherwise the `OnStatusParameter` value scaled by the component status when the
+  - otherwise the [`OnStatusParameter`](@ref) value scaled by the component status when the
     container holds that parameter;
   - otherwise the commitment variable `on_var_type` when the formulation commits the
     component, and the component status when it does not.
 
 This is the precedence of the piecewise linear cost rows. With `commitment_first = true`, a
 formulation that commits the component reads its own commitment variable even when the
-container also holds an `OnStatusParameter`; the parameter then serves only formulations
+container also holds an [`OnStatusParameter`](@ref); the parameter then serves only formulations
 without a commitment variable.
 
 Returns a `Float64`, a JuMP variable or parameter, or an affine expression.
@@ -201,7 +216,7 @@ Implement the standard constraints for PWL variables. That is:
 where ``on_t`` is the on status of [`get_on_status`](@ref): the commitment, or the component
 status for an always-committed component (`must_run = true`).
 
-For compact form (PowerAboveMinimumVariable), use `_add_pwl_constraint_compact!` instead.
+For compact form ([`PowerAboveMinimumVariable`](@ref)), use `_add_pwl_constraint_compact!` instead.
 """
 function _add_pwl_constraint_standard!(
     container::OptimizationContainer,
@@ -358,7 +373,7 @@ Add PWL linking constraint: power variable equals weighted sum of breakpoints.
     P[name, t] == Σ δ[i] * breakpoint[i]
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `K`: constraint type (caller provides)
 - `C`: component type
 - `name`: component name
@@ -404,7 +419,7 @@ Add PWL normalization constraint: delta variables sum to on_status.
     Σ δ[i] == on_status
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `K`: constraint type (caller provides)
 - `C`: component type
 - `name`: component name
@@ -447,7 +462,7 @@ end
 Add SOS2 constraint for PWL variables (required for non-convex curves).
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `C`: component type
 - `name`: component name
 - `t`: time period
@@ -486,7 +501,7 @@ second call for the same `name`, `t` and `meta` throws.
 
 # Arguments
 
-  - `container::OptimizationContainer`: the optimization container
+  - `container::`[`OptimizationContainer`](@ref): the optimization container
   - `::Type{C}`: the component type the rows are keyed on
   - `name::String`: the component name
   - `t::Int`: the time step
@@ -546,7 +561,7 @@ end
 
 """
 Add the PWL linking and normalization rows at every time step. The variable type selects the
-form: `PowerAboveMinimumVariable` holds the output above `P_min`, so its rows add `P_min_t·on_t`
+form: [`PowerAboveMinimumVariable`](@ref) holds the output above `P_min`, so its rows add `P_min_t·on_t`
 with the per-step minimum from [`get_pwl_anchor_points`](@ref).
 """
 function _add_pwl_linking!(

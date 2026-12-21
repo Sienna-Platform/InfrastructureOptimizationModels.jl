@@ -55,11 +55,11 @@ end
 """
 Add PWL cost terms using the **lambda (convex combination) formulation**.
 
-Given a `PiecewisePointCurve` with breakpoints ``(P_i, C_i)``, this function:
+Given an [`InfrastructureSystems.PiecewisePointCurve`](@extref) with breakpoints ``(P_i, C_i)``, this function:
 
 1. Creates lambda variables ``\\lambda_i \\in [0, 1]`` at each breakpoint via `add_pwl_variables_lambda!`.
 2. Adds linking and normalization constraints via `_add_pwl_linking!`. For
-   `PowerAboveMinimumVariable` the linking row is ``P^{min}_t u_t + \\hat{p}_t = \\sum_i \\lambda_i P_i``,
+   [`PowerAboveMinimumVariable`](@ref) the linking row is ``P^{min}_t u_t + \\hat{p}_t = \\sum_i \\lambda_i P_i``,
    where ``u_t`` is the on status of [`get_on_status`](@ref) (the commitment, scaled by or
    replaced with the component status) and ``P^{min}_t`` comes from
    [`get_pwl_anchor_points`](@ref).
@@ -138,10 +138,10 @@ Creates piecewise linear cost function using a sum of variables and expression w
 
 # Arguments
 
-  - container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-  - var_key::VariableKey: The variable name
-  - component_name::String: The component_name of the variable container
-  - cost_function::IS.CostCurve{IS.PiecewisePointCurve}: container for piecewise linear cost
+  - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+  - `var_key::`[`VariableKey`](@ref) : the variable name
+  - `component_name::String` : the `component_name` of the variable container
+  - `cost_function::`[`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}` : container for piecewise linear cost
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
@@ -177,11 +177,13 @@ end
 
 """
 Creates piecewise linear cost function using a sum of variables and expression with sign and time step included.
+
 # Arguments
-  - container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-  - var_key::VariableKey: The variable name
-  - component_name::String: The component_name of the variable container
-  - cost_function::IS.EnergyInputCurve{IS.PiecewisePointCurve}: container for piecewise linear cost
+
+  - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+  - `var_key::`[`VariableKey`](@ref) : the variable name
+  - `component_name::String` : the `component_name` of the variable container
+  - `cost_function::`[`InfrastructureSystems.EnergyInputCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}` : container for piecewise linear cost
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
@@ -249,10 +251,10 @@ Creates piecewise linear cost function using a sum of variables and expression w
 
 # Arguments
 
-  - container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-  - var_key::VariableKey: The variable name
-  - component_name::String: The component_name of the variable container
-  - cost_function::Union{IS.CostCurve{IS.PiecewiseIncrementalCurve}, IS.CostCurve{IS.PiecewiseAverageCurve}}: container for piecewise linear cost
+  - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+  - `var_key::`[`VariableKey`](@ref) : the variable name
+  - `component_name::String` : the `component_name` of the variable container
+  - `cost_function::Union{`[`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseIncrementalCurve`](@extref)`}, `[`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseAverageCurve`](@extref)`}}` : container for piecewise linear cost
 """
 _rebuild_with_value_curve(c::IS.CostCurve, vc) =
     IS.CostCurve(; value_curve = vc, power_units = IS.get_power_units(c))

@@ -34,6 +34,10 @@ objective_function_multiplier(::Type{<:VariableType}, ::Type{<:AbstractDeviceFor
 #### ActivePowerVariable Cost ####
 ##################################
 
+"""
+Add variable costs for `devices` to the objective in `container` for variable type `U` under
+device formulation `V`. Delegates each device to [`add_variable_cost_per_device!`](@ref).
+"""
 function add_variable_cost!(
     container::OptimizationContainer,
     ::Type{U},
@@ -78,8 +82,9 @@ Parameter to define fuel cost time series
 struct FuelCostParameter <: ObjectiveFunctionParameter end
 
 """
-The expression an `IS.EnergyInputCurve` fills with the energy its device takes in:
-`FuelConsumptionExpression` for `FUEL`, `HeatConsumptionExpression` for `HEAT`.
+The expression an [`InfrastructureSystems.EnergyInputCurve`](@extref) fills with the energy
+its device takes in: [`FuelConsumptionExpression`](@ref) for `FUEL`,
+[`HeatConsumptionExpression`](@ref) for `HEAT`.
 """
 energy_input_consumption_expression(curve::IS.EnergyInputCurve) =
     _energy_input_consumption_expression(Val(IS.get_energy_input_type(curve)))
@@ -89,8 +94,8 @@ _energy_input_consumption_expression(::Val{IS.EnergyInputType.HEAT}) =
     HeatConsumptionExpression
 
 """
-The cost expression an `IS.EnergyInputCurve` prices into: `FuelCostExpression` for `FUEL`,
-`HeatCostExpression` for `HEAT`.
+The cost expression an [`InfrastructureSystems.EnergyInputCurve`](@extref) prices into:
+[`FuelCostExpression`](@ref) for `FUEL`, [`HeatCostExpression`](@ref) for `HEAT`.
 """
 energy_input_cost_expression(curve::IS.EnergyInputCurve) =
     _energy_input_cost_expression(Val(IS.get_energy_input_type(curve)))
@@ -140,6 +145,16 @@ function _add_time_varying_fuel_variable_cost!(
 end
 
 # FIXME only called in POM, device specific code.
+"""
+Return the constant no-load ([`OnVariable`](@ref)) cost term in `\$/h` from `cost_function`.
+
+Returns the constant term (y-intercept) for
+[`InfrastructureSystems.LinearCurve`](@extref) and
+[`InfrastructureSystems.QuadraticCurve`](@extref) cost curves, and `0.0` for
+[`InfrastructureSystems.PiecewisePointCurve`](@extref) and
+[`InfrastructureSystems.PiecewiseIncrementalCurve`](@extref) (where the no-load cost is
+carried by the curve points or input-at-min).
+"""
 function _onvar_cost(::IS.CostCurve{IS.PiecewisePointCurve})
     # OnVariableCost is included in the Point itself for PiecewisePointCurve
     return 0.0

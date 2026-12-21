@@ -30,11 +30,11 @@ _pwl_key_label(key::Tuple) = join(key, ", ")
 Create PWL delta variables for a component at a given time period.
 
 Creates `n_points` variables with specified bounds. Each variable is keyed
-with `get_pwl_block_key(sense, name, k, t)`.
+with [`get_pwl_block_key`](@ref)`(sense, name, k, t)`.
 
 # Arguments
 - `sense`: the piecewise linear cost sense that selects the keys
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `V`: variable type for the delta variables (caller provides)
 - `C`: component type
 - `name`: component name
@@ -126,8 +126,8 @@ Add block PWL constraints: linking constraint and per-block upper bounds.
     δ[k] <= breakpoints[k+1] - breakpoints[k]   for each k
 
 # Arguments
-- `sense`: the piecewise linear cost sense. `get_pwl_link_key` gives the key of the
-   linking row and `get_pwl_block_key` gives the key of each width row.
+- `sense`: the piecewise linear cost sense. [`get_pwl_link_key`](@ref) gives the key of the
+   linking row and [`get_pwl_block_key`](@ref) gives the key of each width row.
 - `jump_model`: the JuMP model
 - `con_container`: constraint container to store the linking constraint
 - `width_container`: sparse constraint container to store each per-block width row

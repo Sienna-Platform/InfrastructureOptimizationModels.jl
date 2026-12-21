@@ -1,6 +1,6 @@
 """
-Extension point: Add parameters to the optimization container.
-Concrete implementations are in PowerOperationsModels.
+Extension point: Add parameters to the [`OptimizationContainer`](@ref).
+Concrete implementations are in `PowerOperationsModels`.
 """
 function add_parameters!(
     ::OptimizationContainer,
@@ -77,7 +77,7 @@ get_variable_upper_bound(
 ) = nothing
 
 """
-Extension point: whether `add_variables!` creates no variable for this device. A skipped
+Extension point: whether [`add_variables!`](@ref) creates no variable for this device. A skipped
 device is left off the variable container's axis.
 """
 skip_variable(::Type{<:VariableType}, ::IS.InfrastructureSystemsComponent, ::Type) = false
@@ -250,7 +250,7 @@ function calculate_aux_variable_value! end
 
 """
 Extension point: Check if an auxiliary variable type is produced by an external
-evaluator (see `AbstractEvaluator`). Default: false. Override in POM for
+evaluator (see [`AbstractEvaluator`](@ref)). Default: false. Override in `PowerOperationsModels` for
 evaluator-bound aux variable subtypes.
 
 Each aux variable of such a type must also be bound to the one evaluator that produces it
@@ -263,7 +263,7 @@ is_from_evaluator(::Type{<:AuxVariableType}) = false
 
 Extension point: add the aux variables that the evaluator registered under `T` produces,
 and bind each one with [`bind_aux_variable!`](@ref).
-The domain package calls it after it stores `data` with `add_evaluation_data!`.
+The domain package calls it after it stores `data` with [`add_evaluation_data!`](@ref).
 Each evaluation data type must implement it.
 """
 function add_evaluator_aux_variables!(
@@ -343,8 +343,9 @@ end
 """
 Per-step minimum and maximum bounds of `device` for the constraint `T`, as two vectors over
 the time steps. The default repeats [`get_min_max_bounds`](@ref) at every step. A formulation
-whose bounds change by step implements this method. `fill_slacked_range_constraints!` still
-reads the static [`get_min_max_bounds`](@ref) (branch ratings only), so it has no per-step bounds.
+whose bounds change by step implements this method. [`fill_slacked_range_constraints!`](@ref)
+still reads the static [`get_min_max_bounds`](@ref) (branch ratings only), so it has no
+per-step bounds.
 """
 function get_min_max_bound_values(
     container::OptimizationContainer,
@@ -400,9 +401,9 @@ _get_initial_condition_type(
 """
     update_container_parameter_values!(optimization_container, model, key, input)
 
-Update parameter values in the optimization container from the given input data.
+Update parameter values in the [`OptimizationContainer`](@ref) from the given input data.
 This is an extension point — concrete implementations should be defined in
-PowerOperationsModels (or PowerSimulations for simulation-specific variants).
+`PowerOperationsModels` (or `PowerSimulations` for simulation-specific variants).
 
 The simulation calls it for each parameter key of a model at every step, after
 [`update_model_parameters!`](@ref).
@@ -410,7 +411,8 @@ The simulation calls it for each parameter key of a model at every step, after
 function update_container_parameter_values! end
 
 """
-Component type associated with network duals. Returns ACBus when passed in `nothing`.
-Only called in a single spot in `add_constraint_dual!` for the network model.
+Component type associated with network duals. Returns [`PowerSystems.ACBus`](@extref) when
+passed in `nothing`. Only called in a single spot in [`add_constraint_dual!`](@ref) for the
+network model.
 """
 function component_for_network_dual end

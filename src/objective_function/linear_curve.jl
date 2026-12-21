@@ -1,12 +1,13 @@
 """
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
+Adds to the cost function cost terms for sum of variables with common factor to be used for
+cost expression for an [`OptimizationContainer`](@ref) model.
 
 # Arguments
 
-  - container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-  - var_key::VariableKey: The variable name
-  - component_name::String: The component_name of the variable container
-  - cost_component::IS.CostCurve{IS.LinearCurve} : container for cost to be associated with variable
+  - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+  - `var_key::`[`VariableKey`](@ref) : the variable name
+  - `component_name::String` : the `component_name` of the variable container
+  - `cost_component::`[`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.LinearCurve`](@extref)`}` : container for cost to be associated with variable
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
@@ -26,14 +27,15 @@ function add_variable_cost_to_objective!(
 end
 
 """
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
+Adds to the cost function cost terms for sum of variables with common factor to be used for
+cost expression for an [`OptimizationContainer`](@ref) model.
 
 # Arguments
 
-  - container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-  - var_key::VariableKey: The variable name
-  - component_name::String: The component_name of the variable container
-  - cost_component::IS.EnergyInputCurve{IS.LinearCurve} : container for cost to be associated with variable
+  - `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+  - `var_key::`[`VariableKey`](@ref) : the variable name
+  - `component_name::String` : the `component_name` of the variable container
+  - `cost_component::`[`InfrastructureSystems.EnergyInputCurve`](@extref)`{`[`InfrastructureSystems.LinearCurve`](@extref)`}` : container for cost to be associated with variable
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,

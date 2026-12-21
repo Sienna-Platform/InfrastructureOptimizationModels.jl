@@ -58,8 +58,9 @@ _propagate_to_production_cost!(
 
 """
 Add a time-variant cost to expression `S` of `component_name` at `time_period`, and to
-`ProductionCostExpression` when `S` is a constituent. Unlike `add_cost_to_expression!`, the
-term is logged, so the reset before an in-place update removes it.
+[`ProductionCostExpression`](@ref) when `S` is a constituent. Unlike
+[`add_cost_to_expression!`](@ref), the term is logged, so the reset before an in-place update
+removes it.
 """
 function add_variant_cost_to_expression!(
     container::OptimizationContainer,
@@ -84,14 +85,14 @@ end
 Add cost term to a target expression (no objective hook).
 
 Computes `cost = quantity * rate`, adds it to expression `E` for component `C` at
-time `t` if that expression exists, and propagates into `ProductionCostExpression`
-when `E <: ConstituentCostExpression`. Use this when the caller wants to record
+time `t` if that expression exists, and propagates into [`ProductionCostExpression`](@ref)
+when `E <: `[`ConstituentCostExpression`](@ref). Use this when the caller wants to record
 the cost in an expression container without adding to the JuMP objective (e.g.,
 fuel consumption, where the term is a downstream quantity rather than a cost
 that should be minimized).
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
 - `rate`: scalar cost rate (e.g., \$/MWh, \$/MMBTU)
 - `E`: target expression type (caller provides)
@@ -118,14 +119,14 @@ end
 Add cost term to expression and invariant objective.
 
 Computes `cost = quantity * rate`, adds to target expression (if present),
-propagates to `ProductionCostExpression` (when applicable), and adds to the
+propagates to [`ProductionCostExpression`](@ref) (when applicable), and adds to the
 time-invariant part of the objective.
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
 - `rate`: scalar cost rate (e.g., \$/MWh, \$/MMBTU)
-- `E`: target expression type (caller provides, e.g., ProductionCostExpression)
+- `E`: target expression type (caller provides, e.g., [`ProductionCostExpression`](@ref))
 - `C`: component type
 - `name`: component name
 - `t`: time period
@@ -151,10 +152,10 @@ Fetches rate from parameter, computes `cost = quantity * rate`, adds to target
 expression (if present), and adds to the time-variant part of the objective.
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
-- `P`: parameter type for the rate (caller provides, e.g., FuelCostParameter)
-- `E`: target expression type (caller provides, e.g., ProductionCostExpression)
+- `P`: parameter type for the rate (caller provides, e.g., [`FuelCostParameter`](@ref))
+- `E`: target expression type (caller provides, e.g., [`ProductionCostExpression`](@ref))
 - `C`: component type
 - `name`: component name
 - `t`: time period
@@ -181,7 +182,7 @@ end
 """
 Add cost term to expression and variant objective with explicit rate.
 
-Like `add_cost_term_invariant!` but adds to variant objective. Use when the rate
+Like [`add_cost_term_invariant!`](@ref) but adds to variant objective. Use when the rate
 is computed at runtime rather than looked up from parameters.
 
 Note: the variant/invariant split is about whether the objective expression gets
@@ -189,10 +190,10 @@ rebuilt between simulation steps, not about parameter references. Variant terms
 are regenerated each step; invariant terms stay constant.
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
 - `rate`: scalar cost rate (e.g., \$/MWh)
-- `E`: target expression type (caller provides, e.g., ProductionCostExpression)
+- `E`: target expression type (caller provides, e.g., [`ProductionCostExpression`](@ref))
 - `C`: component type
 - `name`: component name
 - `t`: time period
@@ -222,14 +223,14 @@ Normalizes `cost_term` to system per-unit with `units_scaling_multiplier`, multi
 objective for each time step.
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `T`: variable type (caller provides)
 - `component`: the component (used for name and variable lookup)
 - `cost_term`: raw proportional cost (e.g., \$/MWh before normalization)
 - `units_scaling_multiplier`: system base power in the power units of `cost_term`
 - `multiplier`: additional scalar (e.g., `objective_function_multiplier`, fuel cost)
-- `E`: target cost expression type (e.g., `FuelCostExpression`, `VOMCostExpression`).
-  Constituent types auto-propagate into `ProductionCostExpression` via
+- `E`: target cost expression type (e.g., [`FuelCostExpression`](@ref), [`VOMCostExpression`](@ref)).
+  Constituent types auto-propagate into [`ProductionCostExpression`](@ref) via
   `_propagate_to_production_cost!`.
 """
 function add_proportional_cost_invariant!(

@@ -6,8 +6,8 @@
 # The rest go through a thin wrapper around the maybe-variant version.
 """
 Default implementation for proportional cost, where the cost term is not time variant.
-See also: `add_proportional_cost_maybe_time_variant!` for a common basis for devices that
-might have time-variant proportional costs.
+See also: [`add_proportional_cost_maybe_time_variant!`](@ref) for a common basis for devices
+that might have time-variant proportional costs.
 """
 function add_proportional_cost!(
     container::OptimizationContainer,
@@ -58,9 +58,9 @@ Add the time-invariant proportional cost of `d` to the objective. `op_cost` is t
 operation cost of `d`; `proportional_cost` gives the cost term.
 
 A component whose cost is skipped (see [`skip_proportional_cost`](@ref)) is committed
-whenever it is active: its cost is booked in `FixedCostExpression`, outside the objective,
-scaled by its status (see [`get_component_statuses`](@ref)), so nothing is booked at an
-inactive step.
+whenever it is active: its cost is booked in [`FixedCostExpression`](@ref), outside the
+objective, scaled by its status (see [`get_component_statuses`](@ref)), so nothing is booked
+at an inactive step.
 """
 function add_proportional_cost_to_objective!(
     container::OptimizationContainer,

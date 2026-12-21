@@ -309,11 +309,11 @@ function add_linear_ramp_constraints!(
 end
 
 """
-Ramp rows on `ActivePowerVariable` gated by a fixed commitment status. With an
-`OnStatusParameter` (from a `SemiContinuousFeedforward`), a big-M of the maximum of
+Ramp rows on [`ActivePowerVariable`](@ref) gated by a fixed commitment status. With an
+[`OnStatusParameter`](@ref) (from a `SemiContinuousFeedforward`), a big-M of the maximum of
 [`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down. The status before
 `t = 1` comes from the initial conditions of type `status_ic`; each ramp device needs one.
-Without an `OnStatusParameter`, this builds the same rows as
+Without an [`OnStatusParameter`](@ref), this builds the same rows as
 [`add_linear_ramp_constraints!`](@ref) on the variable and does not read `status_ic`.
 """
 function add_commitment_gated_linear_ramp_constraints!(
@@ -336,7 +336,7 @@ function add_commitment_gated_linear_ramp_constraints!(
 end
 
 """
-Ramp rows on `ActivePowerVariable` gated by the commitment status `on_status[name, t]`, a
+Ramp rows on [`ActivePowerVariable`](@ref) gated by the commitment status `on_status[name, t]`, a
 fixed 0/1 parameter or a binary variable. A big-M of the maximum of
 [`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down.
 `initial_status[name]` is the status before `t = 1`, a `Float64` or a parameter.
@@ -487,7 +487,7 @@ If t > 1:
 
 `` -r^{down} - r^{min} x^{stop}_t \leq x_t - x_{t-1} \leq r^{up} + r^{max} x^{start}_t, \forall t \geq 2 ``
 
-For `PowerAboveMinimumVariable` the rows have no start/stop term, because the `P_min`
+For [`PowerAboveMinimumVariable`](@ref) the rows have no start/stop term, because the `P_min`
 relaxation cancels on the output above minimum.
 """
 function add_semicontinuous_ramp_constraints!(
