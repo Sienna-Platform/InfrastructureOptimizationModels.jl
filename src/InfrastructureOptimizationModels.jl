@@ -78,6 +78,16 @@ function build_static_time_series_reader end
 
 # Operation-model lifecycle extension points — downstream (e.g. POM) supplies methods
 # dispatched on concrete problem types.
+"""
+    validate_time_series!(model::AbstractOptimizationModel)
+
+Validate that the time series attached to `model`'s source data are compatible with the
+model's settings and template.
+
+This function is an operation-model lifecycle extension point called during
+[`DecisionModel`](@ref) and [`EmulationModel`](@ref) construction. Downstream packages
+(e.g., `PowerOperationsModels`) supply concrete methods dispatched on their problem types.
+"""
 function validate_time_series! end
 
 import TimerOutputs

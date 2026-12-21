@@ -186,11 +186,34 @@ const OUTPUTS_DIR = "outputs"
 
 # Enums
 @scoped_enum(ModelBuildStatus, IN_PROGRESS = -1, BUILT = 0, FAILED = 1, EMPTY = 2,)
+
+@doc """
+Build lifecycle status of an [`AbstractOptimizationModel`](@ref) (e.g., [`DecisionModel`](@ref)
+or [`EmulationModel`](@ref)).
+
+# Values
+- `IN_PROGRESS`: Model build is currently executing.
+- `BUILT`: Model has been built successfully and is ready to solve.
+- `FAILED`: Model build encountered an error and did not complete.
+- `EMPTY`: Model has been constructed or reset and has not yet been built.
+""" ModelBuildStatus
+
 const SimulationBuildStatus = IS.Simulation.SimulationBuildStatus
 
 const RunStatus = IS.Simulation.RunStatus
 
 IS.@scoped_enum(SOSStatusVariable, NO_VARIABLE = 1, PARAMETER = 2, VARIABLE = 3,)
+
+@doc """
+Mode controlling how piecewise linear (PWL) lambda variables are normalized against a
+component's on/commitment status in SOS2-style cost formulations.
+
+# Values
+- `NO_VARIABLE`: No commitment variable or parameter is used; normalization uses only the
+  component's availability status.
+- `PARAMETER`: Normalization uses an [`OnStatusParameter`](@ref) (scaled by component status).
+- `VARIABLE`: Normalization uses a commitment decision variable (e.g., [`OnVariable`](@ref)).
+""" SOSStatusVariable
 
 IS.@scoped_enum(COMPACT_PWL_STATUS, VALID = 1, INVALID = 2, UNDETERMINED = 3)
 

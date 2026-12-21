@@ -137,6 +137,10 @@ function get_column_names(k::OptimizationContainerKey, s::InMemoryDataset)
     return get_column_names_from_axis_array(k, s.values)
 end
 
+"""
+Return the slice of values at the most recently recorded row of a 2D `InMemoryDataset`.
+Throws an error if no row has been recorded yet.
+"""
 function get_last_recorded_value(s::InMemoryDataset{2})
     if get_last_recorded_row(s) == 0
         error("The Dataset hasn't been written yet")
@@ -144,6 +148,10 @@ function get_last_recorded_value(s::InMemoryDataset{2})
     return s.values[:, get_last_recorded_row(s)]
 end
 
+"""
+Return the slice of values at the most recently recorded row of a 3D `InMemoryDataset`.
+Throws an error if no row has been recorded yet.
+"""
 function get_last_recorded_value(s::InMemoryDataset{3})
     if get_last_recorded_row(s) == 0
         error("The Dataset hasn't been written yet")
