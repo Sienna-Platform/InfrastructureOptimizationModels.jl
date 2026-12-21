@@ -25,19 +25,25 @@ abstract type AbstractModelStoreParams end
 
 """
 Abstract type for Device Formulations (a.k.a Models).
-Subtypes define how a particular device type is represented in the optimization problem.
+Subtypes define how a particular device type is represented in the optimization problem
+and are paired with component types in a [`DeviceModel`](@ref). Downstream packages such as
+`PowerOperationsModels` define concrete subtypes.
 """
 abstract type AbstractDeviceFormulation end
 
 """
 Abstract type for Service Formulations.
-Subtypes define how services are represented in the optimization problem.
+Subtypes define how services are represented in the optimization problem and are paired with
+service types in a [`ServiceModel`](@ref). Downstream packages such as
+`PowerOperationsModels` define concrete subtypes.
 """
 abstract type AbstractServiceFormulation end
 
 """
 Abstract type for HVDC Network Model Formulations.
-Subtypes define how HVDC networks are modeled (e.g., transport, voltage dispatch).
+Subtypes define how HVDC networks are modeled (e.g., transport, voltage dispatch) and are
+attached to a [`NetworkModel`](@ref). Downstream packages such as `PowerOperationsModels`
+define concrete subtypes.
 """
 abstract type AbstractHVDCNetworkModel end
 
