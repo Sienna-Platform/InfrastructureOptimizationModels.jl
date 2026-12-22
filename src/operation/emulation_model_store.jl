@@ -48,6 +48,27 @@ function initialize_storage!(
     container::OptimizationContainer,
     params::ModelStoreParams,
 )
+    _initialize_storage!(store, container, container, params)
+    return
+end
+
+function initialize_storage!(
+    store::EmulationModelStore{InMemoryDataset},
+    model::AbstractOptimizationModel,
+    params::ModelStoreParams,
+)
+    _initialize_storage!(store, model, get_optimization_container(model), params)
+    return
+end
+
+# `source` is what the column names of a written parameter come from: the model, or the
+# container when no model is given.
+function _initialize_storage!(
+    store::EmulationModelStore{InMemoryDataset},
+    source,
+    container::OptimizationContainer,
+    params::ModelStoreParams,
+)
     num_of_executions = get_num_executions(params)
     for type in STORE_CONTAINERS
         field_containers = getfield(container, type)
@@ -55,7 +76,8 @@ function initialize_storage!(
         for (key, field_container) in field_containers
             @debug "Adding $(encode_key_as_string(key)) to EmulationModelStore" _group =
                 LOG_GROUP_MODEL_STORE
-            column_names = get_column_names(container, type, field_container, key)
+            column_names =
+                _store_column_names(source, container, type, field_container, key)
             outputs_container[key] = InMemoryDataset(
                 fill!(
                     DenseAxisArray{Float64}(undef, column_names..., 1:num_of_executions),

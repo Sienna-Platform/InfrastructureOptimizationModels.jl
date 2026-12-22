@@ -134,7 +134,7 @@ function describe_model_outputs(
             end
             continue
         end
-        array = _layout_array(model, key, _container_array(container, key), time_steps)
+        array = _layout_array(model, key, _output_array(model, container, key), time_steps)
         labels[key] = _array_labels(array)
         if _has_no_elements(array)
             push!(no_elements, encode_key_as_string(key))

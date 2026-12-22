@@ -278,15 +278,11 @@ loops call it with the model so that a problem type whose outputs need a differe
 layout can add a method for its model type, e.g.
 `initialize_storage!(::DecisionModel{<:MyProblem})`.
 
-The default allocates through the store's own
-`initialize_storage!(store, container, params)` method.
+The default allocates through the store's `initialize_storage!(store, model, params)` method,
+which takes the labels of each written parameter from [`output_parameter_values`](@ref).
 """
 function initialize_storage!(model::AbstractOptimizationModel)
-    initialize_storage!(
-        get_store(model),
-        get_optimization_container(model),
-        get_store_params(model),
-    )
+    initialize_storage!(get_store(model), model, get_store_params(model))
     return
 end
 

@@ -76,6 +76,31 @@ function _store_array(
     return DenseAxisArray(permutedims(values.data, order), axes(values)[order]...)
 end
 
+# The column names of the store dataset of `key`. A written parameter's come from
+# `output_parameter_values`, so the store is allocated with the labels and the dimension
+# count of the arrays that `write_outputs!` writes.
+_store_column_names(
+    source,
+    container::AbstractOptimizationContainer,
+    field::Symbol,
+    field_container,
+    key::OptimizationContainerKey,
+) =
+    get_column_names(container, field, field_container, key)
+
+function _store_column_names(
+    model::AbstractOptimizationModel,
+    container::OptimizationContainer,
+    field::Symbol,
+    field_container,
+    key::ParameterKey,
+)
+    if !should_write_resulting_value(key)
+        return get_column_names(container, field, field_container, key)
+    end
+    return get_column_names_from_axis_array(key, _output_array(model, container, key))
+end
+
 # Aliases used for clarity in the method dispatches so it is possible to know if writing to
 # DecisionModel data or EmulationModel data
 # Note: DecisionModelIndexType and EmulationModelIndexType are defined in core/definitions.jl
@@ -161,7 +186,7 @@ function write_model_parameter_outputs!(
     for key in keys(parameters)
         !should_write_resulting_value(key) && continue
         data =
-            _store_array(model, key, calculate_parameter_values(container, key), time_steps)
+            _store_array(model, key, output_parameter_values(model, key), time_steps)
         write_output!(store, model_name, key, index, update_timestamp, data)
 
         if !isnothing(export_params) &&

@@ -30,6 +30,10 @@ end
     @test !IOM.writes_output_dataset(
         IOM.ExpressionKey(IOM.FuelConsumptionExpression, MockComponentType),
     )
+    @test IOM.output_unit_system(IOM.StartupCostParameter) == IS.NU
+    @test IOM.quantity_kind(IOM.StartupCostParameter) == "Money"
+    @test IOM.natural_units(IOM.StartupCostParameter) == "USD"
+    @test IOM.output_value_factor(IOM.StartupCostParameter) === 1.0
 end
 
 struct NoTraitVariableA <: IOM.VariableType end
@@ -232,6 +236,9 @@ function _label_parameter_model(sparse::Bool)
         container, LabelTimeSeriesParameter, ParamComponent, MockDeterministic,
         "profile", ["hash1"], ["c1", "c2"], (), 1:2; sparse = sparse,
     )
+    for name in ("c1", "c2")
+        IOM.add_component_name!(IOM.get_attributes(parameters), name, "hash1")
+    end
     for t in 1:2
         IOM.get_parameter_array(parameters)["hash1", t] = 1.0
         for name in ("c1", "c2")

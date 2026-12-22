@@ -284,7 +284,7 @@ function _key_indices(
         writes_output_dataset(key) || continue
         name = encode_key_as_string(key)
         haskey(missing_meanings, name) && continue
-        array = _container_array(container, key)
+        array = _output_array(model, container, key)
         is_componentless(key, array) && continue
         index = try
             output_index(model, key)
@@ -359,6 +359,21 @@ _container_array(container::OptimizationContainer, key::OptimizationContainerKey
 _array_of(c::ParameterContainer) = get_multiplier_array(c)
 _array_of(array) = array
 
+# The array whose labels and shape the outputs of `key` take.
+_output_array(model, container::OptimizationContainer, key::OptimizationContainerKey) =
+    _container_array(container, key)
+_output_array(model, container::OptimizationContainer, key::ParameterKey) =
+    _parameter_output_array(
+        output_parameter_values(model, key),
+        get_parameter(container, key),
+    )
+
+_parameter_output_array(values::DenseAxisArray, ::ParameterContainer) = values
+# The default values of a sparse parameter are a Matrix without labels; the multiplier array
+# holds them.
+_parameter_output_array(::Matrix{Float64}, parameters::ParameterContainer) =
+    get_multiplier_array(parameters)
+
 # Only a dataset of two or more component or aggregate axes, of fill cells, or of a label
 # axis can hold rows that the writer cannot leave out, and only datasets of one entry type
 # share rows, so the check plans only the datasets of those entry types.
@@ -372,7 +387,7 @@ function _position_failures(
     failures = Dict{String, String}()
     candidates = PlannedKey[]
     for (key, index) in indexed
-        array = _container_array(container, key)
+        array = _output_array(model, container, key)
         try
             (source, splits) = _check_position_types(array, model, model_label, key, index)
             entity = filter(split -> _entity_axis_count(split[2], split[3]) > 0, splits)
@@ -540,6 +555,9 @@ natural_units(::Type{FuelCostParameter}) = "USD"
 output_unit_system(::Type{ShutdownCostParameter}) = IS.NU
 quantity_kind(::Type{ShutdownCostParameter}) = "Money"
 natural_units(::Type{ShutdownCostParameter}) = "USD"
+output_unit_system(::Type{StartupCostParameter}) = IS.NU
+quantity_kind(::Type{StartupCostParameter}) = "Money"
+natural_units(::Type{StartupCostParameter}) = "USD"
 output_unit_system(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
     IS.NU
 quantity_kind(::Type{<:AbstractPiecewiseLinearSlopeParameter}) =
@@ -608,6 +626,7 @@ output_value_factor(::Type{OnStatusParameter}) = 1.0
 output_value_factor(::Type{<:AbstractCostAtMinParameter}) = 1.0
 output_value_factor(::Type{FuelCostParameter}) = 1.0
 output_value_factor(::Type{ShutdownCostParameter}) = 1.0
+output_value_factor(::Type{StartupCostParameter}) = 1.0
 output_value_factor(::Type{<:AbstractPiecewiseLinearSlopeParameter}) = 1.0
 output_value_factor(::Type{ActivePowerBalance}) = 1.0
 output_value_factor(::Type{PostContingencyBranchFlow}) = 1.0

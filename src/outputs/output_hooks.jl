@@ -1,4 +1,19 @@
 """
+    output_parameter_values(model::AbstractOptimizationModel, key::ParameterKey)
+
+Return the values of the parameter `key` that the outputs report, with the labels of every
+dimension. Every outputs path takes a written parameter's values and labels from it: the
+output trait checks, `describe_model_outputs`, `write_solve_outputs!`, the store allocation
+of `initialize_storage!(model)`, and `write_outputs!`. The default is
+[`calculate_parameter_values`](@ref)`(get_optimization_container(model), key)`. A domain
+package adds a method for a parameter whose reported values have other labels than its
+multiplier array, such as a stage axis, or whose values the multiplier product cannot take.
+"""
+function output_parameter_values(model::AbstractOptimizationModel, key::ParameterKey)
+    return calculate_parameter_values(get_optimization_container(model), key)
+end
+
+"""
 Return one concrete type per label of an abstract index position of `key`: the type that
 resolves the label to an id. `position` indexes `output_index(model, key).positions`, and `labels`
 are the distinct labels at that position, without the aggregate rows that

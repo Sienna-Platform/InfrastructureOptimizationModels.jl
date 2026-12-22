@@ -364,3 +364,114 @@ end
               "Model u: describe_model_outputs needs a built model, and the model has no store parameters."
     end
 end
+
+struct PerSolveStageParameter <: IOM.VariableValueParameter end
+struct PerSolveBusParameter <: IOM.VariableValueParameter end
+struct PerSolvePlainParameter <: IOM.VariableValueParameter end
+struct PerSolveUnwrittenParameter <: IOM.VariableValueParameter end
+for P in (PerSolveStageParameter, PerSolveBusParameter)
+    @eval IOM.should_write_resulting_value(::Type{$P}) = true
+    @eval IOM.output_unit_system(::Type{$P}) = IS.NU
+    @eval IOM.quantity_kind(::Type{$P}) = "Money"
+    @eval IOM.natural_units(::Type{$P}) = "USD"
+    @eval IOM.output_value_factor(::Type{$P}) = 1.0
+end
+IOM.output_index(::IOM.ParameterKey{PerSolveStageParameter, MockComponentType}) =
+    IOM.OutputIndex((MockComponentType, IOM.LabelPosition("stage")), 3)
+
+"The reported values of `PerSolveStageParameter`: a hot and a cold row per component, which the two-dimensional multiplier product cannot give."
+function IOM.output_parameter_values(
+    model::IOM.AbstractOptimizationModel,
+    ::IOM.ParameterKey{PerSolveStageParameter, MockComponentType},
+)
+    steps = IOM.get_time_steps(IOM.get_optimization_container(model))
+    values = [100.0 * t + 10.0 * s + g for g in 1:2, s in 1:2, t in steps]
+    return DenseAxisArray(values, ["g1", "g2"], ["hot", "cold"], steps)
+end
+
+"The reported values of `PerSolveBusParameter`: one row per bus, where the multiplier array has one row per zone."
+function IOM.output_parameter_values(
+    model::IOM.AbstractOptimizationModel,
+    ::IOM.ParameterKey{PerSolveBusParameter, MockComponentType},
+)
+    steps = IOM.get_time_steps(IOM.get_optimization_container(model))
+    return DenseAxisArray(
+        [10.0 * b + t for b in 1:3, t in steps],
+        ["b1", "b2", "b3"],
+        steps,
+    )
+end
+
+# A parameter that writes no output and whose values cannot be computed, as a tuple-valued one.
+IOM.output_parameter_values(
+    ::IOM.AbstractOptimizationModel,
+    ::IOM.ParameterKey{PerSolveUnwrittenParameter, MockComponentType},
+) = error("PerSolveUnwrittenParameter has no reported values")
+
+"Add the parameter `P` of `MockComponentType` over `rows` and the time steps of `container`, with value 5.0 and multiplier 1.0. Return its key."
+function _ps_add_parameter!(
+    container::IOM.OptimizationContainer,
+    ::Type{P},
+    rows::Vector{String},
+) where {P <: IOM.VariableValueParameter}
+    steps = IOM.get_time_steps(container)
+    parameters = IOM.add_variable_value_parameter_container!(
+        container, P, MockComponentType,
+        IOM.VariableKey(PerSolveVariable, MockComponentType), rows, steps,
+    )
+    for row in rows, t in steps
+        IOM.get_parameter_array(parameters)[row, t] = 5.0
+        IOM.get_multiplier_array(parameters)[row, t] = 1.0
+    end
+    return IOM.ParameterKey(P, MockComponentType)
+end
+
+@testset "Outputs per solve: parameter values" begin
+    @testset "the default hook gives the multiplier product" begin
+        model = _ps_decision_model()
+        key = _ps_add_parameter!(
+            IOM.get_optimization_container(model), PerSolvePlainParameter, ["g1", "g2"],
+        )
+        values = IOM.output_parameter_values(model, key)
+        @test axes(values) == (["g1", "g2"], 1:3)
+        @test values.data == fill(5.0, 2, 3)
+    end
+
+    @testset "describe and the decision store path take a parameter through its hook" begin
+        model = _ps_decision_model(; executions = 2)
+        container = IOM.get_optimization_container(model)
+        key = _ps_add_parameter!(container, PerSolveStageParameter, ["g1", "g2"])
+        @test size(IOM.calculate_parameter_values(container, key)) == (2, 3)
+        @test IOM.check_output_traits(model) === nothing
+        desc = IOM.describe_model_outputs(model, 2)
+        @test desc.labels[key] == [["g1", "g2"], ["hot", "cold"]]
+        @test [IS.get_name(d) for d in IS.get_datasets(IOM.get_outputs_model(desc))] ==
+              ["PerSolveStageParameter__MockComponentType"]
+        timestamps = (_PS_START, _PS_START + Hour(1))
+        (entry, axis_data) = _ps_store_path(model, timestamps, timestamps)
+        @test _ps_model_json(IOM.get_outputs_model(desc)) == _ps_model_json(entry)
+        @test _ps_same_axis_data(IOM.get_axis_data(desc), axis_data)
+        stored = IOM.read_outputs(IOM.get_store(model), key; index = _PS_START)
+        @test axes(stored) == (["g1", "g2"], ["hot", "cold"], 1:3)
+        @test stored["g2", "cold", 3] == 322.0
+    end
+
+    @testset "the emulation store allocates and writes a parameter through its hook" begin
+        model = _ps_emulation_model(; executions = 3)
+        container = IOM.get_optimization_container(model)
+        key = _ps_add_parameter!(container, PerSolveBusParameter, ["z1"])
+        unwritten = _ps_add_parameter!(container, PerSolveUnwrittenParameter, ["z1"])
+        @test axes(IOM.calculate_parameter_values(container, key), 1) == ["z1"]
+        desc = IOM.describe_model_outputs(model, 3)
+        @test desc.labels[key] == [["b1", "b2", "b3"]]
+        @test !haskey(desc.labels, unwritten)
+        (entry, axis_data) =
+            _ps_store_path(model, 1:3, [_PS_START + Hour(i - 1) for i in 1:3])
+        @test _ps_model_json(IOM.get_outputs_model(desc)) == _ps_model_json(entry)
+        @test _ps_same_axis_data(IOM.get_axis_data(desc), axis_data)
+        store = IOM.get_store(model)
+        @test IOM.get_column_names(store, key) == (["b1", "b2", "b3"],)
+        @test IOM.read_outputs(store, key).data == repeat([11.0, 21.0, 31.0], 1, 3)
+        @test IOM.get_column_names(store, unwritten) == (["z1"],)
+    end
+end

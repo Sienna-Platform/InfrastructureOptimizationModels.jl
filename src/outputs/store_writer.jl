@@ -579,7 +579,8 @@ function _check_distinct_labels(
 end
 
 function _checked_container_array(reg::AxisRegistry, model, key::OptimizationContainerKey)
-    entries = getfield(get_optimization_container(model), get_store_container_type(key))
+    container = get_optimization_container(model)
+    entries = getfield(container, get_store_container_type(key))
     if !haskey(entries, key)
         throw(
             ArgumentError(
@@ -588,7 +589,7 @@ function _checked_container_array(reg::AxisRegistry, model, key::OptimizationCon
             ),
         )
     end
-    return _array_of(entries[key])
+    return _output_array(model, container, key)
 end
 
 function _check_index_fits(

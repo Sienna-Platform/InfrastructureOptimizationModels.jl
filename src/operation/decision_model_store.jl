@@ -27,6 +27,27 @@ function initialize_storage!(
     container::AbstractOptimizationContainer,
     params::ModelStoreParams,
 )
+    _initialize_storage!(store, container, container, params)
+    return
+end
+
+function initialize_storage!(
+    store::DecisionModelStore,
+    model::AbstractOptimizationModel,
+    params::ModelStoreParams,
+)
+    _initialize_storage!(store, model, get_optimization_container(model), params)
+    return
+end
+
+# `source` is what the column names of a written parameter come from: the model, or the
+# container when no model is given.
+function _initialize_storage!(
+    store::DecisionModelStore,
+    source,
+    container::AbstractOptimizationContainer,
+    params::ModelStoreParams,
+)
     num_of_executions = get_num_executions(params)
     if length(get_time_steps(container)) < 1
         error("The time step count in the optimization container is not defined")
@@ -41,7 +62,8 @@ function initialize_storage!(
             !should_write_resulting_value(key) && continue
             @debug "Adding $(encode_key_as_string(key)) to DecisionModelStore" _group =
                 LOG_GROUP_MODEL_STORE
-            column_names = get_column_names(container, type, field_container, key)
+            column_names =
+                _store_column_names(source, container, type, field_container, key)
             data = OrderedDict{
                 Dates.DateTime,
                 DenseAxisArray{Float64, length(column_names) + 1},
