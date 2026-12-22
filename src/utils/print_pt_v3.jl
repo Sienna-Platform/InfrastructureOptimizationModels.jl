@@ -219,11 +219,14 @@ function _show_method(
     timestamps = get_timestamps(outputs)
 
     # `get_resolution` returns `nothing` when there is a single timestamp (no
-    # interval to diff), so guard against `Dates.Minute(nothing)`.
+    # interval to diff), so guard against `nothing`.
     resolution = get_resolution(outputs)
     resolution_str =
-        isnothing(resolution) ? "N/A (single period)" :
-        string(Dates.Minute(resolution))
+        if isnothing(resolution)
+            "N/A (single period)"
+        else
+            string(Dates.canonicalize(resolution))
+        end
 
     if backend == :html
         println(io, "<p> Start: $(first(timestamps))</p>")
