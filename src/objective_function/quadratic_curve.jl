@@ -40,11 +40,13 @@ function _add_quadraticcurve_variable_cost!(
     ::Type{E} = FuelCostExpression,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     bounds = get_variable_cost_bounds(T, component, U)
+    # The terms carry the objective sign. Undo it: the check is on the device curve.
+    sign = objective_function_multiplier(T, U)
     for t in get_time_steps(container)
         _check_quadratic_monotonicity(
             get_name(component),
-            quadratic_term_per_unit[t],
-            proportional_term_per_unit[t],
+            sign * quadratic_term_per_unit[t],
+            sign * proportional_term_per_unit[t],
             bounds.min,
             bounds.max,
         )
@@ -72,9 +74,11 @@ function _add_quadraticcurve_variable_cost!(
     ::Type{E} = FuelCostExpression,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     bounds = get_variable_cost_bounds(T, component, U)
+    # The terms carry the objective sign. Undo it: the check is on the device curve.
+    sign = objective_function_multiplier(T, U)
     _check_quadratic_monotonicity(get_name(component),
-        quadratic_term_per_unit,
-        proportional_term_per_unit,
+        sign * quadratic_term_per_unit,
+        sign * proportional_term_per_unit,
         bounds.min,
         bounds.max,
     )

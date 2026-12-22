@@ -36,6 +36,19 @@ InfrastructureOptimizationModels.get_variable_cost_bounds(
     ::Type{TestQuadraticWideBoundsFormulation},
 ) = (min = 0.0, max = 100.0)
 
+# Formulation with a benefit: its cost terms enter the objective with a minus sign.
+struct TestQuadraticBenefitFormulation <:
+       InfrastructureOptimizationModels.AbstractDeviceFormulation end
+InfrastructureOptimizationModels.objective_function_multiplier(
+    ::Type{TestActivePowerVariable},
+    ::Type{TestQuadraticBenefitFormulation},
+) = -1.0
+InfrastructureOptimizationModels.get_variable_cost_bounds(
+    ::Type{TestActivePowerVariable},
+    ::MockThermalGen,
+    ::Type{TestQuadraticBenefitFormulation},
+) = (min = 0.0, max = 10.0)
+
 # Stub: objective_function_multiplier returns 1.0 for test types
 InfrastructureOptimizationModels.objective_function_multiplier(
     ::Type{TestActivePowerVariable},
@@ -238,6 +251,31 @@ end
                 device2,
                 30.0,
                 -1.0,
+            )
+        end
+        # A benefit of 30p - p^2 rises on (0, 10) and enters the objective with a minus sign.
+        device3 =
+            make_mock_thermal("gen3"; base_power = 100.0, limits = (min = 0.0, max = 10.0))
+        container3 = setup_quadratic_test_container(1:1, device3)
+        @test_logs min_level = Logging.Warn begin
+            InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
+                container3,
+                TestActivePowerVariable,
+                TestQuadraticBenefitFormulation,
+                device3,
+                -30.0,
+                1.0,
+            )
+        end
+        container4 = setup_quadratic_test_container(1:1, device3)
+        @test_logs min_level = Logging.Warn begin
+            InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
+                container4,
+                TestActivePowerVariable,
+                TestQuadraticBenefitFormulation,
+                device3,
+                [-30.0],
+                [1.0],
             )
         end
     end
