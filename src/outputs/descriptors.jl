@@ -13,6 +13,7 @@ function dataset_descriptor(
     name::String,
     axes::Vector{<:IS.OutputAxis},
     qualifiers::Dict{String, String},
+    filters::Vector{String} = String[],
 ) where {T}
     unit_system = output_unit_system(key, model)
     return IS.dataset_descriptor(
@@ -23,6 +24,7 @@ function dataset_descriptor(
         unit_system = unit_system,
         natural_units = _natural_units(unit_system, key, model),
         qualifiers = qualifiers,
+        filters = filters,
         annotations = Dict("container" => container_name(T)),
     )
 end

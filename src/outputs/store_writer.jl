@@ -482,8 +482,8 @@ function _key_dataset_plans!(
     params::ModelStoreParams,
     model,
     step_hours::Float64,
+    array::DenseAxisArray,
 )
-    array = first(store_arrays(store, key))
     name = encode_key_as_string(key)
     container_array = _checked_container_array(reg, model, key)
     meaning = output_key_meaning(model, key)
@@ -519,6 +519,24 @@ function _key_dataset_plans!(
         _check_distinct_labels(reg.model, key, plan.name, plan.axes)
     end
     return plans
+end
+
+# `_key_dataset_plans!` on the first array that the store holds for `key`.
+function _store_key_dataset_plans!(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    sys,
+    key::OptimizationContainerKey,
+    params::ModelStoreParams,
+    model,
+    step_hours::Float64,
+)
+    _check_store_columns(
+        reg, store, key, _checked_container_array(reg, model, key), model,
+    )
+    return _key_dataset_plans!(
+        reg, store, sys, key, params, model, step_hours, first(store_arrays(store, key)),
+    )
 end
 
 # The outputs file matches the cells of datasets by label text, so a label axis must not
@@ -867,6 +885,27 @@ function _entity_axis_count(positions::Vector{Any}, ::SparseEntry)
     return aggregates
 end
 
+# The columns of a sparse key's store arrays must be the keys of its container array.
+_check_store_columns(
+    ::AxisRegistry,
+    ::AbstractModelStore,
+    ::OptimizationContainerKey,
+    ::AbstractArray,
+    ::Any,
+) = nothing
+
+function _check_store_columns(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    key::OptimizationContainerKey,
+    container_array::SparseAxisArray,
+    model,
+)
+    layout = entry_layout(container_array, reg.model, key, output_index(model, key))
+    _check_sparse_columns(reg, store, key, layout)
+    return
+end
+
 function _check_sparse_columns(
     reg::AxisRegistry,
     store::AbstractModelStore,
@@ -900,7 +939,6 @@ function _entry_dataset_plans!(
     scale::Float64,
 )
     name = encode_key_as_string(key)
-    _check_sparse_columns(reg, store, key, layout)
     trailing = _trailing_axes(reg.model, store, key, array, ndims(array), params)
     plans = DatasetPlan[]
     for (suffix, positions, part) in _sparse_splits(model, reg.model, key, index, layout)
@@ -926,6 +964,54 @@ function _entry_dataset_plans!(
     return plans
 end
 
+"Return the `KeyDataset`s of `plans`, whose datasets have the filters `filters`."
+function _key_datasets(
+    reg::AxisRegistry,
+    store::AbstractModelStore,
+    model,
+    plans::Vector{DatasetPlan},
+    filters::Vector{String},
+)
+    datasets = KeyDataset[]
+    groups = Dict{
+        Tuple{String, Dict{String, String}, Vector{String}},
+        SharedRowGroup{WrittenDataset},
+    }()
+    for plan in plans
+        _add_dataset!(datasets, groups, reg, store, model, plan, filters)
+    end
+    return datasets
+end
+
+"Return the outputs document entry of the model `model_name`."
+function _outputs_model_entry(
+    model,
+    model_name::String,
+    store::AbstractModelStore,
+    params::ModelStoreParams,
+    settings::Settings,
+    reg::AxisRegistry,
+    datasets::Vector{KeyDataset},
+    table::IS.OutputTable,
+)
+    settings_values = settings_dict(settings, get_global_normalization_constant(params))
+    add_output_settings!(settings_values, model)
+    return IS.OutputsModel(;
+        name = model_name,
+        model_type = model_type_name(store),
+        source_data_uuid = string(get_system_uuid(params)),
+        supports_realized_values_post_calculation = supports_realized_values_post_calculation(
+            store,
+            params,
+        ),
+        settings = settings_values,
+        axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
+        datasets = IS.OutputDataset[kd.dataset for kd in datasets],
+        tables = [table],
+        attachments = output_attachments(model),
+    )
+end
+
 """
 Return the outputs metadata, the axis data, and the `KeyDataset`s of `store`.
 `table` is the `optimizer_stats` table description. Datasets of one entry type, qualifiers,
@@ -948,33 +1034,16 @@ function outputs_metadata(
     plans = DatasetPlan[]
     step_hours = get_resolution_in_hours(settings)
     for key in _store_keys(model_name, store)
-        append!(plans, _key_dataset_plans!(reg, store, sys, key, params, model, step_hours))
+        append!(
+            plans,
+            _store_key_dataset_plans!(reg, store, sys, key, params, model, step_hours),
+        )
     end
-    datasets = KeyDataset[]
-    groups = Dict{
-        Tuple{String, Dict{String, String}, Vector{String}},
-        SharedRowGroup{WrittenDataset},
-    }()
-    for plan in plans
-        _add_dataset!(datasets, groups, reg, store, model, plan)
-    end
-    uuid = get_system_uuid(params)
-    settings_values = settings_dict(settings, get_global_normalization_constant(params))
-    add_output_settings!(settings_values, model)
-    entry = IS.OutputsModel(;
-        name = model_name,
-        model_type = model_type_name(store),
-        source_data_uuid = string(uuid),
-        supports_realized_values_post_calculation = supports_realized_values_post_calculation(
-            store,
-            params,
-        ),
-        settings = settings_values,
-        axes = IS.OutputAxis[reg.axes[k] for k in sort!(collect(keys(reg.axes)))],
-        datasets = IS.OutputDataset[kd.dataset for kd in datasets],
-        tables = [table],
-        attachments = output_attachments(model),
+    datasets = _key_datasets(reg, store, model, plans, String[])
+    entry = _outputs_model_entry(
+        model, model_name, store, params, settings, reg, datasets, table,
     )
+    uuid = get_system_uuid(params)
     metadata = IS.OutputsDocument(
         "single",
         producer,
@@ -983,6 +1052,29 @@ function outputs_metadata(
     )
     IS.validate_document(metadata)
     return (metadata, reg.data, datasets)
+end
+
+# The values of one execution of the dataset of a decision model.
+function _execution_values(kd::KeyDataset, array::DenseAxisArray)
+    has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(kd.dataset)
+    return _decision_values(
+        _source_values(kd.source, array),
+        has_horizon,
+        _is_flat(kd.dataset),
+    )
+end
+
+# The values of the time rows of the dataset of an emulation model, time last.
+function _time_rows_values(kd::KeyDataset, array::DenseAxisArray)
+    source = kd.source
+    data = _source_data(source, array)
+    return _dataset_values(
+        kd.dataset,
+        permutedims(
+            select_rows(data, source.selection),
+            time_last_order(ndims(data), source.time),
+        ),
+    )
 end
 
 function write_executions!(
@@ -1005,18 +1097,9 @@ function _write_executions!(
     store::DecisionModelStore,
     kd::KeyDataset,
 )
-    d = kd.dataset
-    name = IS.get_name(d)
-    has_horizon = IS.axis_name(IS.HorizonAxis) in IS.get_axis_names(d)
-    flat = _is_flat(d)
+    name = IS.get_name(kd.dataset)
     for (i, array) in enumerate(store_arrays(store, kd.source.key))
-        IS.write_execution!(
-            w,
-            model,
-            name,
-            _decision_values(_source_values(kd.source, array), has_horizon, flat),
-            i,
-        )
+        IS.write_execution!(w, model, name, _execution_values(kd, array), i)
     end
     return
 end
@@ -1028,21 +1111,8 @@ function write_executions!(
     datasets,
 )
     for kd in datasets
-        source = kd.source
-        array = only(store_arrays(store, source.key))
-        data = _source_data(source, array)
-        IS.write_values!(
-            w,
-            model,
-            IS.get_name(kd.dataset),
-            _dataset_values(
-                kd.dataset,
-                permutedims(
-                    select_rows(data, source.selection),
-                    time_last_order(ndims(data), source.time),
-                ),
-            ),
-        )
+        array = only(store_arrays(store, kd.source.key))
+        IS.write_values!(w, model, IS.get_name(kd.dataset), _time_rows_values(kd, array))
         _check_shared_rows(model, store, kd)
     end
     flush(w)

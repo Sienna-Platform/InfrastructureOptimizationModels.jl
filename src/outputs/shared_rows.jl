@@ -246,6 +246,7 @@ function _register_dataset!(
     store::AbstractModelStore,
     model,
     plan::DatasetPlan,
+    filters::Vector{String},
 )
     names = String[register_planned_axis!(reg, axis, plan.name) for axis in plan.axes]
     dataset = dataset_descriptor(
@@ -254,6 +255,7 @@ function _register_dataset!(
         name = plan.name,
         axes = _data_axes_of(reg, store, names, plan.trailing),
         qualifiers = plan.qualifiers,
+        filters = filters,
     )
     return KeyDataset(dataset, plan.source, SharedRowCheck[])
 end
@@ -272,10 +274,11 @@ function _add_dataset!(
     store::AbstractModelStore,
     model,
     plan::DatasetPlan,
+    filters::Vector{String},
 )
     entity_at = findall(_is_entity_axis, plan.axes)
     if isempty(entity_at)
-        push!(datasets, _register_dataset!(reg, store, model, plan))
+        push!(datasets, _register_dataset!(reg, store, model, plan, filters))
         return
     end
     signature =
@@ -315,7 +318,7 @@ function _add_dataset!(
         plan.trailing,
         _take_rows(plan.source, dims[kept.at], kept.rows),
     )
-    kd = _register_dataset!(reg, store, model, plan)
+    kd = _register_dataset!(reg, store, model, plan, filters)
     push!(datasets, kd)
     _record_rows!(group, WrittenDataset(kd, dims), plan.axes, plan.held)
     return
@@ -334,7 +337,9 @@ function _check_shared_rows(model::String, store::AbstractModelStore, kd::KeyDat
         kept = store_arrays(store, check.kept.key)
         dropped = store_arrays(store, check.dropped.key)
         for i in eachindex(kept, dropped)
-            _check_shared_values(model, store, check, kept[i], dropped[i], i)
+            _check_shared_values(
+                model, check, kept[i], dropped[i], _execution_rule(store, i),
+            )
         end
     end
     return
@@ -350,11 +355,10 @@ _differs(a::AbstractArray, b::AbstractArray, held::BitArray, at::CartesianIndex)
 
 function _check_shared_values(
     model::String,
-    store::AbstractModelStore,
     check::SharedRowCheck,
     kept::DenseAxisArray,
     dropped::DenseAxisArray,
-    i::Int,
+    execution,
 )
     a = _source_values(check.kept, kept)
     b = _source_values(check.dropped, dropped)
@@ -370,10 +374,21 @@ function _check_shared_values(
             "$(_tuple_text(String[r[at[d]] for (r, d) in zip(check.rows, check.dims)])), " *
             "which the outputs file writes in dataset $(check.dataset) and leaves out of " *
             "dataset $(check.left_out), but their values differ in execution " *
-            "$(_execution(store, i, at)): $(a[at]) and $(b[at]).",
+            "$(_execution(execution, at)): $(a[at]) and $(b[at]).",
         ),
     )
 end
 
-_execution(::DecisionModelStore, i::Int, ::CartesianIndex) = i
-_execution(::EmulationModelStore, ::Int, at::CartesianIndex) = at[1]
+"Each value array of a shared-row check is the execution `index`."
+struct FixedExecution
+    index::Int
+end
+
+"The first dimension of each value array of a shared-row check, time, is the execution."
+struct TimeRowExecution end
+
+_execution(e::FixedExecution, ::CartesianIndex) = e.index
+_execution(::TimeRowExecution, at::CartesianIndex) = at[1]
+
+_execution_rule(::DecisionModelStore, i::Int) = FixedExecution(i)
+_execution_rule(::EmulationModelStore, ::Int) = TimeRowExecution()

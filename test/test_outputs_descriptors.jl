@@ -48,6 +48,22 @@ IOM.natural_units(
         @test IS.get_axis_names(d) == ["execution", "MockComponentType", "horizon"]
     end
 
+    @testset "dataset descriptor passes the filters" begin
+        axes = IS.OutputAxis[IS.ExecutionAxis(DateTime(2024, 1, 1), Day(1), 3)]
+        key = IOM.VariableKey(TestVariableType, MockComponentType)
+        plain = IOM.dataset_descriptor(
+            key, NoLabelTestModel();
+            name = "plain", axes = axes, qualifiers = Dict{String, String}(),
+        )
+        compressed = IOM.dataset_descriptor(
+            key, NoLabelTestModel();
+            name = "compressed", axes = axes, qualifiers = Dict{String, String}(),
+            filters = ["shuffle", "deflate:3"],
+        )
+        @test IS.get_filters(plain) == String[]
+        @test IS.get_filters(compressed) == ["shuffle", "deflate:3"]
+    end
+
     @testset "entry type name drops type parameters" begin
         d = IOM.dataset_descriptor(
             IOM.VariableKey(ParamVar{ParamMarkerA}, MockComponentType),
