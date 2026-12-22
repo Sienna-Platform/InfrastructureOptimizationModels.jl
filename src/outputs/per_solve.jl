@@ -261,3 +261,231 @@ function open_model_outputs(
     end
     return dir
 end
+
+# The values that one solve gives for `key`, in the axes of its container.
+_solve_values(
+    ::AbstractOptimizationModel,
+    container::OptimizationContainer,
+    key::ConstraintKey,
+) = jump_value.(get_duals(container)[key])
+
+_solve_values(
+    model::AbstractOptimizationModel,
+    ::OptimizationContainer,
+    key::ParameterKey,
+) = output_parameter_values(model, key)
+
+_solve_values(
+    ::AbstractOptimizationModel,
+    container::OptimizationContainer,
+    key::OptimizationContainerKey,
+) = lookup_value(container, key)
+
+_solve_array(::String, ::OptimizationContainerKey, values::DenseAxisArray) = values
+
+function _solve_array(model_name::String, key::OptimizationContainerKey, values)
+    throw(
+        ArgumentError(
+            "Model $model_name, key $(encode_key_as_string(key)): the solve gives a " *
+            "$(typeof(values)), and the outputs file and the returned arrays take only a " *
+            "DenseAxisArray.",
+        ),
+    )
+end
+
+"Return the values of the last solve of `model`, dense with time last, for each key that passes `should_write_resulting_value`."
+function _solve_arrays(model_name::String, model::AbstractOptimizationModel)
+    container = get_optimization_container(model)
+    time_steps = get_time_steps(container)
+    arrays = Dict{OptimizationContainerKey, DenseAxisArray}()
+    for key in get_container_keys(container)
+        if should_write_resulting_value(key)
+            values = _solve_values(model, container, key)
+            arrays[key] =
+                _solve_array(model_name, key, _store_array(model, key, values, time_steps))
+        end
+    end
+    return arrays
+end
+
+"Throw an `ArgumentError` when the written keys of `arrays`, or their labels, differ from those of `desc`."
+function _check_solve_labels(
+    model_name::String,
+    desc::ModelOutputsDescription,
+    arrays::Dict{OptimizationContainerKey, DenseAxisArray},
+)
+    for key in sort!(collect(keys(desc.labels)); by = encode_key_as_string)
+        name = encode_key_as_string(key)
+        if !haskey(arrays, key)
+            throw(
+                ArgumentError(
+                    "Model $model_name, key $name: the description holds the key, but the " *
+                    "solve does not.",
+                ),
+            )
+        end
+        solved = _array_labels(arrays[key])
+        described = desc.labels[key]
+        if solved != described
+            throw(
+                ArgumentError(
+                    "Model $model_name, key $name: the solve has the labels $solved, but " *
+                    "the description holds $described.",
+                ),
+            )
+        end
+    end
+    for key in sort!(collect(keys(arrays)); by = encode_key_as_string)
+        if writes_output_dataset(key) && !haskey(desc.labels, key)
+            throw(
+                ArgumentError(
+                    "Model $model_name, key $(encode_key_as_string(key)): the solve holds " *
+                    "the key, but the description does not.",
+                ),
+            )
+        end
+    end
+    return
+end
+
+function _check_solve_shared_rows(
+    model_name::String,
+    kd::KeyDataset,
+    arrays::Dict{OptimizationContainerKey, DenseAxisArray},
+    index::Int,
+)
+    for check in kd.shared
+        _check_shared_values(
+            model_name, check, arrays[check.kept.key], arrays[check.dropped.key],
+            FixedExecution(index),
+        )
+    end
+    return
+end
+
+function _write_solve_dataset!(
+    w::IS.OutputsWriter,
+    model_name::String,
+    ::DecisionModelStore,
+    kd::KeyDataset,
+    array::DenseAxisArray,
+    index::Int,
+)
+    IS.write_execution!(
+        w, model_name, IS.get_name(kd.dataset), _execution_values(kd, array), index,
+    )
+    return
+end
+
+function _write_solve_dataset!(
+    w::IS.OutputsWriter,
+    model_name::String,
+    ::EmulationModelStore,
+    kd::KeyDataset,
+    array::DenseAxisArray,
+    index::Int,
+)
+    IS.write_rows!(
+        w, model_name, IS.get_name(kd.dataset), _time_rows_values(kd, array), index:index,
+    )
+    return
+end
+
+"""
+Write the outputs of the last solve of `model` into the open writer `w` as execution `index`:
+every dataset that `desc` describes, and row `index` of the `optimizer_stats` table. For an
+emulation model, execution `index` is row `index` of the `time` axis.
+
+Return the solve's values of every key that passes `should_write_resulting_value`, also of a
+key that writes no dataset. The arrays are dense with time last, and hold the system-base
+values before `output_value_factor` scaling. An array can share memory with the optimization
+container, so copy the values to keep them past the next solve.
+
+Throw an `ArgumentError` before any write of the solve when `desc` describes another model, a
+value is not a `DenseAxisArray`, the keys or their labels differ from the description, or two
+keys that share rows hold different values there.
+
+# Arguments
+
+  - `w::IS.OutputsWriter`: the open writer of a document that holds the model of `desc`
+  - `desc::ModelOutputsDescription`: the description of `model`
+  - `model::AbstractOptimizationModel`: the solved model
+  - `index::Int`: the execution, from 1
+
+See also: [`write_failed_solve_outputs!`](@ref), [`describe_model_outputs`](@ref),
+[`open_model_outputs`](@ref)
+"""
+function write_solve_outputs!(
+    w::IS.OutputsWriter,
+    desc::ModelOutputsDescription,
+    model::AbstractOptimizationModel,
+    index::Int,
+)
+    model_name = _described_model_name(desc, model)
+    arrays = _solve_arrays(model_name, model)
+    _check_solve_labels(model_name, desc, arrays)
+    for kd in desc.datasets
+        _check_solve_shared_rows(model_name, kd, arrays, index)
+    end
+    store = get_store(model)
+    for kd in desc.datasets
+        _write_solve_dataset!(w, model_name, store, kd, arrays[kd.source.key], index)
+    end
+    IS.write_table_rows!(
+        w,
+        model_name,
+        "optimizer_stats",
+        _optimizer_stats_values([get_optimizer_stats(model)], [index]),
+        index:index,
+    )
+    return arrays
+end
+
+# A failed solve refreshes only the timing fields of the container's stats; the others still
+# hold the previous solve, so they come from the JuMP model or stay unset.
+function _failed_solve_stats(model::AbstractOptimizationModel)
+    solved = get_optimizer_stats(model)
+    stats = OptimizerStats()
+    stats.detailed_stats = solved.detailed_stats
+    stats.timed_solve_time = solved.timed_solve_time
+    stats.solve_bytes_alloc = solved.solve_bytes_alloc
+    stats.sec_in_gc = solved.sec_in_gc
+    write_optimizer_stats!(stats, get_jump_model(model))
+    return stats
+end
+
+"""
+Record a failed solve of `model` as execution `index` in the open writer `w`: write row `index`
+of the `optimizer_stats` table with the solve's termination status, and mark the execution as
+skipped in every dataset of the model that has a run axis. For an emulation model, execution
+`index` is row `index` of the `time` axis.
+
+Throw an `ArgumentError` before any write when `desc` describes another model.
+
+# Arguments
+
+  - `w::IS.OutputsWriter`: the open writer of a document that holds the model of `desc`
+  - `desc::ModelOutputsDescription`: the description of `model`
+  - `model::AbstractOptimizationModel`: the model whose solve failed
+  - `index::Int`: the execution, from 1
+
+See also: [`write_solve_outputs!`](@ref), [`describe_model_outputs`](@ref),
+[`open_model_outputs`](@ref)
+"""
+function write_failed_solve_outputs!(
+    w::IS.OutputsWriter,
+    desc::ModelOutputsDescription,
+    model::AbstractOptimizationModel,
+    index::Int,
+)
+    model_name = _described_model_name(desc, model)
+    IS.write_table_rows!(
+        w,
+        model_name,
+        "optimizer_stats",
+        _optimizer_stats_values([_failed_solve_stats(model)], [index]),
+        index:index,
+    )
+    IS.mark_skipped!(w, model_name, index:index)
+    return
+end

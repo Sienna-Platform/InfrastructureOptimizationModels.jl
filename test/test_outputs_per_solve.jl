@@ -591,3 +591,327 @@ end
         @test !isfile(joinpath(IOM.get_output_dir(other), "outputs.json"))
     end
 end
+
+const _PS_DENSE = IOM.VariableKey(PerSolveVariable, MockComponentType)
+const _PS_DENSE_NAME = "PerSolveVariable__MockComponentType"
+
+@testset "Outputs per solve: write" begin
+    @testset "a 3-D and a 4-D key round trip with time last" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        tranche = IOM.VariableKey(PerSolveTrancheVariable, MockComponentType)
+        stage = IOM.VariableKey(PerSolveStageVariable, MockComponentType)
+        v3 = reshape(collect(11.0:22.0), 2, 2, 3)
+        v4 = reshape(collect(1.0:24.0), 2, 3, 2, 2)
+        a3 = (["g1", "g2"], ["1", "2"], 1:3)
+        a4 = (["g1", "g2"], 1:3, ["hot", "cold"], ["s1", "s2"])
+        _ps_add_dense!(container, tranche, v3, a3...)
+        _ps_add_dense!(container, stage, v4, a4...)
+        desc = IOM.describe_model_outputs(model, 2)
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            for e in 1:2
+                _ps_set_values!(container, tranche, v3 .+ 100.0 * e, a3...)
+                _ps_set_values!(container, stage, v4 .+ 100.0 * e, a4...)
+                arrays = IOM.write_solve_outputs!(w, desc, model, e)
+                @test axes(arrays[stage]) ==
+                      (["g1", "g2"], ["hot", "cold"], ["s1", "s2"], 1:3)
+                @test arrays[stage].data == permutedims(v4 .+ 100.0 * e, (1, 3, 4, 2))
+                @test arrays[tranche].data == v3 .+ 100.0 * e
+            end
+        end
+        reader = IS.open_outputs_reader(IOM.get_output_dir(model))
+        (vals3, axes3) =
+            IS.read_dataset(reader, "m", "PerSolveTrancheVariable__MockComponentType")
+        @test axes3 == ["horizon", "tranche", "MockComponentType", "execution"]
+        (vals4, axes4) =
+            IS.read_dataset(reader, "m", "PerSolveStageVariable__MockComponentType")
+        @test axes4 == ["horizon", "segment", "stage", "MockComponentType", "execution"]
+        for e in 1:2
+            @test vals3[:, :, :, e] == permutedims(v3 .+ 100.0 * e, (3, 2, 1))
+            @test vals4[:, :, :, :, e] == permutedims(v4 .+ 100.0 * e, (2, 4, 3, 1))
+        end
+        # g2, step 3, stage cold, segment s1 of execution 1: v4[2, 3, 2, 1] is 12.
+        @test vals4[3, 1, 2, 2, 1] == 112.0
+    end
+
+    @testset "sparse, dual, shared and still-empty keys are written" begin
+        model = _ps_decision_model()
+        ks = _ps_add_match_keys!(IOM.get_optimization_container(model))
+        desc = IOM.describe_model_outputs(model, 1)
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            arrays = IOM.write_solve_outputs!(w, desc, model, 1)
+            @test Set(keys(arrays)) == Set(values(ks))
+            @test axes(arrays[ks.sparse]) == (["g1__1", "g1__2", "g2__1"], 1:3)
+            @test size(arrays[ks.empty], 1) == 0
+        end
+        reader = IS.open_outputs_reader(IOM.get_output_dir(model))
+        (vals, _) = IS.read_dataset(reader, "m", "PerSolveDual__MockComponentType")
+        @test vals[:, :, 1] == [61.0 62.0; 63.0 64.0; 65.0 66.0]
+        (vals, axs) =
+            IS.read_dataset(reader, "m", "PerSolveSparseVariable__MockComponentType")
+        @test axs == ["horizon", "tranche", "MockComponentType", "execution"]
+        @test vals[:, :, 1, 1] == [61.0 71.0; 62.0 72.0; 63.0 73.0]
+        # g2 has no tranche 2, so its cells hold the fill value.
+        @test isequal(vals[:, :, 2, 1], [81.0 NaN; 82.0 NaN; 83.0 NaN])
+        # The first key holds the row g2 that both keys share, and the second leaves it out.
+        (vals, _) = IS.read_dataset(reader, "m", "PerSolveSharedVariable__PerSolveU2")
+        @test vals[:, :, 1] == reshape([81.0, 82.0, 83.0], 3, 1)
+    end
+
+    @testset "emulation execution i writes row i" begin
+        model = _ps_emulation_model()
+        container = IOM.get_optimization_container(model)
+        total = IOM.VariableKey(PerSolveTotalVariable, MockComponentType)
+        tranche = IOM.VariableKey(PerSolveTrancheVariable, MockComponentType)
+        total_label = [IOM.encode_key_as_string(total)]
+        _ps_add_dense!(container, _PS_DENSE, zeros(2, 1), ["g1", "g2"], 1:1)
+        _ps_add_dense!(container, total, zeros(1, 1), total_label, 1:1)
+        _ps_add_dense!(container, tranche, zeros(2, 2, 1), ["g1", "g2"], ["1", "2"], 1:1)
+        desc = IOM.describe_model_outputs(model, 3)
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            for i in 1:3
+                _ps_set_values!(
+                    container, _PS_DENSE, reshape([10.0 * i + 1, 10.0 * i + 2], 2, 1),
+                    ["g1", "g2"], 1:1,
+                )
+                _ps_set_values!(container, total, fill(10.0 * i, 1, 1), total_label, 1:1)
+                _ps_set_values!(
+                    container, tranche, reshape(10.0 * i .+ [1.0, 2.0, 3.0, 4.0], 2, 2, 1),
+                    ["g1", "g2"], ["1", "2"], 1:1,
+                )
+                IOM.write_solve_outputs!(w, desc, model, i)
+            end
+        end
+        reader = IS.open_outputs_reader(IOM.get_output_dir(model))
+        (vals, axes) = IS.read_dataset(reader, "m", _PS_DENSE_NAME)
+        @test axes == ["MockComponentType", "time"]
+        @test vals == [11.0 21.0 31.0; 12.0 22.0 32.0]
+        (vals, axes) =
+            IS.read_dataset(reader, "m", "PerSolveTotalVariable__MockComponentType")
+        @test axes == ["time"]
+        @test vals == [10.0, 20.0, 30.0]
+        (vals, axes) =
+            IS.read_dataset(reader, "m", "PerSolveTrancheVariable__MockComponentType")
+        @test axes == ["tranche", "MockComponentType", "time"]
+        @test vals[:, :, 2] == [21.0 22.0; 23.0 24.0]
+        @test IS.read_table(reader, "m", "optimizer_stats").execution == [1, 2, 3]
+    end
+
+    @testset "the returned arrays hold the values before output_value_factor" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        factor = IOM.VariableKey(PerSolveFactorVariable, MockComponentType)
+        state_only = IOM.VariableKey(PerSolveStateOnlyVariable, MockComponentType)
+        values = reshape(collect(1.0:6.0), 2, 3)
+        _ps_add_dense!(container, factor, values, ["g1", "g2"], 1:3)
+        _ps_add_dense!(container, state_only, values .+ 10.0, ["g1", "g2"], 1:3)
+        desc = IOM.describe_model_outputs(model, 1)
+        @test [IS.get_name(d) for d in IS.get_datasets(IOM.get_outputs_model(desc))] ==
+              ["PerSolveFactorVariable__MockComponentType"]
+        arrays = Dict{IOM.OptimizationContainerKey, DenseAxisArray}()
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            merge!(arrays, IOM.write_solve_outputs!(w, desc, model, 1))
+        end
+        @test arrays[factor].data == values
+        @test arrays[state_only].data == values .+ 10.0
+        (vals, _) = IS.read_dataset(
+            IS.open_outputs_reader(IOM.get_output_dir(model)), "m",
+            "PerSolveFactorVariable__MockComponentType",
+        )
+        @test vals[:, :, 1] == permutedims(values) .* 1000.0
+    end
+
+    @testset "a rebuilt model with a swapped component of the same count throws" begin
+        model = _ps_decision_model()
+        _ps_add_dense!(
+            IOM.get_optimization_container(model), _PS_DENSE, zeros(2, 3), ["g1", "g2"], 1:3,
+        )
+        desc = IOM.describe_model_outputs(model, 1)
+        rebuilt = _ps_decision_model()
+        _ps_add_dense!(
+            IOM.get_optimization_container(rebuilt), _PS_DENSE, zeros(2, 3),
+            ["g1", "g3"], 1:3,
+        )
+        w = _ps_open_writer(model, desc)
+        msg = _ps_argument_error(() -> IOM.write_solve_outputs!(w, desc, rebuilt, 1))
+        close(w)
+        @test msg ==
+              "Model m, key $_PS_DENSE_NAME: the solve has the labels [[\"g1\", \"g3\"]], " *
+              "but the description holds [[\"g1\", \"g2\"]]."
+    end
+
+    @testset "a described key missing from the solve throws" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        total = IOM.VariableKey(PerSolveTotalVariable, MockComponentType)
+        _ps_add_dense!(container, _PS_DENSE, zeros(2, 3), ["g1", "g2"], 1:3)
+        _ps_add_dense!(
+            container,
+            total,
+            zeros(1, 3),
+            [IOM.encode_key_as_string(total)],
+            1:3,
+        )
+        desc = IOM.describe_model_outputs(model, 1)
+        rebuilt = _ps_decision_model()
+        _ps_add_dense!(
+            IOM.get_optimization_container(rebuilt), _PS_DENSE, zeros(2, 3),
+            ["g1", "g2"], 1:3,
+        )
+        w = _ps_open_writer(model, desc)
+        msg = _ps_argument_error(() -> IOM.write_solve_outputs!(w, desc, rebuilt, 1))
+        close(w)
+        @test msg ==
+              "Model m, key PerSolveTotalVariable__MockComponentType: the description " *
+              "holds the key, but the solve does not."
+    end
+
+    @testset "a written key missing from the description throws" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        _ps_add_dense!(container, _PS_DENSE, zeros(2, 3), ["g1", "g2"], 1:3)
+        desc = IOM.describe_model_outputs(model, 1)
+        _ps_add_dense!(
+            container, IOM.VariableKey(PerSolveTrancheVariable, MockComponentType),
+            zeros(2, 2, 3), ["g1", "g2"], ["1", "2"], 1:3,
+        )
+        w = _ps_open_writer(model, desc)
+        msg = _ps_argument_error(() -> IOM.write_solve_outputs!(w, desc, model, 1))
+        close(w)
+        @test msg ==
+              "Model m, key PerSolveTrancheVariable__MockComponentType: the solve holds " *
+              "the key, but the description does not."
+    end
+
+    @testset "a key empty at build that gains elements throws" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        empty = IOM.VariableKey(PerSolveEmptyVariable, MockComponentType)
+        _ps_add_dense!(container, _PS_DENSE, zeros(2, 3), ["g1", "g2"], 1:3)
+        _ps_add_sparse!(container, empty, Dict{Tuple{String, String, Int}, Float64}())
+        desc = IOM.describe_model_outputs(model, 1)
+        container.primal_values_cache.variables_cache[empty] =
+            SparseAxisArray(Dict(("g1", "1", t) => 1.0 for t in 1:3))
+        w = _ps_open_writer(model, desc)
+        msg = _ps_argument_error(() -> IOM.write_solve_outputs!(w, desc, model, 1))
+        close(w)
+        @test msg ==
+              "Model m, key PerSolveEmptyVariable__MockComponentType: the solve has the " *
+              "labels [[\"g1__1\"]], but the description holds [String[]]."
+    end
+
+    @testset "a shared-row mismatch in one solve throws before any write" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        s1 = IOM.VariableKey(PerSolveSharedVariable, PerSolveU1)
+        s2 = IOM.VariableKey(PerSolveSharedVariable, PerSolveU2)
+        (n1, n2) =
+            ("PerSolveSharedVariable__PerSolveU1", "PerSolveSharedVariable__PerSolveU2")
+        _ps_add_dense!(container, s1, [71.0 73.0 75.0; 72.0 74.0 76.0], ["g1", "g2"], 1:3)
+        _ps_add_dense!(container, s2, [72.0 74.0 76.0; 81.0 82.0 83.0], ["g2", "g3"], 1:3)
+        desc = IOM.describe_model_outputs(model, 2)
+        @test [IS.get_name(d) for d in IS.get_datasets(IOM.get_outputs_model(desc))] ==
+              [n1, n2]
+        w = _ps_open_writer(model, desc)
+        IOM.write_solve_outputs!(w, desc, model, 1)
+        _ps_set_values!(container, s2, [72.0 74.0 99.0; 81.0 82.0 83.0], ["g2", "g3"], 1:3)
+        msg = _ps_argument_error(() -> IOM.write_solve_outputs!(w, desc, model, 2))
+        close(w)
+        @test startswith(
+            msg, "Model m: keys $n1 and $n2 both hold the row (\"g2\") with ids [2], ",
+        )
+        @test endswith(msg, "but their values differ in execution 2: 76.0 and 99.0.")
+        # The reader needs the System bundle, which `_ps_open_writer` leaves out.
+        IS.write_system_bundle(IOM.get_system(model), _ps_bundle(IOM.get_output_dir(model)))
+        reader = IS.open_outputs_reader(IOM.get_output_dir(model))
+        for name in (n1, n2)
+            @test IS.read_part_status(reader, "m", name) ==
+                  [IS.PartStatus.WRITTEN, IS.PartStatus.UNWRITTEN]
+        end
+        @test IS.read_table_status(reader, "m", "optimizer_stats") ==
+              [IS.PartStatus.WRITTEN, IS.PartStatus.UNWRITTEN]
+    end
+
+    @testset "a skipped execution's stats row reads back" begin
+        model = _ps_decision_model()
+        container = IOM.get_optimization_container(model)
+        _ps_add_dense!(
+            container,
+            _PS_DENSE,
+            reshape(collect(1.0:6.0), 2, 3),
+            ["g1", "g2"],
+            1:3,
+        )
+        desc = IOM.describe_model_outputs(model, 2)
+        jump_model = IOM.get_jump_model(container)
+        stats = IOM.get_optimizer_stats(container)
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            stats.objective_value = 5.0
+            stats.relative_gap = 0.5
+            IOM.write_solve_outputs!(w, desc, model, 1)
+            x = JuMP.@variable(jump_model, lower_bound = 1.0)
+            JuMP.@constraint(jump_model, x <= 0.0)
+            JuMP.set_optimizer(jump_model, HiGHS.Optimizer)
+            JuMP.set_silent(jump_model)
+            JuMP.optimize!(jump_model)
+            stats.timed_solve_time = 0.25
+            stats.solve_bytes_alloc = 1024.0
+            stats.sec_in_gc = 0.0
+            IOM.write_failed_solve_outputs!(w, desc, model, 2)
+        end
+        dir = IOM.get_output_dir(model)
+        @test _ps_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+        reader = IS.open_outputs_reader(dir)
+        @test IS.read_part_status(reader, "m", _PS_DENSE_NAME) ==
+              [IS.PartStatus.WRITTEN, IS.PartStatus.SKIPPED]
+        row = IS.read_table(reader, "m", "optimizer_stats")
+        @test row.execution == [1, 2]
+        @test row.objective_value == [5.0, Inf]
+        @test row.termination_status[2] == Int(JuMP.termination_status(jump_model))
+        @test row.termination_status[2] != Int(JuMP.MOI.OPTIMAL)
+        @test row.primal_status[2] == Int(JuMP.primal_status(jump_model))
+        @test row.result_count[2] == JuMP.result_count(jump_model)
+        @test row.timed_solve_time[2] == 0.25
+        @test row.solve_bytes_alloc[2] == 1024.0
+        @test row.relative_gap[1] == 0.5
+        @test isnan(row.relative_gap[2])
+    end
+
+    @testset "a parameter is written with its hook's labels and values" begin
+        model = _ps_decision_model()
+        key = _ps_add_parameter!(
+            IOM.get_optimization_container(model), PerSolveStageParameter, ["g1", "g2"],
+        )
+        desc = IOM.describe_model_outputs(model, 1)
+        arrays = Dict{IOM.OptimizationContainerKey, DenseAxisArray}()
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            merge!(arrays, IOM.write_solve_outputs!(w, desc, model, 1))
+        end
+        @test axes(arrays[key]) == (["g1", "g2"], ["hot", "cold"], 1:3)
+        @test arrays[key].data == IOM.output_parameter_values(model, key).data
+        (vals, axs) = IS.read_dataset(
+            IS.open_outputs_reader(IOM.get_output_dir(model)), "m",
+            "PerSolveStageParameter__MockComponentType",
+        )
+        @test axs == ["horizon", "stage", "MockComponentType", "execution"]
+        @test vals[:, :, :, 1] == permutedims(arrays[key].data, (3, 2, 1))
+        # Step 2, stage cold, g1: 100 * 2 + 10 * 2 + 1.
+        @test vals[2, 2, 1, 1] == 221.0
+    end
+
+    @testset "a description of another model or a non-dense solve value is rejected" begin
+        (model, desc) = _ps_described()
+        other = _ps_decision_model(; name = "n")
+        w = _ps_open_writer(model, desc)
+        @test _ps_argument_error(() -> IOM.write_solve_outputs!(w, desc, other, 1)) ==
+              "Model n: the outputs description belongs to model m."
+        @test _ps_argument_error(
+            () -> IOM.write_failed_solve_outputs!(w, desc, other, 1),
+        ) ==
+              "Model n: the outputs description belongs to model m."
+        close(w)
+        @test _ps_argument_error(() -> IOM._solve_array("m", _PS_DENSE, zeros(2, 2))) ==
+              "Model m, key $_PS_DENSE_NAME: the solve gives a Matrix{Float64}, and the " *
+              "outputs file and the returned arrays take only a DenseAxisArray."
+    end
+end
