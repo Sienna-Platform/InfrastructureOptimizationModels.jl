@@ -5,6 +5,7 @@ struct PerSolveProblem <: AbstractPerSolveProblem end
 struct PerSolveAttachProblem <: AbstractPerSolveProblem end
 
 struct PerSolveTemplate <: IOM.AbstractProblemTemplate end
+struct PerSolveContext <: IOM.AbstractSolveContext end
 IOM.finalize_template!(::PerSolveTemplate, args...) = nothing
 IOM.get_network_model(::PerSolveTemplate) = nothing
 
@@ -66,18 +67,19 @@ IOM.output_index(::IOM.VariableKey{PerSolveStageVariable, MockComponentType}) =
         2,
     )
 
-"A built decision model named `name` on `MockSystem`: `horizon` hourly steps, an hourly interval, store parameters for `executions` executions, and an output directory."
+"A built decision model named `name` on `MockSystem`: `horizon` hourly steps, an hourly interval, store parameters for `executions` executions, and an output directory. The other keywords go to `Settings`."
 function _ps_decision_model(
     ::Type{P} = PerSolveProblem;
     name::String = "m",
     horizon::Int = 3,
     executions::Int = 1,
+    settings_kwargs...,
 ) where {P <: AbstractPerSolveProblem}
     sys = MockSystem(100.0)
     settings = IOM.Settings(
         sys;
         horizon = Hour(horizon), interval = Hour(1), resolution = Hour(1),
-        time_series_cache_size = 0,
+        time_series_cache_size = 0, settings_kwargs...,
     )
     IOM.set_initial_time!(settings, _PS_START)
     model = IOM.DecisionModel{P}(
@@ -595,6 +597,46 @@ end
 const _PS_DENSE = IOM.VariableKey(PerSolveVariable, MockComponentType)
 const _PS_DENSE_NAME = "PerSolveVariable__MockComponentType"
 
+"""
+A decision model that HiGHS solves: minimize the sum of the dense key, each entry at least 1 by
+the returned constraints and at most 5. The constraints have duals. The keywords go to `Settings`.
+"""
+function _ps_solvable_model(; settings_kwargs...)
+    model = _ps_decision_model(; settings_kwargs...)
+    container = IOM.get_optimization_container(model)
+    jump_model = IOM.get_jump_model(container)
+    JuMP.set_optimizer(jump_model, HiGHS_optimizer)
+    axs = (["g1", "g2"], 1:3)
+    _ps_add_dense!(container, _PS_DENSE, zeros(2, 3), axs...)
+    variables = IOM.get_variable(container, _PS_DENSE)
+    JuMP.set_upper_bound.(variables, 5.0)
+    demand = IOM.add_constraints_container!(
+        container, PerSolveDual, MockComponentType, axs...,
+    )
+    for name in axs[1], t in axs[2]
+        demand[name, t] = JuMP.@constraint(jump_model, variables[name, t] >= 1.0)
+    end
+    IOM.add_dual_container!(container, PerSolveDual, MockComponentType, axs...)
+    JuMP.@objective(jump_model, Min, sum(variables))
+    return (model, demand)
+end
+
+_ps_execute!(model) = IOM.execute_optimizer!(
+    IOM.get_optimization_container(model), IOM.get_system(model), PerSolveContext(),
+)
+
+"Check that the outputs file of `model` is final with execution 1 written and execution 2 skipped, and return its stats table."
+function _ps_skipped_stats(model)
+    dir = IOM.get_output_dir(model)
+    @test _ps_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+    reader = IS.open_outputs_reader(dir)
+    @test IS.read_part_status(reader, "m", _PS_DENSE_NAME) ==
+          [IS.PartStatus.WRITTEN, IS.PartStatus.SKIPPED]
+    row = IS.read_table(reader, "m", "optimizer_stats")
+    @test row.execution == [1, 2]
+    return row
+end
+
 @testset "Outputs per solve: write" begin
     @testset "a 3-D and a 4-D key round trip with time last" begin
         model = _ps_decision_model()
@@ -832,49 +874,76 @@ const _PS_DENSE_NAME = "PerSolveVariable__MockComponentType"
               [IS.PartStatus.WRITTEN, IS.PartStatus.UNWRITTEN]
     end
 
-    @testset "a skipped execution's stats row reads back" begin
-        model = _ps_decision_model()
+    @testset "a skipped execution's stats row holds the infeasible solve" begin
+        (model, demand) = _ps_solvable_model(; calculate_conflict = true)
         container = IOM.get_optimization_container(model)
-        _ps_add_dense!(
-            container,
-            _PS_DENSE,
-            reshape(collect(1.0:6.0), 2, 3),
-            ["g1", "g2"],
-            1:3,
-        )
         desc = IOM.describe_model_outputs(model, 2)
-        jump_model = IOM.get_jump_model(container)
-        stats = IOM.get_optimizer_stats(container)
         IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
-            stats.objective_value = 5.0
-            stats.relative_gap = 0.5
+            @test _ps_execute!(model) == IOM.RunStatus.SUCCESSFULLY_FINALIZED
+            IOM.get_optimizer_stats(container).relative_gap = 0.5
             IOM.write_solve_outputs!(w, desc, model, 1)
-            x = JuMP.@variable(jump_model, lower_bound = 1.0)
-            JuMP.@constraint(jump_model, x <= 0.0)
-            JuMP.set_optimizer(jump_model, HiGHS.Optimizer)
-            JuMP.set_silent(jump_model)
-            JuMP.optimize!(jump_model)
-            stats.timed_solve_time = 0.25
-            stats.solve_bytes_alloc = 1024.0
-            stats.sec_in_gc = 0.0
+            JuMP.set_normalized_rhs(demand["g1", 1], 6.0)
+            status = @test_logs (:error, r"conflict basis") match_mode = :any _ps_execute!(
+                model,
+            )
+            @test status == IOM.RunStatus.FAILED
             IOM.write_failed_solve_outputs!(w, desc, model, 2)
         end
-        dir = IOM.get_output_dir(model)
-        @test _ps_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
-        reader = IS.open_outputs_reader(dir)
-        @test IS.read_part_status(reader, "m", _PS_DENSE_NAME) ==
-              [IS.PartStatus.WRITTEN, IS.PartStatus.SKIPPED]
-        row = IS.read_table(reader, "m", "optimizer_stats")
-        @test row.execution == [1, 2]
-        @test row.objective_value == [5.0, Inf]
-        @test row.termination_status[2] == Int(JuMP.termination_status(jump_model))
-        @test row.termination_status[2] != Int(JuMP.MOI.OPTIMAL)
-        @test row.primal_status[2] == Int(JuMP.primal_status(jump_model))
-        @test row.result_count[2] == JuMP.result_count(jump_model)
-        @test row.timed_solve_time[2] == 0.25
-        @test row.solve_bytes_alloc[2] == 1024.0
+        row = _ps_skipped_stats(model)
+        @test row.objective_value[1] ≈ 6.0
+        @test row.objective_value[2] == Inf
+        @test row.termination_status == Int.([JuMP.MOI.OPTIMAL, JuMP.MOI.INFEASIBLE])
+        @test row.primal_status[2] != Int(JuMP.MOI.FEASIBLE_POINT)
+        @test row.solve_time[2] >= 0.0
+        @test row.timed_solve_time[2] > 0.0
+        # The failed solve computes no duals and no detailed stats.
+        @test row.timed_calculate_dual_variables[1] > 0.0
+        @test iszero(row.timed_calculate_dual_variables[2])
         @test row.relative_gap[1] == 0.5
         @test isnan(row.relative_gap[2])
+    end
+
+    @testset "a skipped execution's stats row holds the MILP solve before its failed duals" begin
+        dual_solves = Ref(0)
+        # The first dual re-solve succeeds, and the second is infeasible.
+        optimizer = JuMP.optimizer_with_attributes() do
+            dual_solves[] += 1
+            if dual_solves[] == 1
+                return JuMP.MOI.instantiate(HiGHS_optimizer)
+            end
+            mock = JuMP.MOI.Utilities.MockOptimizer(
+                JuMP.MOI.Utilities.UniversalFallback(
+                    JuMP.MOI.Utilities.Model{Float64}(),
+                ),
+            )
+            JuMP.MOI.Utilities.set_mock_optimize!(
+                mock,
+                m -> JuMP.MOI.Utilities.mock_optimize!(m, JuMP.MOI.INFEASIBLE),
+            )
+            return mock
+        end
+        (model, demand) = _ps_solvable_model(; optimizer = optimizer)
+        JuMP.@variable(
+            IOM.get_jump_model(IOM.get_optimization_container(model)), binary = true,
+        )
+        desc = IOM.describe_model_outputs(model, 2)
+        IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            @test _ps_execute!(model) == IOM.RunStatus.SUCCESSFULLY_FINALIZED
+            IOM.write_solve_outputs!(w, desc, model, 1)
+            JuMP.set_normalized_rhs(demand["g1", 1], 2.0)
+            status =
+                @test_logs (:error, r"during dual calculation") match_mode = :any _ps_execute!(
+                    model,
+                )
+            @test status == IOM.RunStatus.FAILED
+            IOM.write_failed_solve_outputs!(w, desc, model, 2)
+        end
+        row = _ps_skipped_stats(model)
+        @test row.objective_value ≈ [6.0, 7.0]
+        @test row.termination_status == fill(Int(JuMP.MOI.OPTIMAL), 2)
+        @test row.primal_status == fill(Int(JuMP.MOI.FEASIBLE_POINT), 2)
+        @test row.solve_time[2] >= 0.0
+        @test row.timed_calculate_dual_variables[2] > 0.0
     end
 
     @testset "a parameter is written with its hook's labels and values" begin

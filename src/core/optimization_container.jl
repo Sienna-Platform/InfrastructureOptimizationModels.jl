@@ -688,13 +688,16 @@ Execute the optimizer on the container's JuMP model, compute aux/dual variables,
 and return the run status.
 `context` is the [`AbstractSolveContext`](@ref) of this solve. The standalone aux
 variables get it.
+
+The container's [`OptimizerStats`](@ref) describe this solve also when it fails. When the
+optimizer runs more than once, they describe the last run, without the MILP dual computation.
 """
 function execute_optimizer!(
     container::OptimizationContainer,
     system::IS.InfrastructureSystemsContainer,
     context::AbstractSolveContext,
 )
-    optimizer_stats = get_optimizer_stats(container)
+    optimizer_stats = _reset_optimizer_stats!(container)
     empty!(container.primal_values_cache)
 
     jump_model = get_jump_model(container)
@@ -708,6 +711,9 @@ function execute_optimizer!(
         optimizer_stats.timed_solve_time,
         optimizer_stats.solve_bytes_alloc,
         optimizer_stats.sec_in_gc = @timed JuMP.optimize!(jump_model)
+        # The conflict and MILP dual computations below make the result of this solve
+        # unreadable, so the stats are read here.
+        write_optimizer_stats!(container)
         model_status = JuMP.primal_status(jump_model)
 
         if model_status != MOI.FEASIBLE_POINT::MOI.ResultStatusCode
@@ -729,11 +735,8 @@ function execute_optimizer!(
         end
     end
 
-    # The optimizer stats read the objective value, which the MILP dual computation makes
-    # unreadable, so they are written first. Aux variables are computed last so they can
-    # read dual values; primal values must be read through `lookup_value`.
-    write_optimizer_stats!(container)
-
+    # Aux variables are computed last so they can read dual values; primal values must be
+    # read through `lookup_value`.
     dual_status, optimizer_stats.timed_calculate_dual_variables =
         @timed calculate_dual_variables!(container, system, is_milp(container))
     dual_status == RunStatus.FAILED && return RunStatus.FAILED
@@ -804,6 +807,14 @@ function compute_conflict!(container::OptimizationContainer)
         JuMP.set_silent(jump_model)
     end
     return conflict_status
+end
+
+# Give the container unset stats that keep only the `detailed_stats` setting.
+function _reset_optimizer_stats!(container::OptimizationContainer)
+    stats = OptimizerStats()
+    stats.detailed_stats = get_optimizer_stats(container).detailed_stats
+    container.optimizer_stats = stats
+    return stats
 end
 
 function write_optimizer_stats!(container::OptimizationContainer)

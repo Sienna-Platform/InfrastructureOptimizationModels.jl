@@ -441,19 +441,6 @@ function write_solve_outputs!(
     return arrays
 end
 
-# A failed solve refreshes only the timing fields of the container's stats; the others still
-# hold the previous solve, so they come from the JuMP model or stay unset.
-function _failed_solve_stats(model::AbstractOptimizationModel)
-    solved = get_optimizer_stats(model)
-    stats = OptimizerStats()
-    stats.detailed_stats = solved.detailed_stats
-    stats.timed_solve_time = solved.timed_solve_time
-    stats.solve_bytes_alloc = solved.solve_bytes_alloc
-    stats.sec_in_gc = solved.sec_in_gc
-    write_optimizer_stats!(stats, get_jump_model(model))
-    return stats
-end
-
 """
 Record a failed solve of `model` as execution `index` in the open writer `w`: write row `index`
 of the `optimizer_stats` table with the solve's termination status, and mark the execution as
@@ -466,7 +453,7 @@ Throw an `ArgumentError` before any write when `desc` describes another model.
 
   - `w::IS.OutputsWriter`: the open writer of a document that holds the model of `desc`
   - `desc::ModelOutputsDescription`: the description of `model`
-  - `model::AbstractOptimizationModel`: the model whose solve failed
+  - `model::AbstractOptimizationModel`: the model whose last `execute_optimizer!` failed
   - `index::Int`: the execution, from 1
 
 See also: [`write_solve_outputs!`](@ref), [`describe_model_outputs`](@ref),
@@ -483,7 +470,7 @@ function write_failed_solve_outputs!(
         w,
         model_name,
         "optimizer_stats",
-        _optimizer_stats_values([_failed_solve_stats(model)], [index]),
+        _optimizer_stats_values([get_optimizer_stats(model)], [index]),
         index:index,
     )
     IS.mark_skipped!(w, model_name, index:index)
