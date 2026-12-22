@@ -1,5 +1,6 @@
 _float_column(stats, field::Symbol) = Float64[to_nan(getfield(s, field)) for s in stats]
 _int_column(stats, field::Symbol) = Int64[getfield(s, field) for s in stats]
+_bool_column(stats, field::Symbol) = Bool[getfield(s, field) for s in stats]
 
 function _natural_column(name::String, quantity_kind::String, units::String)
     return IS.OutputColumn(name, "f64", quantity_kind, IS.NU, units)
@@ -8,36 +9,80 @@ end
 _seconds_column(name::String) = _natural_column(name, "Duration", "s")
 
 # The objective has no unit: IOM does not know the currency of the model.
+"Return the column descriptions of the `optimizer_stats` table."
+function _optimizer_stats_columns()
+    return IS.OutputColumn[
+        IS.OutputColumn("execution", "i64"),
+        IS.OutputColumn("detailed_stats", "bool"),
+        IS.OutputColumn("objective_value", "f64"),
+        IS.OutputColumn("termination_status", "i64"),
+        IS.OutputColumn("primal_status", "i64"),
+        IS.OutputColumn("dual_status", "i64"),
+        _seconds_column("solver_solve_time"),
+        IS.OutputColumn("result_count", "i64"),
+        IS.OutputColumn("has_values", "bool"),
+        IS.OutputColumn("has_duals", "bool"),
+        IS.OutputColumn("objective_bound", "f64"),
+        _natural_column("relative_gap", "Fraction", "1"),
+        IS.OutputColumn("dual_objective_value", "f64"),
+        _seconds_column("solve_time"),
+        IS.OutputColumn("barrier_iterations", "f64"),
+        IS.OutputColumn("simplex_iterations", "f64"),
+        IS.OutputColumn("node_count", "f64"),
+        _seconds_column("timed_solve_time"),
+        _seconds_column("timed_calculate_aux_variables"),
+        _seconds_column("timed_calculate_dual_variables"),
+        IS.OutputColumn("solve_bytes_alloc", "f64"),
+        _seconds_column("sec_in_gc"),
+    ]
+end
+
+"""
+Return the `optimizer_stats` columns of `stats`, whose rows are the executions
+`executions`. A `missing` value is `NaN`.
+"""
+function _optimizer_stats_values(
+    stats::AbstractVector{OptimizerStats},
+    executions::AbstractVector{Int},
+)
+    IS.@assert_op length(stats) == length(executions)
+    return (
+        execution = collect(Int64, executions),
+        detailed_stats = _bool_column(stats, :detailed_stats),
+        objective_value = _float_column(stats, :objective_value),
+        termination_status = _int_column(stats, :termination_status),
+        primal_status = _int_column(stats, :primal_status),
+        dual_status = _int_column(stats, :dual_status),
+        solver_solve_time = _float_column(stats, :solver_solve_time),
+        result_count = _int_column(stats, :result_count),
+        has_values = _bool_column(stats, :has_values),
+        has_duals = _bool_column(stats, :has_duals),
+        objective_bound = _float_column(stats, :objective_bound),
+        relative_gap = _float_column(stats, :relative_gap),
+        dual_objective_value = _float_column(stats, :dual_objective_value),
+        solve_time = _float_column(stats, :solve_time),
+        barrier_iterations = _float_column(stats, :barrier_iterations),
+        simplex_iterations = _float_column(stats, :simplex_iterations),
+        node_count = _float_column(stats, :node_count),
+        timed_solve_time = _float_column(stats, :timed_solve_time),
+        timed_calculate_aux_variables = _float_column(
+            stats,
+            :timed_calculate_aux_variables,
+        ),
+        timed_calculate_dual_variables = _float_column(
+            stats,
+            :timed_calculate_dual_variables,
+        ),
+        solve_bytes_alloc = _float_column(stats, :solve_bytes_alloc),
+        sec_in_gc = _float_column(stats, :sec_in_gc),
+    )
+end
+
 "Return the `optimizer_stats` table description and its columns for `stats`."
 function optimizer_stats_table(stats::AbstractDict)
     rows = collect(values(stats))
-    table = IS.OutputTable(
-        "optimizer_stats",
-        length(rows),
-        [
-            IS.OutputColumn("execution", "i64"),
-            IS.OutputColumn("objective_value", "f64"),
-            IS.OutputColumn("termination_status", "i64"),
-            IS.OutputColumn("primal_status", "i64"),
-            IS.OutputColumn("dual_status", "i64"),
-            _seconds_column("solve_time"),
-            _seconds_column("solver_solve_time"),
-            IS.OutputColumn("objective_bound", "f64"),
-            _natural_column("relative_gap", "Fraction", "1"),
-        ],
-    )
-    columns = (
-        execution = collect(Int64, 1:length(rows)),
-        objective_value = _float_column(rows, :objective_value),
-        termination_status = _int_column(rows, :termination_status),
-        primal_status = _int_column(rows, :primal_status),
-        dual_status = _int_column(rows, :dual_status),
-        solve_time = _float_column(rows, :solve_time),
-        solver_solve_time = _float_column(rows, :solver_solve_time),
-        objective_bound = _float_column(rows, :objective_bound),
-        relative_gap = _float_column(rows, :relative_gap),
-    )
-    return (table, columns)
+    table = IS.OutputTable("optimizer_stats", length(rows), _optimizer_stats_columns())
+    return (table, _optimizer_stats_values(rows, 1:length(rows)))
 end
 
 "Return the arrays of `key` in `store`, one per execution, in execution order."

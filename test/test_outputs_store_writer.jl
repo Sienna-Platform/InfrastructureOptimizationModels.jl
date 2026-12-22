@@ -473,22 +473,49 @@ end
         (table, columns) = IOM.optimizer_stats_table(
             _test_decision_store().optimizer_stats,
         )
+        cols = IS.get_columns(table)
         @test IS.get_length(table) == 2
         @test IS.table_group("m", table) == "/m/tables/optimizer_stats"
-        @test [IS.get_name(c) for c in IS.get_columns(table)] == [
-            "execution", "objective_value", "termination_status", "primal_status",
-            "dual_status", "solve_time", "solver_solve_time", "objective_bound",
-            "relative_gap",
+        @test [IS.get_name(c) for c in cols] == [
+            "execution", "detailed_stats", "objective_value", "termination_status",
+            "primal_status", "dual_status", "solver_solve_time", "result_count",
+            "has_values", "has_duals", "objective_bound", "relative_gap",
+            "dual_objective_value", "solve_time", "barrier_iterations",
+            "simplex_iterations", "node_count", "timed_solve_time",
+            "timed_calculate_aux_variables", "timed_calculate_dual_variables",
+            "solve_bytes_alloc", "sec_in_gc",
         ]
+        @test [IS.get_dtype(c) for c in cols] == [
+            "i64", "bool", "f64", "i64", "i64", "i64", "f64", "i64", "bool", "bool",
+            "f64", "f64", "f64", "f64", "f64", "f64", "f64", "f64", "f64", "f64",
+            "f64", "f64",
+        ]
+        @test Dict(IS.get_name(c) => IS.get_units(c) for c in cols if IS.has_units(c)) ==
+              Dict(
+            "solver_solve_time" => "s", "solve_time" => "s", "timed_solve_time" => "s",
+            "timed_calculate_aux_variables" => "s",
+            "timed_calculate_dual_variables" => "s", "sec_in_gc" => "s",
+            "relative_gap" => "1",
+        )
+        @test all(IS.get_unit_system(c) == IS.NU for c in cols if IS.has_units(c))
+        @test keys(columns) == Tuple(Symbol(IS.get_name(c)) for c in cols)
         @test columns.execution == [1, 2]
+        @test columns.detailed_stats == [true, true]
         @test columns.objective_value == [1.5, 2.5]
-        @test !IS.has_units(IS.get_columns(table)[2])
-        @test IS.has_units(IS.get_columns(table)[6])
-        @test IS.get_units(IS.get_columns(table)[6]) == "s"
-        @test IS.get_unit_system(IS.get_columns(table)[6]) == IS.NU
-        @test isnan(columns.objective_bound[1])
+        @test columns.solver_solve_time == [0.5, 0.5]
+        @test columns.result_count == [1, 1]
+        @test columns.has_values == [true, true]
+        @test columns.has_duals == [false, false]
+        @test all(isnan, columns.objective_bound)
         @test columns.relative_gap[1] == 0.1
         @test isnan(columns.relative_gap[2])
+        @test columns.solve_time == [0.7, 0.7]
+        @test all(isnan, columns.barrier_iterations)
+        @test columns.timed_solve_time == [0.6, 0.6]
+        @test columns.timed_calculate_aux_variables == [0.0, 0.0]
+        @test all(isnan, columns.solve_bytes_alloc)
+        @test columns.barrier_iterations isa Vector{Float64}
+        @test columns.has_values isa Vector{Bool}
     end
 
     @testset "decision round trip" begin
@@ -514,6 +541,10 @@ end
         @test vals2[:, 1] == [11.0, 12.0, 13.0]
         @test axes2 == ["horizon", "execution"]
         @test IS.read_table(a, "m", "optimizer_stats").execution == [1, 2]
+        stats = IS.read_table(a, "m", "optimizer_stats")
+        @test stats.has_values == [true, true]
+        @test stats.timed_solve_time == [0.6, 0.6]
+        @test all(isnan, stats.solve_bytes_alloc)
         @test IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json"))) ==
               IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
     end
