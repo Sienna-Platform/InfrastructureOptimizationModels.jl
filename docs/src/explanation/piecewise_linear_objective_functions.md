@@ -299,14 +299,14 @@ it is not exported.
 
 ## Comparison
 
-|                      | Lambda (``\lambda``)               | Delta (``\delta``)                                             |
-|:-------------------- |:---------------------------------- |:-------------------------------------------------------------- |
-| **Thinks about**     | Breakpoints (the dots)             | Segments (the lines)                                           |
-| **Variables**        | ``n + 1`` (one per breakpoint)     | ``n`` (one per segment)                                        |
-| **Output equation**  | ``p = \sum \lambda_i \, P_i``      | ``p = \sum \delta_k + P_{\min}``                               |
-| **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``   | ``C = \sum m_k \, \delta_k``                                   |
-| **Adjacency rule**   | Must be enforced explicitly (SOS2) | Often automatic (convex case)                                  |
-| **Binary variables** | Usually needed (non-convex)        | Often not needed (convex case)                                 |
+|                      | Lambda (``\lambda``)                                             | Delta (``\delta``)                                             |
+|:-------------------- |:---------------------------------------------------------------- |:-------------------------------------------------------------- |
+| **Thinks about**     | Breakpoints (the dots)                                           | Segments (the lines)                                           |
+| **Variables**        | ``n + 1`` (one per breakpoint)                                   | ``n`` (one per segment)                                        |
+| **Output equation**  | ``p = \sum \lambda_i \, P_i``                                    | ``p = \sum \delta_k + P_{\min}``                               |
+| **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``                                 | ``C = \sum m_k \, \delta_k``                                   |
+| **Adjacency rule**   | Must be enforced explicitly (SOS2)                               | Often automatic (convex case)                                  |
+| **Binary variables** | Usually needed (non-convex)                                      | Often not needed (convex case)                                 |
 | **Used by**          | [`InfrastructureSystems.CostCurve`](@extref), `EnergyInputCurve` | Static and time series incremental curves (market bids in POM) |
 
 ## When Does the Choice Matter?
@@ -324,15 +324,15 @@ the correct ordering. In that case the lambda formulation is the traditional cho
 
 The following table summarizes which cost data types route to which PWL formulation:
 
-| Cost Data Type                                                                                                                   | Formulation        | Notes                                                                    |
-|:-------------------------------------------------------------------------------------------------------------------------------- |:------------------ |:------------------------------------------------------------------------ |
-| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}`                         | Lambda             | Direct (x, y) breakpoints                                                |
-| `EnergyInputCurve{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}`                                                     | Lambda             | Fuel consumption curve x fuel price                                      |
-| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseIncrementalCurve`](@extref)`}`                   | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
-| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseAverageCurve`](@extref)`}`                       | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
-| [`PowerSystems.MarketBidCost`](@extref) (offer curves)                                                                           | Delta              | Routed by POM; supports time-varying                                     |
-| [`PowerSystems.ImportExportCost`](@extref) (offer curves)                                                                        | Delta              | Routed by POM                                                            |
-| [`InfrastructureSystems.CostCurve`](@extref)`{TimeSeriesPiecewiseIncrementalCurve}`                                              | Delta              | Time-series-backed; always time-varying; POM cost curve sense            |
+| Cost Data Type                                                                                                 | Formulation        | Notes                                                                     |
+|:-------------------------------------------------------------------------------------------------------------- |:------------------ |:------------------------------------------------------------------------- |
+| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}`       | Lambda             | Direct (x, y) breakpoints                                                 |
+| `EnergyInputCurve{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}`                                   | Lambda             | Fuel consumption curve x fuel price                                       |
+| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseIncrementalCurve`](@extref)`}` | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
+| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseAverageCurve`](@extref)`}`     | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
+| [`PowerSystems.MarketBidCost`](@extref) (offer curves)                                                         | Delta              | Routed by POM; supports time-varying                                      |
+| [`PowerSystems.ImportExportCost`](@extref) (offer curves)                                                      | Delta              | Routed by POM                                                             |
+| [`InfrastructureSystems.CostCurve`](@extref)`{TimeSeriesPiecewiseIncrementalCurve}`                            | Delta              | Time-series-backed; always time-varying; POM cost curve sense             |
 
 ```mermaid
 flowchart TD

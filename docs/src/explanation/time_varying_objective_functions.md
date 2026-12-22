@@ -16,11 +16,11 @@ simulation) or **time-varying** (changing at each time step). For example:
 IOM supports both cases. The key difference is how the objective function terms are
 stored and updated:
 
-| Property          | Static (Invariant)              | Time-Varying (Variant)           |
-|:----------------- |:------------------------------- |:-------------------------------- |
-| Cost data source  | Directly from the component     | From parameter containers        |
-| Objective storage | Invariant expression            | Variant expression               |
-| When computed     | Once at model build time        | Rebuilt at each simulation step  |
+| Property          | Static (Invariant)                                               | Time-Varying (Variant)                                   |
+|:----------------- |:---------------------------------------------------------------- |:-------------------------------------------------------- |
+| Cost data source  | Directly from the component                                      | From parameter containers                                |
+| Objective storage | Invariant expression                                             | Variant expression                                       |
+| When computed     | Once at model build time                                         | Rebuilt at each simulation step                          |
 | Typical use       | [`InfrastructureSystems.CostCurve`](@extref), `EnergyInputCurve` | [`PowerSystems.MarketBidCost`](@extref) with time series |
 
 ```mermaid
@@ -260,15 +260,15 @@ expression.
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                                            | POM                                                 |
-|:-------------------------------------- |:-------------------------------------------------------------- |:--------------------------------------------------- |
-| Define parameter types                 | Abstract parameter types, the sense interface                  | Concrete parameter types and cost senses            |
-| Orchestrate parameter creation         | —                                                              | `process_cost_parameters!`                          |
-| Validate device-specific constraints   | Generic validation                                             | Device-specific overloads (e.g., multi-start units) |
-| Populate parameter containers          | —                                                              | [`add_parameters!`](@ref) implementations           |
-| Read parameters during objective build | [`add_pwl_cost_term!`](@ref), [`add_cost_term_variant!`](@ref) | PWL offset hooks                                    |
+| Responsibility                         | IOM                                                            | POM                                                    |
+|:-------------------------------------- |:-------------------------------------------------------------- |:------------------------------------------------------ |
+| Define parameter types                 | Abstract parameter types, the sense interface                  | Concrete parameter types and cost senses               |
+| Orchestrate parameter creation         | —                                                              | `process_cost_parameters!`                             |
+| Validate device-specific constraints   | Generic validation                                             | Device-specific overloads (e.g., multi-start units)    |
+| Populate parameter containers          | —                                                              | [`add_parameters!`](@ref) implementations              |
+| Read parameters during objective build | [`add_pwl_cost_term!`](@ref), [`add_cost_term_variant!`](@ref) | PWL offset hooks                                       |
 | Determine if cost is time-varying      | —                                                              | [`is_time_variant_proportional`](@ref) implementations |
-| Extract proportional cost per step     | —                                                              | [`proportional_cost`](@ref) implementations         |
+| Extract proportional cost per step     | —                                                              | [`proportional_cost`](@ref) implementations            |
 
 ```mermaid
 sequenceDiagram
