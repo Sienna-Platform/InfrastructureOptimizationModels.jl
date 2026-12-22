@@ -494,7 +494,12 @@ end
             settings, nothing, MockDeterministic; mock_model_kwargs(mock_sys)...)
     end
     for (resolution, minutes) in
-        ((Dates.Hour(1), 60.0), (Dates.Minute(5), 5.0), (Dates.Minute(1), 1.0))
+        (
+        (Dates.Hour(1), 60.0),
+        (Dates.Minute(5), 5.0),
+        (Dates.Second(90), 1.5),
+        (Dates.Minute(1), 1.0),
+    )
         container = minutes_container(resolution)
         @test_logs IOM.get_minutes_per_period(container)
         result = IOM.get_minutes_per_period(container)
