@@ -36,6 +36,13 @@ end
     @test IOM.output_value_factor(IOM.StartupCostParameter) === 1.0
 end
 
+@testset "offer curve breakpoints are labelled in MW, as the curve gives them" begin
+    T = IOM.AbstractPiecewiseLinearBreakpointParameter
+    @test IOM.output_unit_system(T) == IS.NU
+    @test IOM.quantity_kind(T) == "ActivePower"
+    @test IOM.natural_units(T) == "MW"
+end
+
 struct NoTraitVariableA <: IOM.VariableType end
 struct NoTraitVariableB <: IOM.VariableType end
 struct NoKindVariable <: IOM.VariableType end

@@ -532,9 +532,10 @@ output_unit_system(::Type{ActivePowerTimeSeriesParameter}) = IS.SU
 quantity_kind(::Type{ActivePowerTimeSeriesParameter}) = "ActivePower"
 output_unit_system(
     ::Type{<:AbstractPiecewiseLinearBreakpointParameter},
-) = IS.SU
+) = IS.NU
 quantity_kind(::Type{<:AbstractPiecewiseLinearBreakpointParameter}) =
     "ActivePower"
+natural_units(::Type{<:AbstractPiecewiseLinearBreakpointParameter}) = "MW"
 output_unit_system(::Type{RequirementTimeSeriesParameter}) = IS.SU
 quantity_kind(::Type{RequirementTimeSeriesParameter}) = "ActivePower"
 output_unit_system(::Type{ReactivePowerTimeSeriesParameter}) = IS.SU
