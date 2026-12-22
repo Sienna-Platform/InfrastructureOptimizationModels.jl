@@ -55,5 +55,5 @@ TimerOutputs = "1"
 julia = "^1.10"
 
 [sources]
-InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl", rev = "mb/outputs-psi"}
+InfrastructureSystems = {url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl", rev = "mb/psi-outputs-test"}
 InfrastructureOutputSchemas = {url = "https://github.com/Sienna-Platform/PowerAnalytics.jl", rev = "mb/outputs-written-status", subdir = "InfrastructureOutputSchemas.jl"}
