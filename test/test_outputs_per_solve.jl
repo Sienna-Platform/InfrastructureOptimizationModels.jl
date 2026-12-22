@@ -202,17 +202,17 @@ function _ps_add_match_keys!(container::IOM.OptimizationContainer)
     return (; dense, total, tranche, sparse, empty, dual, shared1, shared2)
 end
 
+"Return the single-model outputs document of `entry` on `MockSystem`."
+_ps_document(entry::IS.OutputsModel) = IS.OutputsDocument(
+    "single", _PS_PRODUCER,
+    Dict(string(MOCK_SYSTEM_UUID) => IOM.make_system_dirname(MOCK_SYSTEM_UUID)),
+    [entry],
+)
+
 "Return the JSON form of `entry` without the dataset layout fields `filters` and `status_axis`."
 function _ps_model_json(entry::IS.OutputsModel)
     path = joinpath(mktempdir(), "outputs.json")
-    IS.write_outputs_document(
-        path,
-        IS.OutputsDocument(
-            "single", _PS_PRODUCER,
-            Dict(string(MOCK_SYSTEM_UUID) => IOM.make_system_dirname(MOCK_SYSTEM_UUID)),
-            [entry],
-        ),
-    )
+    IS.write_outputs_document(path, _ps_document(entry))
     model = only(JSON.parsefile(path; dicttype = Dict{String, Any})["models"])
     for dataset in model["datasets"]
         delete!(dataset["layout"], "filters")
@@ -473,5 +473,121 @@ end
         @test IOM.get_column_names(store, key) == (["b1", "b2", "b3"],)
         @test IOM.read_outputs(store, key).data == repeat([11.0, 21.0, 31.0], 1, 3)
         @test IOM.get_column_names(store, unwritten) == (["z1"],)
+    end
+end
+
+const _PS_ATTACHMENT = IS.OutputAttachment(;
+    name = "test_blob",
+    format = "test_format",
+    format_version = 1,
+)
+IOM.output_attachments(::IOM.DecisionModel{PerSolveAttachProblem}) = [_PS_ATTACHMENT]
+function IOM.write_output_attachment!(
+    group::IOM.HDF5.Group,
+    ::IOM.DecisionModel{PerSolveAttachProblem},
+    ::IS.OutputAttachment,
+)
+    group["values"] = [1.0, 2.0]
+    return
+end
+
+"Write the stats row of position 1 and zeros for the dataset of `_ps_described`: the least that `finalize!` accepts."
+function _ps_write_first!(w::IS.OutputsWriter)
+    IS.write_table!(
+        w, "m", "optimizer_stats",
+        IOM._optimizer_stats_values([IOM.OptimizerStats()], [1]),
+    )
+    IS.write_execution!(w, "m", "PerSolveVariable__MockComponentType", zeros(3, 2), 1)
+    return
+end
+
+"A decision model of problem `P` with one dense key, and its description for one execution."
+function _ps_described(::Type{P} = PerSolveProblem) where {P}
+    model = _ps_decision_model(P)
+    _ps_add_dense!(
+        IOM.get_optimization_container(model),
+        IOM.VariableKey(PerSolveVariable, MockComponentType),
+        zeros(2, 3), ["g1", "g2"], 1:3,
+    )
+    return (model, IOM.describe_model_outputs(model, 1))
+end
+
+_ps_status(dir) = IS.get_status(IS.read_outputs_document(joinpath(dir, "outputs.json")))
+_ps_bundle(dir) = joinpath(dir, IOM.make_system_dirname(MOCK_SYSTEM_UUID))
+
+"Open a writer for `desc` in the output directory of `model` as `open_model_outputs` does, without the bundle; the caller closes it."
+function _ps_open_writer(model, desc::IOM.ModelOutputsDescription)
+    return IS.open_outputs_writer(
+        IOM.get_output_dir(model), _ps_document(IOM.get_outputs_model(desc));
+        axis_data = IOM.get_axis_data(desc), check = _ps_noop_check,
+    )
+end
+
+@testset "Outputs per solve: open_model_outputs" begin
+    @testset "write_output_attachments! writes what the description declares" begin
+        (model, desc) = _ps_described(PerSolveAttachProblem)
+        other = _ps_decision_model(PerSolveAttachProblem; name = "n")
+        w = _ps_open_writer(model, desc)
+        @test _ps_argument_error(() -> IOM.write_output_attachments!(w, desc, other)) ==
+              "Model n: the outputs description belongs to model m."
+        @test IOM.write_output_attachments!(w, desc, model) === nothing
+        _ps_write_first!(w)
+        IS.write_system_bundle(IOM.get_system(model), _ps_bundle(IOM.get_output_dir(model)))
+        IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+        reader = IS.open_outputs_reader(IOM.get_output_dir(model))
+        @test IS.open_attachment(g -> read(g["values"]), reader, "m", "test_blob") ==
+              [1.0, 2.0]
+    end
+
+    @testset "a run writes the bundle and finalizes" begin
+        (model, desc) = _ps_described()
+        dir = IOM.open_model_outputs(_ps_write_first!, model, desc, _PS_PRODUCER)
+        @test dir == IOM.get_output_dir(model)
+        @test isfile(joinpath(_ps_bundle(dir), "system.json"))
+        @test _ps_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+        doc = IS.read_outputs_document(joinpath(dir, "outputs.json"))
+        @test IS.get_systems(doc) ==
+              Dict(string(MOCK_SYSTEM_UUID) => IOM.make_system_dirname(MOCK_SYSTEM_UUID))
+        @test IS.get_name(only(IS.get_models(doc))) == "m"
+    end
+
+    @testset "a second run replaces the first artifact and bundle" begin
+        (model, desc) = _ps_described()
+        IOM.open_model_outputs(_ps_write_first!, model, desc, _PS_PRODUCER)
+        write(joinpath(_ps_bundle(IOM.get_output_dir(model)), "stale.txt"), "x")
+        dir = IOM.open_model_outputs(_ps_write_first!, model, desc, _PS_PRODUCER)
+        @test _ps_status(dir) == IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED
+        @test readdir(_ps_bundle(dir)) == ["system.json"]
+    end
+
+    @testset "a failing run leaves a FAILED artifact with its bundle" begin
+        (model, desc) = _ps_described()
+        @test_throws ErrorException IOM.open_model_outputs(model, desc, _PS_PRODUCER) do w
+            error("solve failed")
+        end
+        dir = IOM.get_output_dir(model)
+        @test _ps_status(dir) == IS.Simulation.RunStatus.FAILED
+        @test isfile(joinpath(_ps_bundle(dir), "system.json"))
+    end
+
+    @testset "a run writes the declared attachments" begin
+        (model, desc) = _ps_described(PerSolveAttachProblem)
+        dir = IOM.open_model_outputs(_ps_write_first!, model, desc, _PS_PRODUCER)
+        @test IS.open_attachment(
+            g -> read(g["values"]),
+            IS.open_outputs_reader(dir),
+            "m",
+            "test_blob",
+        ) ==
+              [1.0, 2.0]
+    end
+
+    @testset "a description of another model is rejected before any file" begin
+        (_, desc) = _ps_described()
+        other = _ps_decision_model(; name = "n")
+        @test _ps_argument_error(
+            () -> IOM.open_model_outputs(_ps_write_first!, other, desc, _PS_PRODUCER),
+        ) == "Model n: the outputs description belongs to model m."
+        @test !isfile(joinpath(IOM.get_output_dir(other), "outputs.json"))
     end
 end

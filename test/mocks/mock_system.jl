@@ -41,6 +41,15 @@ InfrastructureOptimizationModels.stores_time_series_in_memory(sys::MockSystem) =
     sys.stores_in_memory
 InfrastructureOptimizationModels.get_system_uuid(sys::MockSystem) = sys.uuid
 
+function IS.write_system_bundle(::MockSystem, dir::AbstractString)
+    if ispath(dir)
+        throw(ArgumentError("bundle directory $dir already exists"))
+    end
+    mkpath(dir)
+    write(joinpath(dir, "system.json"), "{}")
+    return
+end
+
 function IOM.get_available_components(
     ::NetworkModel,
     ::Type{T},

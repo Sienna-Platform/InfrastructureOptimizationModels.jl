@@ -162,3 +162,102 @@ function describe_model_outputs(
         model_name, entry, reg.data, datasets, labels, get_system_uuid(built),
     )
 end
+
+"Return the name of `model`. Throw an `ArgumentError` when `desc` describes another model."
+function _described_model_name(
+    desc::ModelOutputsDescription,
+    model::AbstractOptimizationModel,
+)
+    name = string(get_name(model))
+    if name != get_model_name(desc)
+        throw(
+            ArgumentError(
+                "Model $name: the outputs description belongs to model $(get_model_name(desc)).",
+            ),
+        )
+    end
+    return name
+end
+
+"""
+Write every attachment that `desc` declares for `model` into the open writer `w`, through the
+domain package's `write_output_attachment!` method for each. [`open_model_outputs`](@ref)
+calls it after the System bundle and before the solves; a caller that opens its own writer
+calls it once per model after opening.
+
+Throw an `ArgumentError` when `desc` describes another model.
+
+See also: [`open_model_outputs`](@ref), [`output_attachments`](@ref)
+"""
+function write_output_attachments!(
+    w::IS.OutputsWriter,
+    desc::ModelOutputsDescription,
+    model::AbstractOptimizationModel,
+)
+    _described_model_name(desc, model)
+    write_output_attachments!(w, model, get_outputs_model(desc))
+    return
+end
+
+"""
+Write the outputs file of a standalone run of `model` to its output directory, and return that
+directory. `f` receives the open writer, runs the solves and writes their outputs.
+
+The steps are:
+
+ 1. remove `outputs.json`, `outputs.h5` and the model System's bundle of an earlier run;
+ 2. open the outputs document that `desc` describes, with [`output_document_check`](@ref);
+ 3. write the System bundle through `IS.write_system_bundle`;
+ 4. write the declared attachments, then call `f(w)`;
+ 5. finalize the outputs as `SUCCESSFULLY_FINALIZED`. When step 3, 4 or 5 throws, mark them
+    `FAILED`, close the file and rethrow.
+
+Throw an `ArgumentError` before any file changes when `desc` describes another model.
+
+# Arguments
+
+  - `f::Function`: called once with the open `IS.OutputsWriter`
+  - `model::AbstractOptimizationModel`: the built model
+  - `desc::ModelOutputsDescription`: the description of `model`
+  - `producer::IS.ProducerInfo`: the package that writes the outputs
+
+See also: [`describe_model_outputs`](@ref), [`write_solve_outputs!`](@ref),
+[`write_failed_solve_outputs!`](@ref)
+"""
+function open_model_outputs(
+    f::Function,
+    model::AbstractOptimizationModel,
+    desc::ModelOutputsDescription,
+    producer::IS.ProducerInfo,
+)
+    _described_model_name(desc, model)
+    dir = get_output_dir(model)
+    bundle_name = make_system_dirname(desc.system_uuid)
+    bundle = joinpath(dir, bundle_name)
+    rm(joinpath(dir, "outputs.json"); force = true)
+    rm(joinpath(dir, "outputs.h5"); force = true)
+    rm(bundle; force = true, recursive = true)
+    entry = get_outputs_model(desc)
+    doc = IS.OutputsDocument(
+        "single",
+        producer,
+        Dict{String, String}(string(desc.system_uuid) => bundle_name),
+        [entry],
+    )
+    w = IS.open_outputs_writer(
+        dir,
+        doc;
+        axis_data = get_axis_data(desc),
+        check = output_document_check(model),
+    )
+    try
+        IS.write_system_bundle(get_system(model), bundle)
+        write_output_attachments!(w, desc, model)
+        f(w)
+        IS.finalize!(w; status = IS.Simulation.RunStatus.SUCCESSFULLY_FINALIZED)
+    catch
+        IS.abort!(w)
+        rethrow()
+    end
+    return dir
+end
