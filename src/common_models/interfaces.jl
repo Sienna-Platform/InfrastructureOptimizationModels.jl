@@ -23,7 +23,15 @@ end
 
 # stuff associated to a formulation: attributes, time series names
 """
-Extension point: Get default attributes for a device formulation.
+    get_default_attributes(::Type{U}, ::Type{F}) -> Dict{String, Any}
+
+Extension point: Return the default attributes dictionary (`Dict{String, Any}`) for the
+`(component_type, formulation_type)` pair `(U, F)`.
+
+[`DeviceModel`](@ref) and [`ServiceModel`](@ref) invoke this method automatically at
+construction time and merge any user-supplied `attributes` onto the returned defaults, so
+callers only need to pass keys they wish to override. Downstream packages specialize this
+method per `(component_type, formulation_type)` pair.
 """
 function get_default_attributes(
     ::Type{U},
@@ -33,7 +41,15 @@ function get_default_attributes(
 end
 
 """
-Extension point: Get default time series names for a device formulation.
+    get_default_time_series_names(::Type{U}, ::Type{F}) -> Dict{Type{<:TimeSeriesParameter}, String}
+
+Extension point: Return the default mapping (`Dict{Type{<:TimeSeriesParameter}, String}`)
+from [`TimeSeriesParameter`](@ref) subtypes to time series names for the
+`(component_type, formulation_type)` pair `(U, F)`.
+
+[`DeviceModel`](@ref) and [`ServiceModel`](@ref) invoke this method automatically at
+construction time when `time_series_names` is not supplied. Downstream packages specialize
+this method per `(component_type, formulation_type)` pair.
 """
 function get_default_time_series_names(
     ::Type{U},
