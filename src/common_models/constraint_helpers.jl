@@ -136,49 +136,8 @@ function add_updown_constraints_containers!(
 end
 
 """
-Add a pair of ramp-up and ramp-down constraints for a single (name, t).
-
-    Ramp up:   current.up - previous <= limits.up * dt + slack.up
-    Ramp down: previous - current.down <= limits.down * dt + slack.down
-
-# Arguments
-- `jump_model`: the JuMP model
-- `cons`: UpDownPair of constraint containers (up=, down=)
-- `name`: component name
-- `t`: time period
-- `current`: UpDownPair of current values (up=, down=); use same value for both if not using expressions
-- `previous`: previous timestep value (ic_power for t=1, variable[t-1] for t>1)
-- `limits`: UpDown (Float64) ramp limits
-- `dt`: minutes per period
-- `slack`: UpDownPair of slack variables
-"""
-@inline function add_ramp_constraint_pair!(
-    jump_model::JuMP.Model,
-    cons::UpDownPair{C}, # constraint containers
-    name::String,
-    t::Int,
-    current::UpDownPair{V},
-    previous::JuMPOrFloat,
-    limits::UpDown,
-    dt::Number,
-    slack::UpDownPair{S},
-) where {C, V <: JuMPOrFloat, S <: JuMPOrFloat}
-    cons.up[name, t] = JuMP.@constraint(
-        jump_model,
-        current.up - previous <= limits.up * dt + slack.up
-    )
-    cons.down[name, t] = JuMP.@constraint(
-        jump_model,
-        previous - current.down <= limits.down * dt + slack.down
-    )
-    return
-end
-
-"""
-Add a pair of ramp-up and ramp-down constraints with start/stop condition terms.
-
-Like [`add_ramp_constraint_pair!`](@ref), but includes start/stop condition terms that
-relax the ramp limits when a unit is starting up or shutting down.
+Add a pair of ramp-up and ramp-down constraints for a single (name, t). The start/stop terms
+relax the limits, for example when a unit is starting up or shutting down.
 
     Ramp up:   current.up - previous <= limits.up * dt + slack.up + startstop.up
     Ramp down: previous - current.down <= limits.down * dt + slack.down + startstop.down
@@ -218,6 +177,91 @@ relax the ramp limits when a unit is starting up or shutting down.
     )
     return
 end
+
+@doc raw"""
+    add_rate_of_change_constraints!(relaxation, container, ::Type{T}, ::Type{V}, names,
+        limits, initial, current, previous, slack)
+
+Limit the change of a quantity over one time step, for each component in `names`. The rows
+are stored under the constraint type `T` and the component type `V`, with meta `"up"` and
+`"dn"`:
+
+`` u_t - x_{t-1} \leq r^{up} \Delta t + s^{up}_t + m^{up}_t ``
+
+`` x_{t-1} - l_t \leq r^{down} \Delta t + s^{down}_t + m^{down}_t ``
+
+`` u ``, `` l `` and `` x `` are `current.up`, `current.down` and `previous`; `` x_0 `` is `initial`.
+`` \Delta t `` is [`get_minutes_per_period`](@ref).
+
+# Arguments
+- `relaxation`: a function of `(i, t)` that returns `(up = ..., down = ...)`, the terms
+  `` m `` that relax the rows of `names[i]` at step `t`. It is called once for each component
+  and time step, so its return type must be inferrable from its captured values.
+- `names::Vector{String}`: component names
+- `limits::Vector{UpDown}`: rate limits per minute of each component
+- `initial::Vector`: the value of each component before the first time step
+- `current`: `(up = ..., down = ...)` arrays indexed by `(name, t)`. Give the same array twice
+  when both rows limit the same quantity.
+- `previous`: array indexed by `(name, t)`
+- `slack`: `(up = ..., down = ...)`, each an array indexed by `(name, t)` or a `Float64`
+"""
+function add_rate_of_change_constraints!(
+    relaxation::F,
+    container::OptimizationContainer,
+    ::Type{T},
+    ::Type{V},
+    names::Vector{String},
+    limits::Vector{UpDown},
+    initial::Vector,
+    current::NamedTuple{(:up, :down)},
+    previous::AbstractArray,
+    slack::NamedTuple{(:up, :down)},
+) where {F, T <: ConstraintType, V <: IS.InfrastructureSystemsComponent}
+    IS.@assert_op length(names) == length(limits)
+    IS.@assert_op length(names) == length(initial)
+    time_steps = get_time_steps(container)
+    cons = add_updown_constraints_containers!(container, T, V, names, time_steps)
+    _add_rate_of_change_rows!(
+        relaxation, get_jump_model(container), cons, names, time_steps, limits, initial,
+        current, previous, slack, get_minutes_per_period(container))
+    return
+end
+
+# Function barrier: the containers have abstract types in the caller. The first step is
+# outside the loop because `initial` can mix numbers and parameters.
+function _add_rate_of_change_rows!(
+    relaxation::F,
+    jump_model::JuMP.Model,
+    cons::UpDownPair,
+    names::Vector{String},
+    time_steps::UnitRange{Int},
+    limits::Vector{UpDown},
+    initial::Vector,
+    current::NamedTuple{(:up, :down)},
+    previous::AbstractArray,
+    slack::NamedTuple{(:up, :down)},
+    minutes_per_period::Float64,
+) where {F}
+    for (i, name) in enumerate(names)
+        t_1 = first(time_steps)
+        add_ramp_constraint_startstop_pair!(
+            jump_model, cons, name, t_1, _updown_at(current, name, t_1), initial[i],
+            limits[i], minutes_per_period, relaxation(i, t_1), _updown_at(slack, name, t_1),
+        )
+        for t in time_steps[2:end]
+            add_ramp_constraint_startstop_pair!(
+                jump_model, cons, name, t, _updown_at(current, name, t),
+                previous[name, t - 1], limits[i], minutes_per_period, relaxation(i, t),
+                _updown_at(slack, name, t))
+        end
+    end
+    return
+end
+
+_updown_at(pair::NamedTuple{(:up, :down)}, name::String, t::Int) =
+    (up = _value_at(pair.up, name, t), down = _value_at(pair.down, name, t))
+_value_at(values::AbstractArray, name::String, t::Int) = values[name, t]
+_value_at(value::Float64, ::String, ::Int) = value
 
 get_bound_direction(::RangeConstraintLBExpressions) = LowerBound()
 get_bound_direction(::RangeConstraintUBExpressions) = UpperBound()

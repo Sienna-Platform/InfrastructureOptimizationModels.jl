@@ -450,8 +450,7 @@ export SparseVariableType, InterpolationVariableType, BinaryInterpolationVariabl
 # add_reserve_range_constraints! into POM (because it needs FooPowerVariableLimitsConstraint)
 export UpperBound, LowerBound, BoundDirection, get_bound_direction
 export get_bound, constraint_meta, add_range_bound_constraint!
-export add_updown_constraints_containers!
-export add_ramp_constraint_pair!, add_ramp_constraint_startstop_pair!
+export add_rate_of_change_constraints!
 export FlowDirection, FromTo, ToFrom, DirectionalMinMax
 export get_directional_value, reverse_directions, effective_limit
 export add_directional_limit_constraints!
