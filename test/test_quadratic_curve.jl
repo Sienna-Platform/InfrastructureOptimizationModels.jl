@@ -257,13 +257,14 @@ end
         device3 =
             make_mock_thermal("gen3"; base_power = 100.0, limits = (min = 0.0, max = 10.0))
         container3 = setup_quadratic_test_container(1:1, device3)
+        benefit = IS.CostCurve(IS.QuadraticCurve(-1.0, 30.0, 0.0), IS.SystemBaseUnit())
         @test_logs min_level = Logging.Warn begin
-            InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
+            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
                 container3,
                 TestActivePowerVariable,
-                TestQuadraticBenefitFormulation,
                 device3,
-                -30.0,
+                benefit,
+                TestQuadraticBenefitFormulation,
                 1.0,
             )
         end
@@ -274,9 +275,16 @@ end
                 TestActivePowerVariable,
                 TestQuadraticBenefitFormulation,
                 device3,
-                [-30.0],
-                [1.0],
+                [30.0],
+                [-1.0];
+                multiplier = -1.0,
             )
+        end
+        for c in (container3, container4)
+            @test get_objective_quadratic_coefficient(
+                c, TestActivePowerVariable, MockThermalGen, "gen3", 1) ≈ 1.0
+            @test get_objective_coefficient(
+                c, TestActivePowerVariable, MockThermalGen, "gen3", 1) ≈ -30.0
         end
     end
 
