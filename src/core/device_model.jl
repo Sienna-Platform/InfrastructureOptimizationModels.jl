@@ -47,12 +47,12 @@ Establishes the model for a particular device specified by type. Uses the keywor
 
   - `::Type{D}`: Device Type (e.g., [`PowerSystems.ThermalStandard`](@extref) or a mock device type)
   - `::Type{B} where B<:`[`AbstractDeviceFormulation`](@ref): Abstract Device Formulation
-  - `feedforwards::Vector{<:AbstractAffectFeedforward} = Vector{AbstractAffectFeedforward}()` : use to pass parameters between models
+  - `feedforwards::Vector{<:`[`AbstractAffectFeedforward`](@ref)`} = Vector{AbstractAffectFeedforward}()` : use to pass parameters between models
   - `use_slacks::Bool = false` : Add slacks to the device model. Implementation is model dependent and not all models feature slacks
   - `slack_penalty::Real = CONSTRAINT_VIOLATION_SLACK_COST` : Objective cost of one unit of slack per hour, applied when `use_slacks` is `true`. Must be finite and nonnegative. Only formulations that read [`get_slack_penalty`](@ref) use it
   - `duals::Vector{DataType} = Vector{DataType}()`: use to pass constraint type to calculate the duals. The `DataType` needs to be a valid [`ConstraintType`](@ref)
-  - `time_series_names::Dict{Type{<:TimeSeriesParameter}, String} = get_default_time_series_names(D, B)` : use to specify time series names associated to the device
-  - `attributes::Dict{String, Any} = get_default_attributes(D, B)` : use to specify attributes to the device
+  - `time_series_names::Dict{Type{<:`[`TimeSeriesParameter`](@ref)`}, String} = `[`get_default_time_series_names`](@ref)`(D, B)` : use to specify time series names associated to the device
+  - `attributes::Dict{String, Any} = `[`get_default_attributes`](@ref)`(D, B)` : use to specify attributes to the device
   - `selected_outages::Union{Nothing, AbstractVector{<:`[`InfrastructureSystems.SupplementalAttribute`](@extref)`}} = nothing` :
     N-1 contingencies to model when the formulation is security-constrained. `nothing`
     means no selection, so every outage in the system is modeled; a vector models exactly

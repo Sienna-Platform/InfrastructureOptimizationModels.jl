@@ -1,4 +1,7 @@
-# Abstract type for feedforward
+"""
+Abstract supertype for feedforwards passed via `feedforwards` on [`DeviceModel`](@ref) and
+[`ServiceModel`](@ref) to transfer values between models in a simulation.
+"""
 abstract type AbstractAffectFeedforward end
 
 """
