@@ -348,19 +348,21 @@ function build_mip_model(
     IOM.add_variables!(container, MockCurrentVariable, all_devices, tdf)
     IOM.add_variables!(container, MockLineLossAuxVariable, gen_devices, tdf)
 
-    dm = DeviceModel(MockNetworkNode, TestDeviceFormulation)
-    add_range_constraints!(
-        container,
-        MockPowerRangeConstraint,
-        ActivePowerVariable,
-        gen_devices,
-        dm,
-        TestNetwork,
-    )
-
     V_container = IOM.get_variable(container, MockVoltageVariable, MockNetworkNode)
     I_container = IOM.get_variable(container, MockCurrentVariable, MockNetworkNode)
     Pg = IOM.get_variable(container, ActivePowerVariable, MockNetworkNode)
+
+    gen_names = [get_name(d) for d in gen_devices]
+    for dir in (IOM.LowerBound(), IOM.UpperBound())
+        rows = IOM.add_constraints_container!(
+            container, MockPowerRangeConstraint, MockNetworkNode, gen_names, time_steps;
+            meta = IOM.constraint_meta(dir))
+        for name in gen_names, t in time_steps
+            IOM.add_range_bound_constraint!(
+                dir, IOM.get_jump_model(container), rows, name, t, Pg[name, t],
+                IOM.get_bound(dir, MOCK_POWER_LIMITS))
+        end
+    end
 
     # --- Bilinear gen: dispatched on config type ---
     z_gen, I_sq = build_gen_bilinear(

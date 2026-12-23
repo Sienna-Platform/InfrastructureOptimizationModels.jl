@@ -1,7 +1,3 @@
-const DeviceModelForBranches =
-    DeviceModel{<:IS.InfrastructureSystemsComponent, <:AbstractDeviceFormulation}
-const BranchModelContainer = Dict{Symbol, DeviceModelForBranches}
-
 "Abstract supertype for network model formulations."
 abstract type AbstractNetworkFormulation end
 

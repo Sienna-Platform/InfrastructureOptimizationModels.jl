@@ -127,26 +127,14 @@ export EmulationModel
 export AbstractProblemTemplate
 export AbstractSolveContext
 export make_solve_context
-export ServicesModelContainer, DevicesModelContainer, BranchModelContainer
 export InitialCondition
 
 # Network Relevant Exports
 export AbstractNetworkFormulation
 export AbstractNetworkModel
-export get_outages
-export get_selected_outage_ids
 export get_duals
 export get_evaluations, set_evaluations!, get_subsystem
 export set_subsystem!
-export supports_outages
-
-######## Model Container Types ########
-export DeviceModel
-export ServiceModel
-export FixedOutput
-export get_device_cache
-export AbstractEventModel, AbstractEventKey
-export get_events, set_event_model!
 
 # Parameter Container Infrastructure
 export ParameterContainer
@@ -166,11 +154,8 @@ export get_initial_conditions
 export serialize_outputs
 export serialize_optimization_model
 
-export get_device_models
 export get_branch_models
 export get_service_models
-export set_device_model!
-export set_service_model!
 export set_network_model!
 export get_network_formulation
 
@@ -178,7 +163,6 @@ export get_network_formulation
 # These functions have fallback implementations in IOM but are meant to be
 # extended with device-specific methods in POM
 export add_variables!
-export add_to_expression!
 export add_constant_to_jump_expression!
 export add_proportional_to_jump_expression!
 export add_linear_to_jump_expression!
@@ -245,7 +229,6 @@ export get_value
 export get_initial_conditions_data
 export get_initial_condition_value
 export get_objective_expression
-export get_formulation
 export get_settings
 export get_rebuild_model
 export get_release_model
@@ -297,7 +280,7 @@ export AbstractComponentStatuses, AllComponentsActive, ComponentStatusArray
 export get_component_statuses, get_component_status, get_on_status
 export get_component_status_array, scaled_by_component_status
 export component_axis, component_axis_type, each_component_entry
-export fixed_when_inactive, fix_inactive_variables!
+export fixed_when_inactive, bound_statuses, fix_inactive_variables!
 
 # Schedule catalog
 export ScheduleCatalog, schedule_candidates, get_candidates, get_catalog_system_uuid
@@ -316,18 +299,12 @@ export remove_undef!
 
 # Bulk-added: symbols used by POM but previously not exported
 # Container/variable helpers
-export add_variable_container!, add_constraint_dual!
+export add_variable_container!, add_constraint_dual!, assign_dual_variable!
 export add_to_objective_invariant_expression!, lazy_container_addition!
 export get_parameter_multiplier_array, get_aux_variable, get_condition
 export supports_milp, get_quadratic_cost_per_system_unit
 export add_sparse_pwl_interpolation_variables!
 export JuMPOrFloat
-# Constraint helpers
-export add_range_constraints!, add_parameterized_upper_bound_range_constraints
-export add_parameterized_lower_bound_range_constraints
-export add_reserve_bound_range_constraints!, add_commitment_bound_range_constraints!
-export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraints!
-export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
 export add_shut_down_cost!, add_start_up_cost!
 export add_shut_down_cost_per_device!, add_start_up_cost_per_device!
@@ -344,29 +321,23 @@ export add_cost_to_expression!, add_variant_cost_to_expression!
 # Duration constraint helpers
 export device_duration_compact_retrospective!
 export device_duration_parameters!, device_duration_retrospective!
-# Ramp helpers
-export add_linear_ramp_constraints!, add_commitment_gated_linear_ramp_constraints!
-export get_ramp_constraint_devices, default_ramp_constraint_devices
 export get_minutes_per_period
-export get_min_max_bounds
-export get_min_max_bound_values
 # Service/misc helpers
 # NOTE: get_time_series NOT exported — conflicts with IS.get_time_series. Use IOM.get_time_series.
 # Extension point functions
-export add_service_variables!, requires_initialization
+export requires_initialization
 # End bulk-added
 
 # more extension points
 export write_outputs!
 export write_model_outputs!, resolve_ids_and_names
 export built_for_recurrent_solves
-export get_incompatible_devices
 
 # Bulk export: symbols POM needs that weren't previously exported
 # Core types
 export OptimizationContainer, AbstractOptimizationModel
 export ArgumentConstructStage, ModelConstructStage
-export EmulationModelStore, DeviceModelForBranches
+export EmulationModelStore
 export SOSStatusVariable
 export OptimizationModelExportFormat
 # Parameter types
@@ -408,7 +379,7 @@ export LOG_GROUP_BUILD_INITIAL_CONDITIONS,
     LOG_GROUP_SERVICE_CONSTUCTORS,
     LOG_GROUP_OPTIMIZATION_CONTAINER
 # Container access
-export get_available_components, get_attribute, get_time_steps, get_time_series_names
+export get_available_components, get_time_steps
 export get_initial_condition, get_expression, get_variable
 export has_container_key, get_constraints, get_constraint, get_aux_variables
 export get_optimization_container, get_internal
@@ -420,9 +391,8 @@ export has_initial_condition_value, set_ic_quantity!, get_last_recorded_value
 export set_initial_conditions_model_container!, get_initial_conditions_model_container
 export get_component_type, get_component_name, add_jump_parameter
 # Template/model access
-export get_use_slacks, get_slack_penalty, check_slack_penalty, get_template, get_model
+export check_slack_penalty, get_template, get_model
 export get_attributes, get_parameter_column_values
-export get_services, get_contributing_devices, get_contributing_devices_map
 export set_resolution!, finalize_template!
 # JuMP access
 export get_jump_model
@@ -479,6 +449,9 @@ export SparseVariableType, InterpolationVariableType, BinaryInterpolationVariabl
 # intended for these to stay internal, but needed for POM due to moving
 # add_reserve_range_constraints! into POM (because it needs FooPowerVariableLimitsConstraint)
 export UpperBound, LowerBound, BoundDirection, get_bound_direction
+export get_bound, constraint_meta, add_range_bound_constraint!
+export add_updown_constraints_containers!
+export add_ramp_constraint_pair!, add_ramp_constraint_startstop_pair!
 export FlowDirection, FromTo, ToFrom, DirectionalMinMax
 export get_directional_value, reverse_directions, effective_limit
 export add_directional_limit_constraints!
@@ -549,10 +522,6 @@ export get_optimizer_stats
 export get_timestamps
 export get_resolution
 
-export get_contributing_devices
-export get_contributing_devices_map
-export add_contributing_device!
-export contributing_device_types
 export get_parameter_column_values
 export update_container_parameter_values!
 export export_outputs
@@ -583,8 +552,6 @@ include("core/time_series_parameter_types.jl")
 
 # Core components
 include("core/operation_model_abstract_types.jl")
-include("core/service_model.jl")
-include("core/device_model.jl")
 include("core/external_evaluation.jl")
 include("core/network_model.jl")
 include("core/initial_conditions.jl")
@@ -614,9 +581,7 @@ include("common_models/get_time_series.jl")
 # PWL interpolation methods moved to quadratic_approximations/
 include("common_models/constraint_helpers.jl")
 include("common_models/directional_limits.jl")
-include("common_models/range_constraint.jl")
 include("common_models/duration_constraints.jl")
-include("common_models/rateofchange_constraints.jl")
 
 # Objective function implementations
 include("objective_function/cost_term_helpers.jl") # generic helpers: add_cost_term_{invariant,variant}!

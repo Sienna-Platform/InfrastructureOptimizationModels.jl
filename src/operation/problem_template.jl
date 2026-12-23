@@ -1,19 +1,4 @@
-
-const DevicesModelContainer = Dict{Symbol, DeviceModel}
-const ServicesModelContainer = Dict{Symbol, ServiceModel}
-
 abstract type AbstractProblemTemplate end
-
-# Interface defaults — concrete implementations provided by downstream packages
-function get_device_models(template::AbstractProblemTemplate)
-    throw(
-        ArgumentError(
-            "get_device_models is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `get_device_models(::YourTemplateType)` " *
-            "returning a `DevicesModelContainer`.",
-        ),
-    )
-end
 
 function get_branch_models(template::AbstractProblemTemplate)
     throw(
@@ -30,7 +15,7 @@ function get_service_models(template::AbstractProblemTemplate)
         ArgumentError(
             "get_service_models is not implemented for $(typeof(template)). " *
             "Downstream packages must implement `get_service_models(::YourTemplateType)` " *
-            "returning a `ServicesModelContainer`.",
+            "returning the service models for the template.",
         ),
     )
 end
@@ -117,26 +102,6 @@ function set_network_model!(template::AbstractProblemTemplate, args...)
     )
 end
 
-function set_device_model!(template::AbstractProblemTemplate, args...)
-    throw(
-        ArgumentError(
-            "set_device_model! is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `set_device_model!(::YourTemplateType, device_model)` " *
-            "to attach or update a device model for the template.",
-        ),
-    )
-end
-
-function set_service_model!(template::AbstractProblemTemplate, args...)
-    throw(
-        ArgumentError(
-            "set_service_model! is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `set_service_model!(::YourTemplateType, service_model)` " *
-            "to attach or update a service model for the template.",
-        ),
-    )
-end
-
 function finalize_template!(template::AbstractProblemTemplate, args...)
     throw(
         ArgumentError(
@@ -170,21 +135,3 @@ method when the copy must share data with the original, such as data that cannot
 deep-copied or objects that callers inspect after the build.
 """
 copy_template(template::AbstractProblemTemplate) = deepcopy(template)
-
-"""
-Return the set of device types whose formulation is FixedOutput (incompatible with
-service provision).
-"""
-function get_incompatible_devices(devices_template::Dict)
-    incompatible_device_types = Set{DataType}()
-    for model in values(devices_template)
-        formulation = get_formulation(model)
-        if formulation == FixedOutput
-            if !isempty(get_services(model))
-                @info "$(formulation) for $(get_component_type(model)) is not compatible with the provision of reserve services"
-            end
-            push!(incompatible_device_types, get_component_type(model))
-        end
-    end
-    return incompatible_device_types
-end

@@ -123,16 +123,6 @@ end
         @test IOM.get_param_eltype(container) == Float64
     end
 
-    @testset "ServiceModel accepts LHS keys in time_series_names" begin
-        names = Dict{Type{<:IOM.TimeSeriesParameter}, String}(MockLHSParameter => "profile")
-        model = IOM.ServiceModel(
-            MockReserve{MockUp},
-            MockReserveFormulation;
-            time_series_names = names,
-        )
-        @test IOM.get_time_series_names(model)[MockLHSParameter] == "profile"
-    end
-
     @testset "LHS entry points are documented" begin
         @test Base.Docs.hasdoc(IOM, :add_time_series_parameter_container!)
         @test Base.Docs.hasdoc(IOM, :get_lhs_parameter_values)

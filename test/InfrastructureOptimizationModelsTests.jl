@@ -99,7 +99,6 @@ function run_tests()
                     include(joinpath(TEST_DIR, "test_dataset_container.jl"))
                     # TODO dataset.jl
                     # definitions.jl: no need for tests
-                    include(joinpath(TEST_DIR, "test_device_model.jl"))
                     include(joinpath(TEST_DIR, "test_add_constraint_dual.jl"))
                     # TODO: initial_conditions.jl
                     include(joinpath(TEST_DIR, "test_model_internal.jl"))
@@ -117,7 +116,6 @@ function run_tests()
                     include(joinpath(TEST_DIR, "test_event_parameter_container.jl"))
                     include(joinpath(TEST_DIR, "test_lhs_parameters.jl"))
                     # TODO outputs_by_time.jl
-                    # TODO service_model.jl
                     include(joinpath(TEST_DIR, "test_settings.jl"))
                     include(joinpath(TEST_DIR, "test_outputs_descriptors.jl"))
                     include(joinpath(TEST_DIR, "test_outputs_key_traits.jl"))
@@ -155,10 +153,8 @@ function run_tests()
                     include(joinpath(TEST_DIR, "test_jump_utils.jl"))
                     include(joinpath(TEST_DIR, "test_pwl_methods.jl"))
                     include(joinpath(TEST_DIR, "test_start_values.jl"))
-                    include(joinpath(TEST_DIR, "test_ramp_constraints.jl"))
-                    include(joinpath(TEST_DIR, "test_parameterized_range_constraints.jl"))
+                    include(joinpath(TEST_DIR, "test_constraint_helpers.jl"))
                     include(joinpath(TEST_DIR, "test_directional_limits.jl"))
-                    include(joinpath(TEST_DIR, "test_range_constraints_hooks.jl"))
                     include(joinpath(TEST_DIR, "test_duration_constraints.jl"))
                     include(joinpath(TEST_DIR, "test_component_status.jl"))
                     include(joinpath(TEST_DIR, "test_model_rebuild.jl"))

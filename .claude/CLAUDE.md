@@ -10,13 +10,14 @@ context; the `sienna-dev` and `sienna-reviewer` subagents implement and review.
 IOM is the **optimization-model utility layer** of the psy6 stack — the domain-neutral
 abstraction beneath PowerOperationsModels.jl (POM). PowerSimulations (PSI) is the simulation layer above IOM + POM. IOM defines the generic,
 domain-agnostic machinery for *building* optimization models: the optimization container,
-variable/constraint/expression/parameter abstractions and their containers, model wrappers
-(`DeviceModel`/`ServiceModel`, and the `AbstractNetworkModel` anchor), the two operation-model types
+variable/constraint/expression/parameter abstractions and their containers, the
+`AbstractNetworkModel` anchor, the two operation-model types
 (`DecisionModel`, `EmulationModel`), output stores, and objective-function formulations.
 
 It deliberately does **not** know about power-system domain concepts. It builds on
 InfrastructureSystems.jl (IS) types and exposes extension points that downstream packages
-implement with concrete PSY types. Julia compat: `^1.10`. IS compat: `3, 4` (currently
+implement with concrete PSY types. `DeviceModel` and `ServiceModel` belong to POM: no IOM
+signature names a device or service model. Julia compat: `^1.10`. IS compat: `3, 4` (currently
 sourced from the `IS4` branch).
 
 **Costs vs objective functions:** IOM defines *objective functions* (delta PWL, lambda PWL,
@@ -57,7 +58,7 @@ Avoid creating expression containers solely as intermediate computation steps.
 ## Architecture & src/ Layout
 
 - **`src/core/`** — `OptimizationContainer` (the central JuMP-backed container), its keys,
-  the `DeviceModel`/`ServiceModel` wrappers, the `AbstractNetworkModel` anchor, settings, and parameter containers.
+  the `AbstractNetworkModel` anchor, settings, and parameter containers.
 - **`src/common_models/`** — reusable variable/constraint/expression/parameter builders that
   concrete formulations call into.
 - **`src/objective_function/`** — generic objective-function formulations, one file per value
@@ -123,12 +124,11 @@ The export list in the main module file (`src/InfrastructureOptimizationModels.j
   Forbidden: `IOM.add_variables_data!(container, V, D, names, ..., lb, ub)`.
   It uses the `_data` pattern.
 
-  Allowed: IOM declares `get_min_max_bounds(d, ::Type{T}, ::Type{F})`.
+  Allowed: IOM declares `get_variable_upper_bound(::Type{V}, d, ::Type{F})`.
   POM adds a method that calls PSY.
 
-  Naming: use "bounds" only for the min-max hooks (`get_min_max_bounds`,
-  `get_min_max_bound_values`, `get_variable_cost_bounds`). Ramp hooks keep "limits"
-  (`has_ramp_limits`, `get_ramp_limits`).
+  Naming: use "bounds" only for the min-max hooks (`get_variable_cost_bounds`; POM owns
+  `get_min_max_bounds`, `get_min_max_bound_values` and the ramp hooks, which keep "limits").
 - **No Project.toml version bump.** Do not edit the `version` field in `Project.toml`, even
   for breaking-change work. A local version ahead of the registry breaks cross-repo
   `Pkg.develop`/test resolution for the rest of the stack. Keep IS unbumped (do not push it

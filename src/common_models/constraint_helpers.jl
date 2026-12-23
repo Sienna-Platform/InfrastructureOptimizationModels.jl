@@ -218,3 +218,20 @@ relax the ramp limits when a unit is starting up or shutting down.
     )
     return
 end
+
+get_bound_direction(::RangeConstraintLBExpressions) = LowerBound()
+get_bound_direction(::RangeConstraintUBExpressions) = UpperBound()
+
+"""
+    get_minutes_per_period(container) -> Float64
+
+The length of one time step of `container` in minutes, as the ramp rows scale per-minute ramp
+limits. Resolutions under one minute give a fraction of a minute, with a warning.
+"""
+function get_minutes_per_period(container::OptimizationContainer)
+    resolution = get_resolution(container)
+    if resolution < Dates.Minute(1)
+        @warn("Not all formulations support under 1-minute resolutions. Exercise caution.")
+    end
+    return Dates.value(Dates.Millisecond(resolution)) / 60_000
+end

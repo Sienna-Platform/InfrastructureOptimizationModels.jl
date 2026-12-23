@@ -10,25 +10,6 @@ still fails in `_validate_keys`.
 """
 dual_assigned_later(::Type{<:ConstraintType}) = false
 
-# Device model
-function add_constraint_dual!(
-    container::OptimizationContainer,
-    sys::IS.InfrastructureSystemsContainer,
-    model::DeviceModel{T, D},
-) where {T <: IS.InfrastructureSystemsComponent, D <: AbstractDeviceFormulation}
-    if !isempty(get_duals(model))
-        devices = get_available_components(model, sys)
-        for constraint_type in get_duals(model)
-            if dual_assigned_later(constraint_type)
-                push!(get_deferred_duals(container), (constraint_type, T))
-                continue
-            end
-            assign_dual_variable!(container, constraint_type, devices, D)
-        end
-    end
-    return
-end
-
 # Network model
 #
 # One constraint type can be stored for several component types, so the component types come
@@ -49,38 +30,6 @@ function add_constraint_dual!(
                 get_component_type(key),
                 () -> "$(nameof(typeof(model))){$(nameof(N))}",
             )
-        end
-    end
-    return
-end
-
-# Service model
-#
-# Services of the same type share merged constraint containers keyed by
-# `(constraint_type, service_type)` with empty meta, so the dual mirrors the existing
-# constraint container exactly (as the device/network paths do) rather than building a
-# per-service `[service_name]` axis. The `haskey` check keeps dual creation idempotent.
-function add_constraint_dual!(
-    container::OptimizationContainer,
-    sys::IS.InfrastructureSystemsContainer,
-    model::ServiceModel{T, D},
-) where {T <: IS.InfrastructureSystemsComponent, D <: AbstractServiceFormulation}
-    if !isempty(get_duals(model))
-        for constraint_type in get_duals(model)
-            for key in _existing_constraint_keys(container, constraint_type, T)
-                # `_existing_constraint_keys` filters on `get_entry_type(key) === constraint_type`,
-                # so `constraint_type` is exactly the key's entry type (avoids re-deriving it).
-                dual_key = ConstraintKey(constraint_type, T, key.meta)
-                haskey(get_duals(container), dual_key) && continue
-                existing = get_constraint(container, key)
-                _assign_dual_from_existing!(
-                    container,
-                    key,
-                    existing,
-                    T,
-                    () -> "ServiceModel{$(nameof(T)), $(nameof(D))}",
-                )
-            end
         end
     end
     return
@@ -111,6 +60,32 @@ function _validate_keys(
             "No constraint of type $T for $D is stored; cannot assign a dual variable.",
         ),
     )
+    return
+end
+
+"""
+    assign_dual_variable!(container, ::Type{C}, ::Type{D}, label = () -> string(nameof(D)))
+
+Create a dual container for each stored constraint of type `C` and component type `D` that
+has none. Each dual mirrors the axes of its constraint container. With no stored constraint,
+this does nothing. `label` names the requester in error messages.
+"""
+function assign_dual_variable!(
+    container::OptimizationContainer,
+    ::Type{C},
+    ::Type{D},
+    label::Function = () -> string(nameof(D)),
+) where {C <: ConstraintType, D <: IS.InfrastructureSystemsComponent}
+    for key in _existing_constraint_keys(container, C, D)
+        haskey(get_duals(container), ConstraintKey(C, D, key.meta)) && continue
+        _assign_dual_from_existing!(
+            container,
+            key,
+            get_constraint(container, key),
+            D,
+            label,
+        )
+    end
     return
 end
 

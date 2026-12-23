@@ -8,7 +8,7 @@
 # `_add_sawtooth_quadratic_approx!` (sawtooth relaxation), which use different formulations.
 
 """
-    add_sparse_pwl_interpolation_variables!(container, devices, ::T, model, num_segments = DEFAULT_INTERPOLATION_LENGTH)
+    add_sparse_pwl_interpolation_variables!(container, ::Type{T}, devices, ::Type{F}, num_segments = DEFAULT_INTERPOLATION_LENGTH)
 
 Add piecewise linear interpolation variables to an optimization container.
 
@@ -25,15 +25,15 @@ transitions between segments.
 
 # Arguments
 - `container::OptimizationContainer`: The optimization container to add variables to
-- `devices`: Collection of devices for which to create PWL variables
-- `::T`: Type parameter specifying the variable type (InterpolationVariableType or BinaryInterpolationVariableType)
-- `model::DeviceModel{U, V}`: Device model containing formulation information for bounds
+- `::Type{T}`: Variable type (InterpolationVariableType or BinaryInterpolationVariableType)
+- `devices`: `Vector` or `IS.FlattenIteratorWrapper` of the devices for which to create PWL variables
+- `::Type{F}`: Device formulation, used for the variable bounds
 - `num_segments::Int`: Number of linear segments in the PWL approximation (default: DEFAULT_INTERPOLATION_LENGTH)
 
 # Type Parameters
 - `T <: Union{InterpolationVariableType, BinaryInterpolationVariableType}`: Variable type to create
-- `U <: IS.InfrastructureSystemsComponent`: Component type for devices
-- `V <: AbstractDeviceFormulation`: Device formulation type for bounds
+- `D <: IS.InfrastructureSystemsComponent`: Component type for devices
+- `F <: AbstractDeviceFormulation`: Device formulation type for bounds
 
 # Notes
 - Binary variables have `num_segments - 1` variables (control transitions between segments)
@@ -47,22 +47,22 @@ transitions between segments.
 function add_sparse_pwl_interpolation_variables!(
     container::OptimizationContainer,
     ::Type{T},
-    devices,
-    model::DeviceModel{U, V},
+    devices::Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
+    ::Type{F},
     num_segments = DEFAULT_INTERPOLATION_LENGTH,
 ) where {
     T <: Union{InterpolationVariableType, BinaryInterpolationVariableType},
-    U <: IS.InfrastructureSystemsComponent,
-    V <: AbstractDeviceFormulation,
+    D <: IS.InfrastructureSystemsComponent,
+    F <: AbstractDeviceFormulation,
 }
     # TODO: Implement approach for deciding segment length
     # Extract time steps from the optimization container
     time_steps = get_time_steps(container)
 
     # Create variable container using lazy initialization
-    var_container = lazy_container_addition!(container, T, U)
+    var_container = lazy_container_addition!(container, T, D)
     # Determine if this variable type should be binary based on type, component, and formulation
-    binary_flag = get_variable_binary(T, U, V)
+    binary_flag = get_variable_binary(T, D, F)
     # Calculate number of segments based on variable type:
     # - Binary variables: (num_segments - 1) to control transitions between segments
     # - Continuous variables: num_segments (one per segment)
@@ -76,8 +76,8 @@ function add_sparse_pwl_interpolation_variables!(
         # The ordering constraints δ_{i+1} ≤ z_i ≤ δ_i do not bound δ by themselves,
         # so default to δ ∈ [0, 1] when the formulation hooks return nothing — an
         # unbounded δ would silently leave the PWL curve.
-        ub = something(get_variable_upper_bound(T, d, V), 1.0)
-        lb = something(get_variable_lower_bound(T, d, V), 0.0)
+        ub = something(get_variable_upper_bound(T, d, F), 1.0)
+        lb = something(get_variable_lower_bound(T, d, F), 0.0)
         for t in time_steps
             for i in 1:len_segs
                 v =

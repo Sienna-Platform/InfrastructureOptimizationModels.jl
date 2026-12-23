@@ -25,10 +25,6 @@ get_requirement(r::MockReserve) = r.requirement
 
 struct MockReserveFormulation <: IOM.AbstractServiceFormulation end
 
-IOM.get_default_attributes(::Type{<:MockReserve}, ::Type{MockReserveFormulation}) =
-    Dict{String, Any}()
-IOM.get_default_time_series_names(::Type{<:MockReserve}, ::Type{MockReserveFormulation}) =
-    Dict{Type{<:IOM.ParameterType}, String}()
 IOM.get_variable_binary(
     ::Type{<:IOM.VariableType},
     ::Type{<:MockReserve},

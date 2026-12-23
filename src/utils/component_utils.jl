@@ -23,27 +23,6 @@ function get_available_components(
     return get_subsystem_components(T, sys; subsystem_name = subsystem)
 end
 
-# Error defaults. A downstream package implements these methods for its system type.
-function get_available_components(
-    ::DeviceModel{T, F},
-    sys::IS.InfrastructureSystemsContainer,
-) where {T <: IS.InfrastructureSystemsComponent, F <: AbstractDeviceFormulation}
-    error(
-        "`get_available_components` not implemented for device model $T, formulation $F " *
-        "and system $(typeof(sys)). Implement it in the downstream package (e.g. POM).",
-    )
-end
-
-function get_available_components(
-    ::ServiceModel{T, F},
-    sys::IS.InfrastructureSystemsContainer,
-) where {T <: IS.InfrastructureSystemsComponent, F}
-    error(
-        "`get_available_components` not implemented for service model $T, formulation $F " *
-        "and system $(typeof(sys)). Implement it in the downstream package (e.g. POM).",
-    )
-end
-
 ##################################################
 ########### Cost Function Utilities ##############
 ##################################################
