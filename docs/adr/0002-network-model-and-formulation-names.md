@@ -1,6 +1,6 @@
 # 0002 - Network model anchor and formulation names
 
-Status: Proposed
+Status: Accepted
 
 ## Context
 
