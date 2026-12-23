@@ -11,12 +11,11 @@ subnetworks, a bus-to-area map, modeled branch types and a branch reduction trac
 IOM reads none of them.
 IOM also stored an HVDC network model on the struct and never read it.
 
-IOM code needs four things from the network of a template:
+IOM code needs three things from the network of a template:
 
 - its formulation type, to dispatch and to print;
 - the constraint types whose duals are recorded;
-- the subsystem that filters its components;
-- whether it uses slacks, to print.
+- the subsystem that filters its components.
 
 A package that models another kind of infrastructure had to build a struct shaped like a
 power network to use IOM.
@@ -28,23 +27,20 @@ Devices name things the other way: `DeviceModel` wraps a formulation such as
 
 ## Decision
 
-IOM keeps one abstract anchor and a four-function contract.
+IOM keeps one abstract anchor and a three-function contract.
 The concrete network types live in the package that owns the domain.
 
 - IOM defines `abstract type AbstractNetworkModel{T <: AbstractNetworkFormulation} end`.
   `AbstractNetworkFormulation` is the root of network formulations; it replaces the
   `AbstractNetworkModel` of ADR 0001, whose name now belongs to the abstract model.
-- The contract is `get_network_formulation`, `get_duals`, `get_subsystem` and
-  `get_use_slacks`.
+- The contract is `get_network_formulation`, `get_duals` and `get_subsystem`.
   `get_network_formulation` reads the type parameter.
-  The other three error by default.
-- `component_for_network_dual(network_model)` names the component type that carries the
-  duals of a network model.
-  It errors by default.
+  The other two error by default.
+- IOM reads the component types of the network duals from the stored constraint keys.
 - Every IOM signature that named `NetworkModel` takes `AbstractNetworkModel`.
 - IOM copies a template through `copy_template`, a `deepcopy` by default.
-  A template that holds data that cannot be deep-copied implements `copy_template` and
-  shares that data with the copy.
+  A template implements `copy_template` when the copy must share data with the original.
+  This is the only copy hook; it replaces `share_template_references!`.
 - A template type whose `get_network_model` returns `nothing` still builds and copies.
 - PowerOperationsModels (POM) defines `NetworkModel{T} <: IOM.AbstractNetworkModel{T}`
   with the same fields, keywords and accessors.
@@ -70,7 +66,7 @@ The concrete network types live in the package that owns the domain.
 
 - IOM holds no HVDC name and no concrete network type.
 - A package for another infrastructure subtypes `AbstractNetworkModel` and implements
-  three accessors.
+  two accessors.
 - Every network formulation name, and the abstract device formulations that lacked the
   suffix, change; there are no aliases.
 - Code that wrote `IOM.NetworkModel`, or any other moved name qualified with `IOM.`,

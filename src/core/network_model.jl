@@ -9,9 +9,7 @@ abstract type AbstractNetworkFormulation end
 Abstract anchor for the network model of a problem template, parameterized on its
 network formulation. The concrete model lives in the package that owns the domain.
 
-A network model implements [`get_duals`](@ref), [`get_subsystem`](@ref) and
-[`get_use_slacks`](@ref). A network model whose constraints record duals also implements
-[`component_for_network_dual`](@ref).
+A network model implements [`get_duals`](@ref) and [`get_subsystem`](@ref).
 """
 abstract type AbstractNetworkModel{T <: AbstractNetworkFormulation} end
 
@@ -41,15 +39,3 @@ or `nothing` when it is not restricted to a subsystem.
 """
 get_subsystem(network_model::AbstractNetworkModel) =
     _throw_missing_network_contract(network_model, "get_subsystem")
-
-"""
-Return `true` when a network model adds balance slacks.
-"""
-get_use_slacks(network_model::AbstractNetworkModel) =
-    _throw_missing_network_contract(network_model, "get_use_slacks")
-
-"""
-Return the component type that carries the duals of a network model.
-"""
-component_for_network_dual(network_model::AbstractNetworkModel) =
-    _throw_missing_network_contract(network_model, "component_for_network_dual")

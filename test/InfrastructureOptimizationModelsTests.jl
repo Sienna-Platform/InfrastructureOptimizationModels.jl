@@ -40,6 +40,7 @@ include(joinpath(TEST_DIR, "test_utils/test_types.jl"))
 include(joinpath(TEST_DIR, "test_utils/objective_function_helpers.jl"))
 include(joinpath(TEST_DIR, "test_utils/qa_bilinear_helpers.jl"))
 include(joinpath(TEST_DIR, "test_utils/model_test_helpers.jl"))
+include(joinpath(TEST_DIR, "test_utils/dual_test_helpers.jl"))
 include(joinpath(TEST_DIR, "test_utils/component_status_helpers.jl"))
 
 # Environment flags for test selection

@@ -165,28 +165,11 @@ function make_solve_context(template::AbstractProblemTemplate)
 end
 
 """
-    share_template_references!(template_::AbstractProblemTemplate, template::AbstractProblemTemplate)
-
-Extension point for template types whose build-time copy must share some objects with
-the caller's `template` by reference instead of by `deepcopy` — for instance objects a
-build mutates that callers then inspect on the instance they passed in. The model
-constructors call it on the fresh copy `template_`; the default shares nothing.
-"""
-function share_template_references!(::AbstractProblemTemplate, ::AbstractProblemTemplate)
-    return
-end
-
-"""
-Copy a template for a model build. The default is a `deepcopy`. A template that holds data
-that cannot be deep-copied implements a method that shares that data with the copy.
+Copy a template for a model build. The default is a `deepcopy`. A template implements a
+method when the copy must share data with the original, such as data that cannot be
+deep-copied or objects that callers inspect after the build.
 """
 copy_template(template::AbstractProblemTemplate) = deepcopy(template)
-
-function _deepcopy_template(template::AbstractProblemTemplate)
-    template_ = copy_template(template)
-    share_template_references!(template_, template)
-    return template_
-end
 
 """
 Return the set of device types whose formulation is FixedOutput (incompatible with

@@ -91,8 +91,11 @@ const ABSOLUTE_TOLERANCE = 1.0e-3
 const CONSTRAINT_VIOLATION_SLACK_COST = 2e5
 const SERVICES_SLACK_COST = 1e5
 
-# A negative penalty makes the slack profitable and the model unbounded.
-function _check_slack_penalty(slack_penalty::Real)
+"""
+Throw an `ArgumentError` when a slack penalty is negative or not finite. A negative penalty
+makes the slack profitable and the model unbounded.
+"""
+function check_slack_penalty(slack_penalty::Real)
     if !isfinite(slack_penalty) || slack_penalty < 0
         throw(
             ArgumentError(

@@ -45,7 +45,7 @@ mutable struct ServiceModel{D <: IS.InfrastructureSystemsComponent, B}
         Dict{DataType, Vector{<:IS.InfrastructureSystemsComponent}},
     }
     subsystem::Union{Nothing, String}
-    # Maps outage UUIDs to monitored components grouped by device type. The downstream package indexes its matrices with them.
+    # Maps outage ids to monitored components grouped by device type. The downstream package indexes its matrices with them.
     outages::Dict{Int, Dict{DataType, Set{String}}}
     function ServiceModel(
         ::Type{D},
@@ -68,7 +68,7 @@ mutable struct ServiceModel{D <: IS.InfrastructureSystemsComponent, B}
 
         _check_service_formulation(D)
         _check_service_formulation(B)
-        _check_slack_penalty(slack_penalty)
+        check_slack_penalty(slack_penalty)
         new{D, B}(
             convert(Vector{AbstractAffectFeedforward}, feedforwards),
             use_slacks,

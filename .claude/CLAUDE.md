@@ -189,7 +189,7 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
   signature changes as breaking.
 - **Network seam:** IOM keeps only the formulation root `AbstractNetworkFormulation`,
   `AbstractNetworkModel{T}` and its contract
-  (`get_network_formulation`, `get_duals`, `get_subsystem`, `get_use_slacks`); the concrete
+  (`get_network_formulation`, `get_duals`, `get_subsystem`); the concrete
   `NetworkModel`, its source/data anchors and the branch-reduction tracker live in POM
   (ADR 0002). Evaluators: IOM owns
   `AbstractEvaluator`; POM wraps PowerFlows models in `PowerFlowEvaluator`. Keep IOM

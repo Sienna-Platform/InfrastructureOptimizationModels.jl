@@ -20,21 +20,18 @@ struct TestNetwork <: AbstractNetworkFormulation end
 struct MockNetworkModel{T <: AbstractNetworkFormulation} <: IOM.AbstractNetworkModel{T}
     duals::Vector{DataType}
     subsystem::Union{Nothing, String}
-    use_slacks::Bool
 end
 
 function MockNetworkModel(
     ::Type{T};
     duals = DataType[],
     subsystem = nothing,
-    use_slacks = false,
 ) where {T <: AbstractNetworkFormulation}
-    return MockNetworkModel{T}(duals, subsystem, use_slacks)
+    return MockNetworkModel{T}(duals, subsystem)
 end
 
 IOM.get_duals(c::MockNetworkModel) = c.duals
 IOM.get_subsystem(c::MockNetworkModel) = c.subsystem
-IOM.get_use_slacks(c::MockNetworkModel) = c.use_slacks
 
 # Implements none of the contract, to exercise the error defaults.
 struct BareNetworkModel <: IOM.AbstractNetworkModel{TestNetwork} end

@@ -176,7 +176,6 @@ function _show_method(
 )
     table = [
         "Network Formulation" string(get_network_formulation(network_model))
-        "Slacks" get_use_slacks(network_model)
         "Duals" join(string.(get_duals(network_model)), " ")
     ]
 
