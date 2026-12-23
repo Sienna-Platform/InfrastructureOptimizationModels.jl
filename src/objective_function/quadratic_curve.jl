@@ -29,6 +29,8 @@ function _add_quadraticcurve_variable_term_to_model!(
     return
 end
 
+# The terms are those of the device curve, which the monotonicity check reads. `multiplier`
+# gives them the objective sign.
 # Dispatch for vector proportional/quadratic terms
 function _add_quadraticcurve_variable_cost!(
     container::OptimizationContainer,
@@ -37,7 +39,8 @@ function _add_quadraticcurve_variable_cost!(
     component::IS.InfrastructureSystemsComponent,
     proportional_term_per_unit::Vector{Float64},
     quadratic_term_per_unit::Vector{Float64},
-    ::Type{E} = FuelCostExpression,
+    ::Type{E} = FuelCostExpression;
+    multiplier::Float64 = 1.0,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     bounds = get_variable_cost_bounds(T, component, U)
     for t in get_time_steps(container)
@@ -52,8 +55,8 @@ function _add_quadraticcurve_variable_cost!(
             container,
             T,
             component,
-            proportional_term_per_unit[t],
-            quadratic_term_per_unit[t],
+            multiplier * proportional_term_per_unit[t],
+            multiplier * quadratic_term_per_unit[t],
             t,
             E,
         )
@@ -69,7 +72,8 @@ function _add_quadraticcurve_variable_cost!(
     component::IS.InfrastructureSystemsComponent,
     proportional_term_per_unit::Float64,
     quadratic_term_per_unit::Float64,
-    ::Type{E} = FuelCostExpression,
+    ::Type{E} = FuelCostExpression;
+    multiplier::Float64 = 1.0,
 ) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
     bounds = get_variable_cost_bounds(T, component, U)
     _check_quadratic_monotonicity(get_name(component),
@@ -83,8 +87,8 @@ function _add_quadraticcurve_variable_cost!(
             container,
             T,
             component,
-            proportional_term_per_unit,
-            quadratic_term_per_unit,
+            multiplier * proportional_term_per_unit,
+            multiplier * quadratic_term_per_unit,
             t,
             E,
         )
@@ -152,8 +156,9 @@ function add_variable_cost_to_objective!(
         T,
         U,
         component,
-        multiplier * proportional_term_per_unit,
-        multiplier * quadratic_term_per_unit,
+        proportional_term_per_unit,
+        quadratic_term_per_unit;
+        multiplier = multiplier,
     )
     return
 end
