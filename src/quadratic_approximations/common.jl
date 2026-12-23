@@ -78,7 +78,7 @@ Create an affine expression for the normalized variable xh = (x − x_min) / (x_
 Stores results in a `NormedVariableExpression` expression container.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

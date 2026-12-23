@@ -1,5 +1,5 @@
 """
-Construct OptimizationProblemOutputs from a solved DecisionModel.
+Construct [`OptimizationProblemOutputs`](@ref) from a solved [`DecisionModel`](@ref).
 """
 function OptimizationProblemOutputs(model::DecisionModel)
     status = get_run_status(model)
@@ -45,7 +45,7 @@ function OptimizationProblemOutputs(model::DecisionModel)
 end
 
 """
-Construct OptimizationProblemOutputs from a solved EmulationModel.
+Construct [`OptimizationProblemOutputs`](@ref) from a solved [`EmulationModel`](@ref).
 """
 function OptimizationProblemOutputs(model::EmulationModel)
     status = get_run_status(model)

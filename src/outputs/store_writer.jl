@@ -1004,7 +1004,7 @@ function write_executions!(
     return
 end
 
-"Write one declared attachment of `model` into an HDF5 group. `IS.write_attachment!` calls it."
+"Write one declared attachment of `model` into an HDF5 group. `InfrastructureSystems.write_attachment!` calls it."
 struct OutputAttachmentWriter{M <: AbstractOptimizationModel} <: Function
     model::M
     attachment::IS.OutputAttachment
@@ -1073,9 +1073,10 @@ function write_store_outputs!(
 end
 
 """
-Write the outputs artifact of `model` to its output directory. Return the directory.
-The caller must write the system bundle at `joinpath(dir, make_system_dirname(uuid))` first.
-`system_to_file` does not apply: the artifact always declares the bundle.
+Write the outputs artifact of `model` (an [`AbstractOptimizationModel`](@ref)) to its output
+directory. Return the directory. The caller must write the system bundle at
+`joinpath(dir, make_system_dirname(uuid))` first. `system_to_file` does not apply: the
+artifact always declares the bundle.
 """
 function write_model_outputs!(
     model::AbstractOptimizationModel,

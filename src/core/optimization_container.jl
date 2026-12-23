@@ -114,6 +114,12 @@ function ObjectiveFunction()
     )
 end
 
+"""
+Central mutable container holding the JuMP model, time horizon, [`Settings`](@ref),
+[`AbstractTimeMapping`](@ref), decision variables, auxiliary variables, constraints, duals,
+expressions, parameters, initial conditions, objective function, [`OptimizerStats`](@ref),
+and [`EvaluationDataContainer`](@ref) for an optimization model.
+"""
 mutable struct OptimizationContainer <: AbstractOptimizationContainer
     JuMPmodel::JuMP.Model
     time_steps::UnitRange{Int}
@@ -155,6 +161,18 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     key_strings::Dict{String, OptimizationContainerKey}
 end
 
+"""
+Construct an empty [`OptimizationContainer`](@ref) configured with `settings`, an optional
+pre-existing `jump_model` (or `nothing` to create a new `JuMP.Model`), and concrete default
+time-series type `T`.
+
+# Keyword Arguments
+- `global_normalization_constant::Float64`: Scaling factor dividing model quantities (e.g., system base power).
+- `system_uuid::Base.UUID`: UUID of the associated system.
+
+Throws `InfrastructureSystems.ConflictingInputsError` if both a custom `jump_model`
+and `direct_mode_optimizer = true` in `settings` are provided.
+"""
 function OptimizationContainer(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
@@ -212,9 +230,16 @@ function OptimizationContainer(
     )
 end
 
+"""
+Return `true` if `container` was built for recurrent (multi-step simulation) solves.
+"""
 built_for_recurrent_solves(container::OptimizationContainer) =
     container.built_for_recurrent_solves
 
+"""
+Return the dictionary of auxiliary variable containers stored in `container`, keyed by
+[`AuxVarKey`](@ref).
+"""
 get_aux_variables(container::OptimizationContainer) = container.aux_variables
 """
     get_global_normalization_constant(container)
@@ -223,11 +248,17 @@ Return the global normalization constant of the model. The model divides its qua
 this value, and the outputs multiply by it to give natural units. A power model gives the
 system base power.
 
-The container, the model, the model store parameters and the outputs each have a method.
+The [`OptimizationContainer`](@ref), the model, the model store parameters and the outputs
+each have a method.
 """
 get_global_normalization_constant(container::OptimizationContainer) =
     container.global_normalization_constant
 get_system_uuid(container::OptimizationContainer) = container.system_uuid
+
+"""
+Return the dictionary of constraint containers stored in `container`, keyed by
+[`ConstraintKey`](@ref).
+"""
 get_constraints(container::OptimizationContainer) = container.constraints
 
 function cost_function_unsynch(container::OptimizationContainer)
@@ -243,20 +274,53 @@ function get_container_keys(container::OptimizationContainer)
     return Iterators.flatten(keys(getfield(container, f)) for f in STORE_CONTAINERS)
 end
 
+"""
+Return the default [`InfrastructureSystems.TimeSeriesData`](@extref) subtype configured for
+`container`.
+"""
 get_default_time_series_type(container::OptimizationContainer) =
     container.default_time_series_type
+
+"""
+Return the dictionary of dual variable containers stored in `container`, keyed by
+[`ConstraintKey`](@ref).
+"""
 get_duals(container::OptimizationContainer) = container.duals
 get_expressions(container::OptimizationContainer) = container.expressions
 get_infeasibility_conflict(container::OptimizationContainer) =
     container.infeasibility_conflict
+
+"""
+Return the dictionary of [`InitialCondition`](@ref) vectors stored in `container`.
+"""
 get_initial_conditions(container::OptimizationContainer) = container.initial_conditions
+
+"""
+Return the [`InitialConditionsData`](@ref) stored in `container`.
+"""
 get_initial_conditions_data(container::OptimizationContainer) =
     container.initial_conditions_data
+
+"""
+Return the initial timestamp (`Dates.DateTime`) from `container`'s [`Settings`](@ref).
+"""
 get_initial_time(container::OptimizationContainer) = get_initial_time(container.settings)
+
+"""
+Return the underlying `JuMP.Model` of `container`.
+"""
 get_jump_model(container::OptimizationContainer) = container.JuMPmodel
 get_metadata(container::OptimizationContainer) = container.metadata
+
+"""
+Return the [`OptimizerStats`](@ref) recorded for `container`.
+"""
 get_optimizer_stats(container::OptimizationContainer) = container.optimizer_stats
 get_parameters(container::OptimizationContainer) = container.parameters
+
+"""
+Return the time-step resolution (`Dates.Millisecond`) from `container`'s [`Settings`](@ref).
+"""
 get_resolution(container::OptimizationContainer) = get_resolution(container.settings)
 """
 Step length in hours. Costs and penalties given per hour multiply by it, and the outputs
@@ -266,18 +330,30 @@ get_resolution_in_hours(settings::Settings) =
     Dates.value(get_resolution(settings)) / MILLISECONDS_IN_HOUR
 get_resolution_in_hours(container::OptimizationContainer) =
     get_resolution_in_hours(container.settings)
+
+"""
+Return the [`Settings`](@ref) of `container`.
+"""
 get_settings(container::OptimizationContainer) = container.settings
+
+"""
+Return the `UnitRange{Int}` of model time steps in `container`.
+"""
 get_time_steps(container::OptimizationContainer) = container.time_steps
 get_variables(container::OptimizationContainer) = container.variables
 
 set_initial_conditions_data!(container::OptimizationContainer, data) =
     container.initial_conditions_data = data
+
+"""
+Return the objective function object of `container`.
+"""
 get_objective_expression(container::OptimizationContainer) = container.objective_function
 
 get_serialization_task(container::OptimizationContainer) = container.serialization_task
 
 """
-Return `true` if `set_time_mapping!` attached a time mapping to the container.
+Return `true` if [`set_time_mapping!`](@ref) attached an [`AbstractTimeMapping`](@ref) to `container`.
 """
 has_time_mapping(container::OptimizationContainer) =
     _has_time_mapping(container.time_mapping)
@@ -285,6 +361,10 @@ has_time_mapping(container::OptimizationContainer) =
 _has_time_mapping(::NoTimeMapping) = false
 _has_time_mapping(::AbstractTimeMapping) = true
 
+"""
+Return the [`AbstractTimeMapping`](@ref) attached to `container`. Errors if none has been
+set via [`set_time_mapping!`](@ref).
+"""
 function get_time_mapping(container::OptimizationContainer)
     return _get_time_mapping(container.time_mapping)
 end
@@ -295,6 +375,9 @@ end
 
 _get_time_mapping(time_mapping::AbstractTimeMapping) = time_mapping
 
+"""
+Attach `time_mapping` to `container`.
+"""
 function set_time_mapping!(
     container::OptimizationContainer,
     time_mapping::AbstractTimeMapping,
@@ -308,6 +391,10 @@ function set_serialization_task!(container::OptimizationContainer, task::Task)
     return
 end
 
+"""
+Wait for any asynchronous serialization task attached to `container` to finish and clear the
+task reference.
+"""
 function wait_for_serialization!(container::OptimizationContainer)
     task = container.serialization_task
     task === nothing && return
@@ -332,7 +419,7 @@ get_deferred_duals(container::OptimizationContainer) = container.deferred_duals
 get_evaluation_data(container::OptimizationContainer, T::DataType) =
     container.evaluation_data[T]
 
-"Store `data` in the container under the evaluator type `T`."
+"Store [`AbstractEvaluationData`](@ref) `data` in `container` under the evaluator type `T`."
 add_evaluation_data!(
     container::OptimizationContainer,
     T::DataType,
@@ -342,10 +429,10 @@ add_evaluation_data!(
 """
     bind_aux_variable!(container, T::DataType, key::AuxVarKey)
 
-Record that the evaluator registered under `T` produces the aux variable `key`.
-After each solve, `calculate_aux_variables!` calls `calculate_aux_variable_value!` for
-`key` with the runtime data of that evaluator.
-Each aux variable has exactly one evaluator: binding `key` to a second evaluator throws.
+Record that the evaluator registered under `T` produces the auxiliary variable
+[`AuxVarKey`](@ref) `key` in `container`. After each solve, `calculate_aux_variables!` calls
+`calculate_aux_variable_value!` for `key` with the runtime data of that evaluator.
+Each auxiliary variable has exactly one evaluator: binding `key` to a second evaluator throws.
 """
 function bind_aux_variable!(container::OptimizationContainer, T::DataType, key::AuxVarKey)
     data = get_evaluation_data(container)
@@ -397,6 +484,10 @@ end
 get_bound_aux_var_keys(container::OptimizationContainer, T::DataType) =
     get(get_evaluation_data(container).aux_var_keys, T, AuxVarKey[])
 
+"""
+Reset all [`AbstractEvaluationData`](@ref) entries registered in `container` via
+[`reset!`](@ref).
+"""
 function reset_evaluations!(container::OptimizationContainer)
     for data in values(get_evaluation_data(container))
         reset!(data)
@@ -404,6 +495,10 @@ function reset_evaluations!(container::OptimizationContainer)
     return
 end
 
+"""
+Return `true` if `container` stores an entry of key type `T`, component type `U`, and
+optional metadata string `meta`.
+"""
 @generated function has_container_key(
     container::OptimizationContainer,
     ::Type{T},
@@ -429,6 +524,10 @@ function is_milp(container::OptimizationContainer)::Bool
            JuMP.num_constraints(jump_model, JuMP.VariableRef, JuMP.MOI.Integer) > 0
 end
 
+"""
+Return `true` if the optimizer attached to `container`'s JuMP model supports binary and
+integer variables (MILP).
+"""
 function supports_milp(container::OptimizationContainer)
     jump_model = get_jump_model(container)
     return supports_milp(jump_model)
@@ -505,6 +604,15 @@ end
 temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
     UNSET_FORECAST_INI_TIME
 
+"""
+Initialize `container` before model construction: resolve the initial timestamp from `sys`
+if unset, compute `container.time_steps` from horizon and resolution in [`Settings`](@ref),
+warn on very large estimated variable counts, and finalize the JuMP model and
+[`OptimizerStats`](@ref).
+
+The three-argument method `(container, template, sys)` finalizes the JuMP model and
+optimizer statistics directly.
+"""
 function init_optimization_container!(
     container::OptimizationContainer,
     network_model::NetworkModel{T},
@@ -812,7 +920,8 @@ function write_optimizer_stats!(container::OptimizationContainer)
 end
 
 """
-Exports the OpModel JuMP object in MathOptFormat
+Export the `JuMP.Model` stored in `container` to `save_path` in MathOptFormat (or another
+format inferred from the file extension by JuMP).
 """
 function serialize_optimization_model(container::OptimizationContainer, save_path::String)
     serialize_jump_optimization_model(get_jump_model(container), save_path)
@@ -1009,6 +1118,15 @@ Key-constructing overload: builds the key from (T, U, meta) then delegates.
 end
 
 ####################################### Variable Container #################################
+"""
+Allocate and register a `JuMP.VariableRef` container in `container` under
+[`VariableKey`](@ref)`(T, U, meta)` with axes `axs...`.
+
+Pass `sparse = true` to allocate a `SparseAxisArray` instead of a `DenseAxisArray`.
+Overloads also accept `meta::String` positionally before `axs...`, or omit `axs...` when
+`T <: `[`SparseVariableType`](@ref) (allocating an empty `SparseAxisArray` keyed by
+`sparse_variable_key_type(T)`).
+"""
 function add_variable_container!(
     container::OptimizationContainer, ::Type{T}, ::Type{U}, axs::Vararg{Any, N};
     sparse = false, meta = CONTAINER_KEY_EMPTY_META,
@@ -1036,7 +1154,7 @@ function add_variable_container!(
 end
 
 """
-Key tuple type for the empty `SparseAxisArray` auto-created for a `SparseVariableType`.
+Key tuple type for the empty `SparseAxisArray` auto-created for a [`SparseVariableType`](@ref).
 
 Defaults to the 3D device PWL shape `(device_name, segment, time)`. A variable type
 that needs an extra axis - e.g. a per-service reserve block keyed
@@ -1072,6 +1190,11 @@ function get_variable_keys(container::OptimizationContainer)
     return collect(keys(container.variables))
 end
 
+"""
+Return the variable container stored in `container` under [`VariableKey`](@ref) `key` (or
+under `VariableKey(T, U, meta)`). Throws `InfrastructureSystems.InvalidValue` if
+not found.
+"""
 get_variable(container::OptimizationContainer, key::VariableKey) =
     _get_entry(container, key)
 
@@ -1097,6 +1220,11 @@ function get_aux_variable_keys(container::OptimizationContainer)
     return collect(keys(container.aux_variables))
 end
 
+"""
+Return the auxiliary variable container stored in `container` under [`AuxVarKey`](@ref)
+`key` (or under `AuxVarKey(T, U, meta)`). Throws
+`InfrastructureSystems.InvalidValue` if not found.
+"""
 get_aux_variable(container::OptimizationContainer, key::AuxVarKey) =
     _get_entry(container, key)
 
@@ -1141,6 +1269,12 @@ function get_dual_keys(container::OptimizationContainer)
 end
 
 ##################################### Constraint Container #################################
+"""
+Allocate and register a `JuMP.ConstraintRef` container in `container` under
+[`ConstraintKey`](@ref)`(T, U, meta)` with axes `axs...`.
+
+Pass `sparse = true` to allocate a `SparseAxisArray` instead of a `DenseAxisArray`.
+"""
 function add_constraints_container!(
     container::OptimizationContainer, ::Type{T}, ::Type{U}, axs::Vararg{Any, N};
     sparse = false, meta = CONTAINER_KEY_EMPTY_META,
@@ -1156,6 +1290,11 @@ function get_constraint_keys(container::OptimizationContainer)
     return collect(keys(container.constraints))
 end
 
+"""
+Return the constraint container stored in `container` under [`ConstraintKey`](@ref) `key`
+(or under `ConstraintKey(T, U, meta)`). Throws
+`InfrastructureSystems.InvalidValue` if not found.
+"""
 get_constraint(container::OptimizationContainer, key::ConstraintKey) =
     _get_entry(container, key)
 
@@ -1176,6 +1315,10 @@ get_constraint(
     U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
+"""
+Return a `Dict` mapping each [`ConstraintKey`](@ref) in `container`'s duals to a
+`DataFrame` of its solved dual values.
+"""
 function read_duals(container::OptimizationContainer)
     time_steps = get_time_steps(container)
     return Dict(
@@ -1215,9 +1358,9 @@ values. Default `false`; `true` for [`LeftHandSideTimeSeriesParameter`](@ref).
 
 Such a parameter is stored as `Float64` (see [`get_param_eltype`](@ref)). Allocating one in a
 container built for recurrent solves while `rebuild_model` is off throws an
-`IS.ConflictingInputsError`: the formulation package sets `rebuild_model = true` before the
-build, typically at template validation, so that every parameter and initial condition is
-allocated as a number.
+`InfrastructureSystems.ConflictingInputsError`: the formulation package sets
+`rebuild_model = true` before the build, typically at template validation, so that every
+parameter and initial condition is allocated as a number.
 """
 requires_rebuild(::Type{<:ParameterType}) = false
 requires_rebuild(::Type{<:LeftHandSideTimeSeriesParameter}) = true
@@ -1240,10 +1383,10 @@ end
     should_add_parameter(container, key) -> Bool
     should_add_parameter(container, key, devices, model) -> Bool
 
-Whether a build adds the parameter container `key`. A model that rebuilds every step (see
-`get_rebuild_model`) keeps its parameter containers across rebuilds, with the values written
-for the current step (see [`reset_optimization_model!`](@ref)), so an existing container is
-reused rather than added again.
+Whether a build adds the [`ParameterContainer`](@ref) `key`. A model that rebuilds every step (see
+[`get_rebuild_model`](@ref)) keeps its parameter containers across rebuilds, with the values
+written for the current step (see [`reset_optimization_model!`](@ref)), so an existing
+container is reused rather than added again.
 
 The four-argument form calls [`on_parameter_reused!`](@ref)`(container, key, devices, model)`
 when it returns `false`, so per-build values derived from the parameter can be recomputed.
@@ -1265,15 +1408,19 @@ end
 """
     on_parameter_reused!(container, key, devices, model)
 
-Extension point called by [`should_add_parameter`](@ref) when a rebuild reuses the parameter
-container `key` instead of adding it. A method recomputes what a build derives from the
+Extension point called by [`should_add_parameter`](@ref) when a rebuild reuses the [`ParameterContainer`](@ref)
+`key` instead of adding it. A method recomputes what a build derives from the
 parameter, such as its multipliers, for `devices` under `model`. Default: no-op.
 """
 on_parameter_reused!(::OptimizationContainer, ::ParameterKey, devices, model) = nothing
 
 """
-Allocate a parameter container where param and multiplier arrays share the same axes.
-Covers VariableValue, Event, CostFunction parameter types.
+Allocate and register a [`ParameterContainer`](@ref) in `container` under
+[`ParameterKey`](@ref) `key` with [`ParameterAttributes`](@ref) `attribute`, where the
+parameter and multiplier arrays share the same axes `axs...`.
+
+Covers [`VariableValueAttributes`](@ref), [`EventParametersAttributes`](@ref), and
+[`CostFunctionAttributes`](@ref) parameter types.
 """
 function add_param_container_shared_axes!(
     container::OptimizationContainer,
@@ -1299,8 +1446,12 @@ function add_param_container_shared_axes!(
 end
 
 """
-Allocate a parameter container where param and multiplier arrays have different axes.
-Used for time series parameters where param_axs and multiplier_axs may differ.
+Allocate and register a [`ParameterContainer`](@ref) in `container` under
+[`ParameterKey`](@ref) `key` with [`ParameterAttributes`](@ref) `attribute`, where the
+parameter array uses `param_axs` and the multiplier array uses `multiplier_axs`.
+
+Used for time-series parameters ([`TimeSeriesAttributes`](@ref)) where component and
+time-series axes may differ.
 """
 function add_param_container_split_axes!(
     container::OptimizationContainer,
@@ -1342,6 +1493,11 @@ function get_parameter_keys(container::OptimizationContainer)
     return collect(keys(container.parameters))
 end
 
+"""
+Return the [`ParameterContainer`](@ref) stored in `container` under [`ParameterKey`](@ref)
+`key` (or under `ParameterKey(T, U, meta)`). Throws
+`InfrastructureSystems.InvalidValue` if not found.
+"""
 get_parameter(container::OptimizationContainer, key::ParameterKey) =
     _get_entry(container, key)
 
@@ -1353,6 +1509,10 @@ get_parameter(
     U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
+"""
+Return the underlying parameter array from the [`ParameterContainer`](@ref) stored in
+`container` under `key` (or under [`ParameterKey`](@ref)`(T, U, meta)`).
+"""
 function get_parameter_array(container::OptimizationContainer, key)
     return get_parameter_array(get_parameter(container, key))
 end
@@ -1367,6 +1527,10 @@ function get_parameter_array(
     return get_parameter_array(get_parameter(container, key))
 end
 
+"""
+Return the multiplier array from the [`ParameterContainer`](@ref) stored in `container`
+under [`ParameterKey`](@ref) `key` (or under `ParameterKey(T, U, meta)`).
+"""
 function get_parameter_multiplier_array(
     container::OptimizationContainer,
     key::ParameterKey{T, U},
@@ -1442,6 +1606,11 @@ function get_parameter_attributes(
 end
 
 # Slow implementation not to be used in hot loops
+"""
+Return a `Dict` mapping each [`ParameterKey`](@ref) in `container` to its evaluated
+`DenseAxisArray` of effective parameter values (scaled by multipliers and component
+statuses where applicable).
+"""
 function read_parameters(container::OptimizationContainer)
     params_dict = Dict{ParameterKey, DenseAxisArray}()
     parameters = get_parameters(container)
@@ -1473,6 +1642,15 @@ function _calculate_parameter_values(
     return param_array
 end
 ##################################### Expression Container #################################
+"""
+Allocate, zero-initialize, and register an expression container in `container` under
+[`ExpressionKey`](@ref)`(T, U, meta)` with axes `axs...`.
+
+# Keyword Arguments
+- `expr_type = GAE`: Element type of the expression array (defaults to `JuMP.GenericAffExpr{Float64, JuMP.VariableRef}`).
+- `sparse = false`: Allocate a `SparseAxisArray` instead of a `DenseAxisArray` when `true`.
+- `meta = CONTAINER_KEY_EMPTY_META`: Optional metadata string distinguishing keys with the same `(T, U)`.
+"""
 function add_expression_container!(
     container::OptimizationContainer,
     ::Type{T},
@@ -1499,6 +1677,11 @@ function get_expression_keys(container::OptimizationContainer)
     return collect(keys(container.expressions))
 end
 
+"""
+Return the expression container stored in `container` under [`ExpressionKey`](@ref) `key`
+(or under `ExpressionKey(T, U, meta)`). Throws
+`InfrastructureSystems.InvalidValue` if not found.
+"""
 get_expression(container::OptimizationContainer, key::ExpressionKey) =
     _get_entry(container, key)
 
@@ -1510,6 +1693,10 @@ get_expression(
     U <: InfrastructureSystemsType,
 } = _get_entry(container, T, U, meta)
 
+"""
+Return a `Dict` mapping each non-balance [`ExpressionKey`](@ref) in `container` (excluding
+[`SystemBalanceExpressions`](@ref)) to a `DataFrame` of its solved expression values.
+"""
 function read_expressions(container::OptimizationContainer)
     time_steps = get_time_steps(container)
     return Dict(
@@ -1546,6 +1733,11 @@ function _add_initial_condition_container!(
     return ini_conds
 end
 
+"""
+Allocate and register a vector of [`InitialCondition`](@ref) entries of length `length(axs)`
+in `container` for [`InitialConditionType`](@ref) `T`, component type `U`, and optional
+metadata string `meta`.
+"""
 function add_initial_condition_container!(
     container::OptimizationContainer,
     ::T,
@@ -1561,6 +1753,11 @@ function add_initial_condition_container!(
     return _add_initial_condition_container!(container, ic_key, length(axs))
 end
 
+"""
+Return the vector of [`InitialCondition`](@ref) entries stored in `container` for
+[`InitialConditionType`](@ref) `T` and component type `D` (or for an `InitialConditionKey`).
+Throws `InfrastructureSystems.InvalidValue` if not found.
+"""
 get_initial_condition(
     container::OptimizationContainer, ::Type{T}, ::Type{D},
 ) where {T <: InitialConditionType, D} = _get_entry(container, T, D)
@@ -1654,6 +1851,16 @@ end
 # Promote the union-typed invariant field to QuadExpr once, then accumulate in place.
 # The old `+=` copied the whole accumulated expression per call (O(N²) build). The `isa`
 # guards a one-time promotion of a 2-member concrete union (compile-time union split).
+"""
+Add `cost_expr` (a `JuMP.GenericQuadExpr`, `JuMP.AbstractJuMPScalar`, or `Float64`) to the
+invariant objective expression of `container`.
+
+Invariant terms are built once during model construction and preserved across simulation
+steps without being cleared when time-varying parameters are refreshed.
+
+See also [`add_to_objective_variant_expression!`](@ref) and
+[`add_cost_term_invariant!`](@ref).
+"""
 function add_to_objective_invariant_expression!(
     container::OptimizationContainer,
     cost_expr::JuMP.GenericQuadExpr,
@@ -1686,6 +1893,15 @@ function add_to_objective_invariant_expression!(
     return
 end
 
+"""
+Add `cost_expr` to the time-varying (variant) objective expression of `container`.
+
+Variant terms depend on time-varying parameters and are cleared and rebuilt at each
+simulation step when parameter values are updated.
+
+See also [`add_to_objective_invariant_expression!`](@ref) and
+[`add_cost_term_variant!`](@ref).
+"""
 function add_to_objective_variant_expression!(
     container::OptimizationContainer,
     cost_expr::JuMP.AffExpr,
@@ -1814,6 +2030,14 @@ end
 
 # note these 3 lazy_container_addition! definitions have different adder functions, else we'd
 # collapse into one generated function.
+"""
+Return the existing container for `(T, U, meta)` in `container` if already registered, or
+allocate and register it with axes `axs...` and keyword arguments `kwargs...` otherwise.
+
+Dispatches on `T` to [`add_variable_container!`](@ref) (`T <: `[`VariableType`](@ref)),
+[`add_constraints_container!`](@ref) (`T <: `[`ConstraintType`](@ref)), or
+[`add_expression_container!`](@ref) (`T <: `[`ExpressionType`](@ref)).
+"""
 function lazy_container_addition!(
     container::OptimizationContainer,
     ::Type{T},
@@ -1957,15 +2181,15 @@ function _initial_values(
 end
 
 """
-Get the column names for the specified container in the OptimizationContainer.
+Get the column names for the specified container in the [`OptimizationContainer`](@ref).
 
 # Arguments
-- `container::OptimizationContainer`: The optimization container.
+- `container::OptimizationContainer`: The [`OptimizationContainer`](@ref).
 - `field::Symbol`: The field for which to retrieve the column names.
-- `key::OptimizationContainerKey`: The key for which to retrieve the column names.
+- `key::OptimizationContainerKey`: The [`OptimizationContainerKey`](@ref) for which to retrieve the column names.
 
 # Returns
-- `Tuple`: Tuple of Vector{String}.
+- `Tuple`: Tuple of `Vector{String}`.
 """
 function get_column_names(
     ::OptimizationContainer,
@@ -1990,7 +2214,7 @@ Return the solved values of the variable, expression, aux variable, or parameter
 under `key` as a `Float64` array with the same axes as the stored container.
 
 Post-solve code must read primal values through this function rather than calling
-`jump_value` on the JuMP objects. Computing duals for a MILP fixes the discrete variables,
+[`jump_value`](@ref) on the JuMP objects. Computing duals for a MILP fixes the discrete variables,
 re-solves, and restores the model, after which JuMP no longer reports primal values; the
 values from the original solve remain available here.
 

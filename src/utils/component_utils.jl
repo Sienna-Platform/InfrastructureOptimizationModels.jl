@@ -67,8 +67,8 @@ get_quadratic_cost_per_system_unit(
 ) = IS.convert_cost_coefficient(cost_term, units_scaling_multiplier, 2)
 
 """
-PiecewiseLinearData normalized to system base. x-coords (power) rescale as
-power values; y-coords (\$/h) are invariant under power-base changes.
+[`InfrastructureSystems.PiecewiseLinearData`](@extref) normalized to system base. x-coords
+(power) rescale as power values; y-coords (`\$/h`) are invariant under power-base changes.
 """
 function get_piecewise_pointcurve_per_system_unit(
     cost_component::IS.PiecewiseLinearData,
@@ -87,8 +87,8 @@ function get_piecewise_pointcurve_per_system_unit(
 end
 
 """
-PiecewiseStepData normalized to system base. x-coords rescale as power
-values; y-coords are \$ per unit of x and rescale by the inverse ratio.
+[`InfrastructureSystems.PiecewiseStepData`](@extref) normalized to system base. x-coords
+rescale as power values; y-coords are \$ per unit of x and rescale by the inverse ratio.
 """
 function get_piecewise_curve_per_system_unit(
     cost_component::IS.PiecewiseStepData,

@@ -4,6 +4,7 @@ using InfrastructureOptimizationModels
 using DocumenterInterLinks
 
 links = InterLinks(
+    "InfrastructureSystems" => "https://sienna-platform.github.io/InfrastructureSystems.jl/stable/",
     "PowerSystems" => "https://sienna-platform.github.io/PowerSystems.jl/stable/",
     "PowerSimulations" => "https://sienna-platform.github.io/PowerSimulations.jl/stable/",
 )
@@ -31,16 +32,11 @@ makedocs(
     format = Documenter.HTML(
         prettyurls = haskey(ENV, "GITHUB_ACTIONS"),
         size_threshold = nothing,),
-    sitename = "github.com/Sienna-Platform/InfrastructureOptimizationModels.jl",
+    sitename = "InfrastructureOptimizationModels.jl",
     authors = "Sienna-Platform",
     pages = Any[p for p in pages],
     draft = false,
     plugins = [links],
-    # Pre-existing broken `@ref` links (also red on `main`): the explanation/reference pages
-    # reference symbols that were moved to PowerOperationsModels in the IOM/POM split (#104).
-    # Downgrade only the cross-reference failures to warnings so the site builds; every other
-    # category (missing docstrings, doctests, ...) still fails the build.
-    warnonly = [:cross_references],
 )
 
 deploydocs(

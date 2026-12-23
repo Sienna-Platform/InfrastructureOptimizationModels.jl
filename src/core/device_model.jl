@@ -1,12 +1,18 @@
 """
-Formulation type to augment the power balance constraint expression with a time series parameter
+[`AbstractDeviceFormulation`](@ref) to augment the power balance constraint expression with
+a time series parameter.
 """
 struct FixedOutput <: AbstractDeviceFormulation end
 
 """
-Abstracts for event contingencies
+Abstract supertype for event (contingency) models attached to a [`DeviceModel`](@ref).
 """
 abstract type AbstractEventModel end
+
+"""
+Abstract supertype for keys indexing [`AbstractEventModel`](@ref) entries on a
+[`DeviceModel`](@ref).
+"""
 abstract type AbstractEventKey end
 
 function _check_device_formulation(
@@ -39,21 +45,21 @@ Establishes the model for a particular device specified by type. Uses the keywor
 
 # Arguments
 
-  - `::Type{D}`: Device Type (e.g., PSY.ThermalStandard or a mock device type)
-  - `::Type{B} where B<:AbstractDeviceFormulation`: Abstract Device Formulation
-  - `feedforwards::Vector{<:AbstractAffectFeedforward} = Vector{AbstractAffectFeedforward}()` : use to pass parameters between models
+  - `::Type{D}`: Device Type (e.g., [`PowerSystems.ThermalStandard`](@extref) or a mock device type)
+  - `::Type{B} where B<:`[`AbstractDeviceFormulation`](@ref): Abstract Device Formulation
+  - `feedforwards::Vector{<:`[`AbstractAffectFeedforward`](@ref)`} = Vector{AbstractAffectFeedforward}()` : use to pass parameters between models
   - `use_slacks::Bool = false` : Add slacks to the device model. Implementation is model dependent and not all models feature slacks
-  - `slack_penalty::Real = CONSTRAINT_VIOLATION_SLACK_COST` : Objective cost of one unit of slack per hour, applied when `use_slacks` is `true`. Must be finite and nonnegative. Only formulations that read `get_slack_penalty` use it
-  - `duals::Vector{DataType} = Vector{DataType}()`: use to pass constraint type to calculate the duals. The DataType needs to be a valid ConstraintType
-  - `time_series_names::Dict{Type{<:TimeSeriesParameter}, String} = get_default_time_series_names(D, B)` : use to specify time series names associated to the device`
-  - `attributes::Dict{String, Any} = get_default_attributes(D, B)` : use to specify attributes to the device
-  - `selected_outages::Union{Nothing, AbstractVector{<:IS.SupplementalAttribute}} = nothing` :
+  - `slack_penalty::Real = CONSTRAINT_VIOLATION_SLACK_COST` : Objective cost of one unit of slack per hour, applied when `use_slacks` is `true`. Must be finite and nonnegative. Only formulations that read [`get_slack_penalty`](@ref) use it
+  - `duals::Vector{DataType} = Vector{DataType}()`: use to pass constraint type to calculate the duals. The `DataType` needs to be a valid [`ConstraintType`](@ref)
+  - `time_series_names::Dict{Type{<:`[`TimeSeriesParameter`](@ref)`}, String} = `[`get_default_time_series_names`](@ref)`(D, B)` : use to specify time series names associated to the device
+  - `attributes::Dict{String, Any} = `[`get_default_attributes`](@ref)`(D, B)` : use to specify attributes to the device
+  - `selected_outages::Union{Nothing, AbstractVector{<:`[`InfrastructureSystems.SupplementalAttribute`](@extref)`}} = nothing` :
     N-1 contingencies to model when the formulation is security-constrained. `nothing`
     means no selection, so every outage in the system is modeled; a vector models exactly
     those outages, so an empty vector models none. The constructor stores
-    `IS.get_id(outage)` of each entry, readable with [`get_selected_outage_ids`](@ref), so
+    `InfrastructureSystems.get_id(outage)` of each entry, readable with [`get_selected_outage_ids`](@ref), so
     each outage must already be attached to the system. Power-specific validation (e.g.
-    checking that entries are `PSY.Outage` subtypes) and the resolution of the selection
+    checking that entries are [`PowerSystems.Outage`](@extref) subtypes) and the resolution of the selection
     into the model's `outages` field live in `PowerOperationsModels`. If `B` is not security-constrained, a non-empty value is
     dropped with a warning.
 
@@ -149,47 +155,121 @@ end
 """
     supports_outages(::Type{<:AbstractDeviceFormulation}) -> Bool
 
-Trait declaring whether a device formulation consumes `DeviceModel.outages`.
-Defaults to `false`. POM specializes this to `true` for security-constrained branch
-formulations (`AbstractSecurityConstrainedStaticBranch`).
+Trait declaring whether an [`AbstractDeviceFormulation`](@ref) consumes
+[`DeviceModel`](@ref) `outages`. Defaults to `false`. `PowerOperationsModels` specializes
+this to `true` for security-constrained branch formulations
+(`AbstractSecurityConstrainedStaticBranch`).
 """
 supports_outages(::Type{<:AbstractDeviceFormulation}) = false
 
+"""
+Return the component type parameter `D` of a [`DeviceModel`](@ref).
+"""
 get_component_type(
     ::DeviceModel{D, B},
 ) where {D <: IS.InfrastructureSystemsComponent, B <: AbstractDeviceFormulation} = D
+
+"""
+Return the [`AbstractDeviceFormulation`](@ref) type parameter `B` of a
+[`DeviceModel`](@ref).
+"""
 get_formulation(
     ::DeviceModel{D, B},
 ) where {D <: IS.InfrastructureSystemsComponent, B <: AbstractDeviceFormulation} = B
+
 get_feedforwards(m::DeviceModel) = m.feedforwards
+
+"""
+Return the vector of [`ServiceModel`](@ref) instances associated with the
+[`DeviceModel`](@ref) `m`.
+"""
 get_services(m::DeviceModel) = m.services
+
+"""
+Return `nothing` when no [`DeviceModel`](@ref) is provided.
+"""
 get_services(::Nothing) = nothing
+
+"""
+Return `true` if slack variables are enabled on the [`DeviceModel`](@ref) `m`.
+"""
 get_use_slacks(m::DeviceModel) = m.use_slacks
+
+"""
+Return the objective penalty applied per unit of slack on the [`DeviceModel`](@ref) `m`.
+"""
 get_slack_penalty(m::DeviceModel) = m.slack_penalty
+
+"""
+Return the vector of constraint types for which dual values are recorded on the
+[`DeviceModel`](@ref) `m`.
+"""
 get_duals(m::DeviceModel) = m.duals
+
+"""
+Return the dictionary mapping [`ParameterType`](@ref) subtypes to time series names on the
+[`DeviceModel`](@ref) `m`.
+"""
 get_time_series_names(m::DeviceModel) = m.time_series_names
+
+"""
+Return the dictionary of free-form attributes configured on the [`DeviceModel`](@ref) `m`.
+"""
 get_attributes(m::DeviceModel) = m.attributes
+
+"""
+Return `nothing` when looking up an attribute on `nothing`.
+"""
 get_attribute(::Nothing, ::String) = nothing
+
+"""
+Return the value of attribute `key` on the [`DeviceModel`](@ref) `m`, or `nothing` if not
+present.
+"""
 get_attribute(m::DeviceModel, key::String) = get(m.attributes, key, nothing)
+
+"""
+Return the subsystem identifier assigned to the [`DeviceModel`](@ref) `m`, or `nothing` if
+unset.
+"""
 get_subsystem(m::DeviceModel) = m.subsystem
+
+"""
+Return the dictionary mapping [`AbstractEventKey`](@ref) keys to [`AbstractEventModel`](@ref)
+instances attached to the [`DeviceModel`](@ref) `m`.
+"""
 get_events(m::DeviceModel) = m.events
+
 """
     get_selected_outage_ids(m::DeviceModel) -> Union{Nothing, Set{Int}}
 
-Ids of the outages passed to the `selected_outages` constructor kwarg, or `nothing` when
-no outages were selected and every outage in the system is modeled.
+Ids of the outages passed to the `selected_outages` constructor kwarg of
+[`DeviceModel`](@ref), or `nothing` when no outages were selected and every outage in the
+system is modeled.
 """
 get_selected_outage_ids(m::DeviceModel) = m.selected_outage_ids
+
+"""
+Return the outage mapping (`outage id => device type => monitored component names`) stored on
+the [`DeviceModel`](@ref) `m`.
+"""
 get_outages(m::DeviceModel) = m.outages
+
+"""
+Return the cached vector of system components matching the [`DeviceModel`](@ref) `m`.
+"""
 get_device_cache(m::DeviceModel) = m.device_cache
 
+"""
+Assign subsystem identifier `id` to the [`DeviceModel`](@ref) `m`.
+"""
 set_subsystem!(m::DeviceModel, id::String) = m.subsystem = id
 
 """
     set_event_model!(model::DeviceModel, key::AbstractEventKey, event_model::AbstractEventModel)
 
-Attach an event (contingency) model to `model` under `key`. Errors if `key` is already
-present.
+Attach an [`AbstractEventModel`](@ref) (contingency) to [`DeviceModel`](@ref) `model` under
+[`AbstractEventKey`](@ref) `key`. Errors if `key` is already present.
 """
 function set_event_model!(
     model::DeviceModel{D, B},

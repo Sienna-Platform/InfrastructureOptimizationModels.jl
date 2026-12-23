@@ -4,8 +4,9 @@
 """
     update_initial_conditions!(model, key, source)
 
-Update initial conditions for a specific key from the model store.
-Dispatches to the per-IC-type `update_initial_conditions!(ics, store, resolution)` method.
+Update initial conditions for `key` on `model` (an [`AbstractOptimizationModel`](@ref))
+from `source` (the model store). Dispatches to the per-[`InitialConditionType`](@ref)
+`update_initial_conditions!(ics, store, resolution)` method.
 """
 function update_initial_conditions!(
     model::AbstractOptimizationModel,
@@ -25,14 +26,14 @@ end
 """
     update_initial_conditions!(ics, store, resolution)
 
-Update initial conditions from the emulation model store.
-This is an extension point - concrete implementations for specific initial condition
-types should be defined in PowerOperationsModels.
+Update initial conditions from the [`EmulationModelStore`](@ref).
+This is an extension point — concrete implementations for specific
+[`InitialConditionType`](@ref) subtypes should be defined in `PowerOperationsModels`.
 
 # Arguments
-- `ics`: Vector of InitialCondition objects to update
-- `store`: EmulationModelStore containing the recorded values
-- `resolution`: Time resolution (Dates.Millisecond)
+- `ics`: vector of [`InitialCondition`](@ref) objects to update
+- `store`: [`EmulationModelStore`](@ref) containing the recorded values
+- `resolution`: time resolution (`Dates.Millisecond`)
 """
 function update_initial_conditions!(
     ics::Vector{<:InitialCondition},

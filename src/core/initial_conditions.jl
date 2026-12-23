@@ -1,5 +1,7 @@
 """
-Container for the initial condition data
+Container for a single component's initial condition of [`InitialConditionType`](@ref) `T`,
+holding an [`InfrastructureSystems.InfrastructureSystemsType`](@extref) component and its
+initial value (`JuMP.VariableRef`, `Float64`, or `nothing`).
 """
 mutable struct InitialCondition{
     T <: InitialConditionType,
@@ -29,16 +31,26 @@ function InitialCondition(
     return InitialCondition{T, V}(component, value)
 end
 
+"""
+Return the numeric value of a `Float64`-valued [`InitialCondition`](@ref).
+"""
 function get_condition(p::InitialCondition{T, Float64}) where {T <: InitialConditionType}
     return p.value
 end
 
+"""
+Return the numeric value of a `JuMP.VariableRef`-valued [`InitialCondition`](@ref) via
+[`jump_value`](@ref).
+"""
 function get_condition(
     p::InitialCondition{T, JuMP.VariableRef},
 ) where {T <: InitialConditionType}
     return jump_value(p.value)
 end
 
+"""
+Return `nothing` for an unset (`Nothing`-valued) [`InitialCondition`](@ref).
+"""
 function get_condition(
     ::InitialCondition{T, Nothing},
 ) where {T <: InitialConditionType}
@@ -46,8 +58,21 @@ function get_condition(
 end
 
 get_component(ic::InitialCondition) = ic.component
+
+"""
+Return the raw stored value (`JuMP.VariableRef`, `Float64`, or `nothing`) of the
+[`InitialCondition`](@ref) `ic`.
+"""
 get_value(ic::InitialCondition) = ic.value
+
+"""
+Return the name of the component associated with the [`InitialCondition`](@ref) `ic`.
+"""
 get_component_name(ic::InitialCondition) = IS.get_name(ic.component)
+
+"""
+Return the concrete type of the component associated with the [`InitialCondition`](@ref) `ic`.
+"""
 get_component_type(ic::InitialCondition) = typeof(ic.component)
 get_ic_type(
     ::Type{InitialCondition{T, U}},
@@ -57,7 +82,10 @@ get_ic_type(
 ) where {T <: InitialConditionType, U <: Union{JuMP.VariableRef, Float64, Nothing}} = T
 
 """
-Stores data to populate initial conditions before the build call
+Stores dual, parameter, variable, and auxiliary variable arrays (indexed by
+[`ConstraintKey`](@ref), [`ParameterKey`](@ref), [`VariableKey`](@ref), and
+[`AuxVarKey`](@ref)) used to populate [`InitialCondition`](@ref) values before the build
+call.
 """
 mutable struct InitialConditionsData
     duals::Dict{ConstraintKey, JuMPArray}
@@ -75,6 +103,11 @@ function InitialConditionsData()
     )
 end
 
+"""
+Return the array stored in [`InitialConditionsData`](@ref) `ic_data` for entry type `T`
+([`VariableType`](@ref), [`AuxVariableType`](@ref), [`ConstraintType`](@ref), or
+[`ParameterType`](@ref)) and component type `U`.
+"""
 @generated function get_initial_condition_value(
     ic_data::InitialConditionsData,
     ::Type{T},
@@ -97,6 +130,11 @@ get_initial_condition_value(
 } =
     get_initial_condition_value(ic_data, T, U)
 
+"""
+Return `true` if [`InitialConditionsData`](@ref) `ic_data` contains an entry for entry type
+`T` ([`VariableType`](@ref), [`AuxVariableType`](@ref), [`ConstraintType`](@ref), or
+[`ParameterType`](@ref)) and component type `U`.
+"""
 @generated function has_initial_condition_value(
     ic_data::InitialConditionsData,
     ::Type{T},

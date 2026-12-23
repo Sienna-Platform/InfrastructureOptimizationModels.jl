@@ -22,7 +22,7 @@ names and whose second axis holds the time steps. A component missing from the f
 active (`1.0`) at every step.
 
 Construction hashes the names once; a lookup is then constant time. For statuses held in a
-parameter container, use [`get_component_status_array`](@ref), which builds this once per
+[`ParameterContainer`](@ref), use [`get_component_status_array`](@ref), which builds this once per
 container.
 """
 struct ComponentStatusArray{A <: AbstractArray{Float64, 2}} <: AbstractComponentStatuses
@@ -36,7 +36,7 @@ ComponentStatusArray(values::AbstractArray{Float64, 2}) =
 """
     get_component_status_array(container, key::ParameterKey) -> ComponentStatusArray
 
-The statuses held by the parameter container `key`, as a [`ComponentStatusArray`](@ref) that
+The statuses held by the [`ParameterContainer`](@ref) `key`, as a [`ComponentStatusArray`](@ref) that
 reads its values in place. It is built once per container and reused by every later call, so
 a [`get_component_statuses`](@ref) method can return it at no cost per lookup; the cache is
 cleared by [`reset_optimization_model!`](@ref). The parameter array must hold `Float64` and
@@ -73,7 +73,7 @@ step (`rebuild_model = true` in its settings), so code that updates a built mode
 assume the statuses it was built with.
 
 Downstream packages add a method for their component types, typically returning a
-[`ComponentStatusArray`](@ref) built from a parameter container. A builder fetches the
+[`ComponentStatusArray`](@ref) built from a [`ParameterContainer`](@ref). A builder fetches the
 statuses once per component type, so the method may allocate. Extend this function, not the
 four-argument [`get_component_status`](@ref).
 """
@@ -308,7 +308,7 @@ it by the status; every path that reports or evaluates the parameter's value
 ([`lookup_value`](@ref), the stored outputs, [`read_parameters`](@ref)) applies the status
 through [`calculate_parameter_values`](@ref)`(container, key)`. Default `false`.
 
-The status scales a copy of the multiplier, so the parameter container is never modified;
+The status scales a copy of the multiplier, so the [`ParameterContainer`](@ref) is never modified;
 the component is read at [`component_axis`](@ref). [`calculate_parameter_values`](@ref)
 accepts dense and sparse containers, but `read_parameters` reads dense containers only.
 `read_parameters` reports an `ObjectiveFunctionParameter` without its multiplier, so without
@@ -319,7 +319,7 @@ scaled_by_component_status(::Type{<:ParameterType}) = false
 """
     calculate_parameter_values(container, key::ParameterKey)
 
-The effective values of the parameter container `key` (value × multiplier), with the
+The effective values of the [`ParameterContainer`](@ref) `key` (value × multiplier), with the
 multiplier scaled by the component status (see [`get_component_statuses`](@ref)) when the
 parameter type is [`scaled_by_component_status`](@ref).
 """

@@ -74,7 +74,7 @@ The maximum underestimation gap between the tangent envelope and x² is
 
 # Arguments
 - `config::EpigraphQuadConfig`: configuration with `depth` field `L` controlling the sawtooth-epigraph relaxation — `L + 1` sawtooth-encoded tangent cuts (`j = 0, …, L`) plus two boundary tangents, for `L + 3` tangent constraints total
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

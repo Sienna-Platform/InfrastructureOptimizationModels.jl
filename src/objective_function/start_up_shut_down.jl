@@ -28,6 +28,13 @@ end
 # Shutdown cost
 #################################################################################
 
+"""
+Add shut-down costs for `devices` to the objective in `container` for variable type `U`
+under device formulation `V`.
+
+Skips devices for which [`skip_variable`](@ref)`(U, d, V)` is `true`, and delegates each
+remaining device to [`add_shut_down_cost_per_device!`](@ref).
+"""
 function add_shut_down_cost!(
     container::OptimizationContainer,
     ::Type{U},
@@ -66,7 +73,7 @@ end
 
 """
 Add a static shut-down cost of `component` to the objective. `shut_down` is a `Float64`
-or a `LinearCurve` whose proportional term is the cost.
+or an [`InfrastructureSystems.LinearCurve`](@extref) whose proportional term is the cost.
 """
 function add_shut_down_cost_to_objective!(
     container::OptimizationContainer,
@@ -135,6 +142,13 @@ end
 # Startup cost
 #################################################################################
 
+"""
+Add start-up costs for `devices` to the objective in `container` for variable type `U`
+under device formulation `V`.
+
+Skips devices for which [`skip_variable`](@ref)`(U, d, V)` is `true`, and delegates each
+remaining device to [`add_start_up_cost_per_device!`](@ref).
+"""
 function add_start_up_cost!(
     container::OptimizationContainer,
     ::Type{U},

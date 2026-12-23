@@ -1,5 +1,9 @@
 """
-Default implementation of set_initial_condition_value
+Set the numeric quantity of [`InitialCondition`](@ref) `ic` to `var_value`.
+
+- For `InitialCondition{T, JuMP.VariableRef}`, updates the fixed JuMP parameter value in-place.
+- For `InitialCondition{T, Float64}`, updates `ic.value` directly (effective upon model rebuild).
+- For `InitialCondition{T, Nothing}`, this is a no-op.
 """
 function set_ic_quantity!(
     ic::InitialCondition{T, JuMP.VariableRef},
@@ -10,9 +14,6 @@ function set_ic_quantity!(
     return
 end
 
-"""
-Default implementation of set_initial_condition_value
-"""
 function set_ic_quantity!(
     ic::InitialCondition{T, Float64},
     var_value::Float64,

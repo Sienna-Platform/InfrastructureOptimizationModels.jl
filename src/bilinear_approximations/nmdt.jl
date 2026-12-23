@@ -92,7 +92,7 @@ container.
 
 # Arguments
 - `config::DNMDTBilinearConfig`: configuration for the DNMDT bilinear approximation
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -153,7 +153,7 @@ pre-discretized overload.
 
 # Arguments
 - `config::DNMDTBilinearConfig`: configuration for the DNMDT bilinear approximation
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -222,7 +222,7 @@ x·y via `_assemble_product!`. Stores results in a `BilinearProductExpression` c
 
 # Arguments
 - `config::NMDTBilinearConfig`: configuration for the NMDT bilinear approximation
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -272,7 +272,7 @@ delegates to the pre-discretized overload.
 
 # Arguments
 - `config::NMDTBilinearConfig`: configuration for the NMDT bilinear approximation
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

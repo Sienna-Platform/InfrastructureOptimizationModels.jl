@@ -1,6 +1,10 @@
 const IntegerAxis = Union{Vector{Int}, UnitRange{Int}}
 
 #Given the changes in syntax in ParameterJuMP and the new format to create anonymous parameters
+"""
+Add an anonymous fixed JuMP variable (`base_name = "param"`) to `jump_model` fixed to `val`,
+representing a mutable parameter in the optimization model.
+"""
 function add_jump_parameter(jump_model::JuMP.Model, val::Number)
     param = JuMP.@variable(jump_model, base_name = "param")
     JuMP.fix(param, val; force = true)
@@ -54,6 +58,14 @@ function write_data(global_normalization_constant::Float64, save_path::String)
     return
 end
 
+"""
+Extract a numeric `Float64` value from a JuMP object or literal:
+- `JuMP.VariableRef`: returns `JuMP.fix_value` if fixed, `JuMP.value` if the model has primal
+  values, or `NaN` otherwise.
+- `JuMP.AbstractJuMPScalar`: returns `JuMP.value(input)`.
+- `JuMP.ConstraintRef`: returns `JuMP.dual(input)`.
+- `JumpSupportedLiterals`: returns `input` unchanged.
+"""
 function jump_value(input::JuMP.VariableRef)::Float64
     if JuMP.is_fixed(input)
         return JuMP.fix_value(input)
@@ -277,12 +289,12 @@ function encode_tuple_to_column(val::Tuple)
 end
 
 """
-Create a DataFrame from a JuMP DenseAxisArray or SparseAxisArray.
+Create a `DataFrame` from a JuMP `DenseAxisArray` or `SparseAxisArray`.
 
 # Arguments
 
-  - `array`: JuMP DenseAxisArray or SparseAxisArray to convert
-  - `key::OptimizationContainerKey`:
+  - `array`: JuMP `DenseAxisArray` or `SparseAxisArray` to convert
+  - `key::OptimizationContainerKey`: [`OptimizationContainerKey`](@ref) associated with `array`
 """
 function to_dataframe(
     array::DenseAxisArray{T, 2},
@@ -322,18 +334,19 @@ function to_dataframe(
 end
 
 """
-Convert a DenseAxisArray containing components to a outputs DataFrame consumable by users.
+Convert a `DenseAxisArray` containing components to an outputs `DataFrame` consumable by users.
 
 # Arguments
-- `array: DenseAxisArray`: JuMP DenseAxisArray to convert
-- `timestamps`: Iterable of timestamps for each component or nothing if time is not known.
-  The resulting DataFrame will have the column "DateTime" if timestamps is not nothing.
-  Otherwise, it will have the column "time_index", representing the index of the time
+- `array::DenseAxisArray`: JuMP `DenseAxisArray` to convert
+- `timestamps`: Iterable of timestamps for each component or `nothing` if time is not known.
+  The resulting `DataFrame` will have the column `"DateTime"` if `timestamps` is not `nothing`.
+  Otherwise, it will have the column `"time_index"`, representing the index of the time
   dimension.
-- `::Val{TableFormat.Value}`: Format of the table to create.
-  If it is TableFormat.LONG, the DataFrame will have the column "name", and, if
-  the data has three dimensions, "name2."
-  If it is TableFormat.WIDE, the DataFrame will have columns for each component. Wide
+- `::Val{TableFormat.Value}`: Format of the table to create (see
+  `InfrastructureSystems.TableFormat`).
+  If it is `TableFormat.LONG`, the `DataFrame` will have the column `"name"`, and, if
+  the data has three dimensions, `"name2"`.
+  If it is `TableFormat.WIDE`, the `DataFrame` will have columns for each component. Wide
   format does not support arrays with more than two dimensions.
 """
 function to_outputs_dataframe(array::DenseAxisArray, timestamps)
@@ -591,6 +604,11 @@ function sparse_container_spec(::Type{T}, axs::Vararg{Any, N}) where {T, N}
     return SparseAxisArray(Dict{K, T}())
 end
 
+"""
+Replace any unassigned (`#undef`) entries in `expression_array` with
+`zero(eltype(expression_array))` in-place and return `expression_array`. For a
+`SparseAxisArray`, this is a no-op.
+"""
 function remove_undef!(expression_array::AbstractArray)
     # iteration is deliberately unsupported for CartesianIndex
     # Makes this code a bit hacky to be able to use isassigned with an array of arbitrary size.
@@ -631,6 +649,10 @@ const _SUMMARY_STATS_FIELDS = (
     :node_count, # Union{Missing,Int}
 )
 
+"""
+Return `true` if the optimizer backend of `jump_model` supports binary (`MOI.ZeroOne`)
+variables, i.e., mixed-integer linear programming (MILP).
+"""
 function supports_milp(jump_model::JuMP.Model)
     optimizer_backend = JuMP.backend(jump_model)
     return MOI.supports_constraint(optimizer_backend, MOI.VariableIndex, MOI.ZeroOne)

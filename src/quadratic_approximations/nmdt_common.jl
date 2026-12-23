@@ -45,7 +45,7 @@ xh = Σᵢ 2^{−i}·β_i + δ. Enforces this via a `NMDTEDiscretizationConstrai
 returns an `NMDTDiscretization` struct holding all components.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -144,7 +144,7 @@ and adds 4 McCormick constraints via `_add_mccormick_envelope!`. Assembles the w
 Σᵢ 2^{−i}·u_i into a `NMDTBinaryContinuousProductExpression`.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -232,7 +232,7 @@ and adds a `NMDTTightenConstraint` enforcing `result_expr[name,t] ≥ epi_expr[n
 for each (name, t). This improves the lower bound quality of NMDT without adding binaries.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -297,7 +297,7 @@ McCormick constraints on (δ, y) where δ ∈ [0, 2^{−L}]. Stores results in a
 `NMDTResidualProductVariable` container.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -365,7 +365,7 @@ residual product contributions, lx = x_max − x_min, ly = y_max − y_min.
 Stores results in an expression container of type `result_type`.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -493,7 +493,7 @@ The shared residual product δx·δy is computed internally. Stores results in a
 container of type `result_type`.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
