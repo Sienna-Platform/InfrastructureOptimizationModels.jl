@@ -26,7 +26,7 @@ transitions between segments.
 # Arguments
 - `container::OptimizationContainer`: The optimization container to add variables to
 - `::Type{T}`: Variable type (InterpolationVariableType or BinaryInterpolationVariableType)
-- `devices`: Vector or iterator of the devices for which to create PWL variables
+- `devices`: `Vector` or `IS.FlattenIteratorWrapper` of the devices for which to create PWL variables
 - `::Type{F}`: Device formulation, used for the variable bounds
 - `num_segments::Int`: Number of linear segments in the PWL approximation (default: DEFAULT_INTERPOLATION_LENGTH)
 
