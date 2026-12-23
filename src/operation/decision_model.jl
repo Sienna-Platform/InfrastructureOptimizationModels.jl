@@ -46,31 +46,21 @@ end
 """
     DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
 
-A multi-period look-ahead optimization model that solves an operational decision problem
-(such as unit commitment or economic dispatch) over a finite `horizon`, using forecast time
-series from an [`InfrastructureSystems.InfrastructureSystemsContainer`](@extref), for example
-a [`PowerSystems.System`](@extref).
+A multi-period look-ahead optimization model that solves an optimization problem over a
+finite `horizon` using deterministic forecast time series
+([`InfrastructureSystems.Deterministic`](@extref) or
+[`InfrastructureSystems.DeterministicSingleTimeSeries`](@extref)) from an
+[`InfrastructureSystems.InfrastructureSystemsContainer`](@extref).
 
-A `DecisionModel` can be built and solved once for a single horizon. It can also run
-repeatedly in a rolling-horizon simulation, advancing by `interval` between solves and
-passing results to downstream models through feedforwards.
-
-# Key Components
-- `template`: an [`AbstractProblemTemplate`](@ref) that defines the [`NetworkModel`](@ref),
-  [`DeviceModel`](@ref)s, and [`ServiceModel`](@ref)s for the mathematical formulation.
-- `sys`: the system container that supplies components and deterministic forecast time
-  series ([`InfrastructureSystems.Deterministic`](@extref) or
-  [`InfrastructureSystems.DeterministicSingleTimeSeries`](@extref)).
-- `internal`: holds the [`OptimizationContainer`](@ref) (JuMP model, variables, constraints,
-  parameters, and expressions), the [`Settings`](@ref), and the build status.
-- `store`: the [`DecisionModelStore`](@ref), which holds outputs for each execution step.
+A `DecisionModel` can be built and solved once for a single horizon, or run repeatedly in a
+rolling-horizon sequence advancing by `interval` between solves and passing results to
+downstream models through feedforwards.
 
 # Problem Type Parameter `M`
-`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream
-packages such as `PowerOperationsModels` define concrete subtypes of
-[`AbstractOptimizationProblem`](@ref). They also supply defaulting constructors that fill in
-`global_normalization_constant` and `system_uuid`, and they extend the lifecycle hooks
-[`prepare_time_series!`](@ref), [`finalize_template!`](@ref), and
+`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream domain
+packages define concrete subtypes of [`AbstractOptimizationProblem`](@ref), supply defaulting
+constructors that fill in `global_normalization_constant` and `system_uuid`, and extend the
+lifecycle hooks [`prepare_time_series!`](@ref), [`finalize_template!`](@ref), and
 [`validate_time_series!`](@ref).
 
 See also [`EmulationModel`](@ref) for single-step execution against realized data, and
@@ -152,9 +142,32 @@ end
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         kwargs...) where {M<:AbstractOptimizationProblem}
 
-Construct a [`DecisionModel`](@ref) from keyword arguments. Accepts `horizon`, `resolution`,
-`interval`, and standard solver/model options, builds a [`Settings`](@ref) instance, and
-delegates to the `Settings`-taking [`DecisionModel`](@ref) constructor.
+Construct a [`DecisionModel`](@ref) from keyword arguments. Builds a [`Settings`](@ref)
+instance and delegates to the `Settings`-taking [`DecisionModel`](@ref) constructor.
+
+# Arguments
+- `template::AbstractProblemTemplate`: problem template specifying the mathematical
+  formulation.
+- `sys::IS.InfrastructureSystemsContainer`: system container supplying components and
+  deterministic forecast time series.
+- `jump_model::Union{Nothing, JuMP.Model} = nothing`: optional pre-constructed `JuMP.Model`.
+
+# Keyword Arguments
+- `global_normalization_constant::Float64`: required global scaling factor stored on the
+  [`OptimizationContainer`](@ref).
+- `system_uuid::Base.UUID`: required unique identifier of `sys`.
+- `name = nothing`: model identifier (`Symbol` or `String`); defaults to `nameof(M)`.
+- `optimizer = nothing`: optimizer constructor or `MOI.OptimizerWithAttributes`.
+- `horizon = UNSET_HORIZON`: optimization horizon duration.
+- `resolution = UNSET_RESOLUTION`: model time-step resolution.
+- `interval = UNSET_INTERVAL`: interval between successive solves in a rolling-horizon
+  sequence.
+- `initial_time = UNSET_INI_TIME`: initial timestamp of the optimization horizon.
+- `warm_start = true`: enable warm-starting the optimizer with previous primal values when
+  supported.
+
+Additional solver, initialization, and export keyword arguments are forwarded to
+[`Settings`](@ref); see [`Settings`](@ref) for the full option set.
 
 See [`DecisionModel`](@ref) for a description of the model structure and type parameter `M`.
 """

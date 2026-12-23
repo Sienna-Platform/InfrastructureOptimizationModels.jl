@@ -1,31 +1,19 @@
 """
     EmulationModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
 
-A single-step optimization model (`horizon == resolution`) that emulates real-time operation
-against realized [`InfrastructureSystems.SingleTimeSeries`](@extref) data from an
-[`InfrastructureSystems.InfrastructureSystemsContainer`](@extref), for example a
-[`PowerSystems.System`](@extref).
+A single-step optimization model (`horizon == resolution`, no look-ahead) evaluated against
+realized [`InfrastructureSystems.SingleTimeSeries`](@extref) data from an
+[`InfrastructureSystems.InfrastructureSystemsContainer`](@extref).
 
 Unlike a [`DecisionModel`](@ref), which optimizes over a multi-period forecast, an
-`EmulationModel` solves one time step at a time with no look-ahead. In a simulation it
-advances the system state between decision steps. It receives setpoints or commitments from
-upstream [`DecisionModel`](@ref)s through feedforwards and records realized outputs at each
-step.
-
-# Key Components
-- `template`: an [`AbstractProblemTemplate`](@ref) that defines the [`NetworkModel`](@ref),
-  [`DeviceModel`](@ref)s, and [`ServiceModel`](@ref)s for the single-step problem.
-- `sys`: the system container that supplies components and realized
-  [`InfrastructureSystems.SingleTimeSeries`](@extref) data.
-- `internal`: holds the [`OptimizationContainer`](@ref), configured with
-  `horizon == resolution` and recurrent-solve parameter updates, and the [`Settings`](@ref).
-- `store`: the [`EmulationModelStore`](@ref), which records the realized trajectory step by step.
+`EmulationModel` solves one time step at a time, advancing the system state step by step and
+recording realized outputs. In a multi-model simulation it can receive decisions from
+upstream [`DecisionModel`](@ref)s through feedforwards.
 
 # Problem Type Parameter `M`
-`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream
-packages such as `PowerOperationsModels` define concrete subtypes of
-[`AbstractOptimizationProblem`](@ref), supply convenience constructors, and extend
-[`finalize_template!`](@ref) and [`validate_time_series!`](@ref).
+`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream domain
+packages define concrete subtypes of [`AbstractOptimizationProblem`](@ref), supply convenience
+constructors, and extend [`finalize_template!`](@ref) and [`validate_time_series!`](@ref).
 
 See also [`DecisionModel`](@ref) for multi-period look-ahead optimization, and
 [`Settings`](@ref) for the solver and model keyword arguments.
@@ -105,8 +93,30 @@ end
         kwargs...) where {M<:AbstractOptimizationProblem}
 
 Construct an [`EmulationModel`](@ref) from keyword arguments. Builds a [`Settings`](@ref)
-instance (with `horizon == resolution`, since emulation models solve one step at a time) and
+instance with `horizon == resolution` (since emulation models solve one step at a time) and
 delegates to the `Settings`-taking [`EmulationModel`](@ref) constructor.
+
+# Arguments
+- `template::AbstractProblemTemplate`: problem template specifying the mathematical
+  formulation.
+- `sys::IS.InfrastructureSystemsContainer`: system container supplying components and
+  realized [`InfrastructureSystems.SingleTimeSeries`](@extref) data.
+- `jump_model::Union{Nothing, JuMP.Model} = nothing`: optional pre-constructed `JuMP.Model`.
+
+# Keyword Arguments
+- `global_normalization_constant::Float64`: required global scaling factor stored on the
+  [`OptimizationContainer`](@ref).
+- `system_uuid::Base.UUID`: required unique identifier of `sys`.
+- `name = nothing`: model identifier (`Symbol` or `String`); defaults to `nameof(M)`.
+- `optimizer = nothing`: optimizer constructor or `MOI.OptimizerWithAttributes`.
+- `resolution = UNSET_RESOLUTION`: model time-step resolution (also used as `horizon`, so
+  `horizon == resolution`).
+- `initial_time = UNSET_INI_TIME`: initial timestamp of the emulation sequence.
+- `warm_start = true`: enable warm-starting the optimizer with previous primal values when
+  supported.
+
+Additional solver, initialization, and export keyword arguments are forwarded to
+[`Settings`](@ref); see [`Settings`](@ref) for the full option set.
 
 See [`EmulationModel`](@ref) for a description of the model structure and type parameter `M`.
 """
