@@ -4,15 +4,14 @@ Each mock is ~20 lines and implements only get_name, get_available, etc.
 
 These types can be used:
 1. As instance types (creating MockThermalGen instances)
-2. As type parameters for DeviceModel{D, B} (replacing PSY.ThermalStandard etc.)
-3. As type parameters for container keys (VariableKey, ConstraintKey, etc.)
+2. As type parameters for container keys (VariableKey, ConstraintKey, etc.)
 """
 
 using InfrastructureOptimizationModels
 using InfrastructureSystems
 const IS = InfrastructureSystems
 
-# Mock formulation type for testing DeviceModel
+# Mock device formulation
 struct TestDeviceFormulation <: IOM.AbstractDeviceFormulation end
 struct TestNetwork <: AbstractNetworkFormulation end
 
@@ -62,8 +61,7 @@ externally — by POM in real use, or by `add_test_parameter!` in the tests.
 """
 struct MockTimeSeriesOperationCost <: IS.DeviceParameter end
 
-# Abstract mock device type for testing rejection of abstract types in DeviceModel
-# Subtypes IS.InfrastructureSystemsComponent so they work with DeviceModel and container keys
+# Subtypes IS.InfrastructureSystemsComponent so they work with container keys
 abstract type AbstractMockDevice <: IS.InfrastructureSystemsComponent end
 abstract type AbstractMockGenerator <: AbstractMockDevice end
 
@@ -168,17 +166,6 @@ struct MockOutageAttribute <: IS.SupplementalAttribute end
 # Mock attribute that groups components, used as the owner type of container keys.
 struct MockGroupAttribute <: IS.SupplementalAttribute end
 
-# Mock outage carrying an `IS.get_id`-readable id, for `DeviceModel` outage selection.
-struct MockIdentifiedOutage <: IS.SupplementalAttribute
-    internal::IS.InfrastructureSystemsInternal
-end
-MockIdentifiedOutage(id::Int) = MockIdentifiedOutage(IS.InfrastructureSystemsInternal(; id))
-IS.get_internal(x::MockIdentifiedOutage) = x.internal
-
-# Mock formulation that consumes `DeviceModel` outages.
-struct MockSecurityConstrainedFormulation <: IOM.AbstractDeviceFormulation end
-IOM.supports_outages(::Type{MockSecurityConstrainedFormulation}) = true
-
 # Mock component type for use as type parameter in container keys
 # This replaces PSY.ThermalStandard etc. in tests that don't need real PSY types
 # Subtypes IS.InfrastructureSystemsComponent so it works with VariableKey, ConstraintKey, etc.
@@ -278,6 +265,8 @@ get_name(n::MockNetworkNode) = n.name
 struct MockVoltageVariable <: IOM.VariableType end
 struct MockCurrentVariable <: IOM.VariableType end
 
+# Bounds of the generation rows in the bilinear benchmark.
+const MOCK_POWER_LIMITS = (min = 0.0, max = 1.5)
 struct MockPowerRangeConstraint <: IOM.ConstraintType end
 
 IOM.get_variable_binary(
@@ -317,12 +306,6 @@ IOM.get_variable_upper_bound(
     n::MockNetworkNode,
     ::Type{TestDeviceFormulation},
 ) = n.i_max
-
-IOM.get_min_max_bounds(
-    ::MockNetworkNode,
-    ::Type{MockPowerRangeConstraint},
-    ::Type{TestDeviceFormulation},
-) = (min = 0.0, max = 1.5)
 
 # Mock cost hooks: read the operation cost and pick the static or the time-series path
 # by dispatch on the cost type, as POM does for PSY costs.

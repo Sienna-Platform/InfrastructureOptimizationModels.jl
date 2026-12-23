@@ -109,11 +109,15 @@ function _scale_by_status(value, status::Float64)
     return status * value
 end
 
-# The statuses that scale a bound on the entries of `U` for components of type `C`. A bound on
-# a variable that stays free while its component is inactive (see `fixed_when_inactive`),
-# such as a stored energy level, keeps its value. A bound on a variable fixed while inactive,
-# or on a range expression, is scaled by the status.
-_bound_statuses(
+"""
+    bound_statuses(container, ::Type{U}, ::Type{C}) -> AbstractComponentStatuses
+
+The statuses that scale a bound on the variable `U` for components of type `C`. A bound on a
+variable that stays free while its component is inactive (see [`fixed_when_inactive`](@ref)),
+such as a stored energy level, keeps its value. A bound on a variable fixed while inactive is
+scaled by the status.
+"""
+bound_statuses(
     container::OptimizationContainer,
     ::Type{U},
     ::Type{C},
@@ -189,8 +193,8 @@ end
 Extension point: whether [`fix_inactive_variables!`](@ref) fixes the variables of this type
 to zero at the steps their component is inactive. Default `false`.
 
-The range builders scale a bound on a variable by the component status exactly when its type
-is fixed when inactive (see [`add_range_constraints!`](@ref)). The trait is global per type,
+The range builders of the downstream package scale a bound on a variable by the component
+status exactly when its type is fixed when inactive (see [`bound_statuses`](@ref)). The trait is global per type,
 so declare it only for types that are never used as state, such as a stored energy level,
 whose bounds must hold while the component is inactive.
 """

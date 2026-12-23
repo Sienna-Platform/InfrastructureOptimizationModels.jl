@@ -84,7 +84,7 @@ end
         _add_shared_parameter!(container, ReusedTestParameter, ["A"], 1:2)
         @test !IOM.should_add_parameter(container, key)
         devices = [make_mock_thermal("A")]
-        model = IOM.DeviceModel(MockThermalGen, TestDeviceFormulation)
+        model = :device_model
         @test !IOM.should_add_parameter(container, key, devices, model)
         @test only(REUSED_PARAMETER_CALLS) == (key, devices, model)
 

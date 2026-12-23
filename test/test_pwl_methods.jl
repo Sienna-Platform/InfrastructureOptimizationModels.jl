@@ -91,13 +91,11 @@ Set up container, add PWL interpolation variables, and return relevant objects.
 """
 function setup_and_add_pwl_variables(var_type, devices, time_steps, num_segments)
     container = setup_pwl_test_container(time_steps)
-    model = IOM.DeviceModel(MockThermalGen, TestPWLFormulation)
-
     IOM.add_sparse_pwl_interpolation_variables!(
         container,
         var_type,
         devices,
-        model,
+        TestPWLFormulation,
         num_segments,
     )
 
@@ -152,15 +150,14 @@ function setup_pwl_interpolation_test(;
     # Setup container with all required variables
     container = setup_pwl_test_container(time_steps)
     formulation = TestPWLFormulation
-    model = IOM.DeviceModel(MockThermalGen, TestPWLFormulation)
-
     IOM.add_variables!(container, TestOriginalVariable, devices, formulation)
     IOM.add_variables!(container, TestApproximatedVariable, devices, formulation)
     IOM.add_sparse_pwl_interpolation_variables!(
-        container, TestInterpolationVariable, devices, model, num_segments,
+        container, TestInterpolationVariable, devices, TestPWLFormulation, num_segments,
     )
     IOM.add_sparse_pwl_interpolation_variables!(
-        container, TestBinaryInterpolationVariable, devices, model, num_segments,
+        container, TestBinaryInterpolationVariable, devices, TestPWLFormulation,
+        num_segments,
     )
 
     # Generate breakpoints

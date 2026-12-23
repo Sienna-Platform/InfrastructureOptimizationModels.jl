@@ -4,13 +4,13 @@
 # Device-specific variable types are defined in PowerOperationsModels.jl.
 #################################################################################
 
-# Device Power Variables (used in objective_function/, rateofchange_constraints)
+# Device Power Variables (used in objective_function/)
 struct ActivePowerVariable <: VariableType end
 struct ActivePowerInVariable <: VariableType end
 struct ActivePowerOutVariable <: VariableType end
 struct PowerAboveMinimumVariable <: VariableType end
 
-# Device Status Variables (used in range_constraint, objective_function/)
+# Device Status Variables (used in objective_function/)
 struct OnVariable <: VariableType end
 struct StartVariable <: VariableType end
 struct StopVariable <: VariableType end
@@ -23,7 +23,7 @@ fixed_when_inactive(::Type{ActivePowerOutVariable}) = true
 fixed_when_inactive(::Type{PowerAboveMinimumVariable}) = true
 fixed_when_inactive(::Type{OnVariable}) = true
 
-# Reservation Variable (used in range_constraint for reserve bounds)
+# Reservation Variable (used in POM's reserve bounds)
 struct ReservationVariable <: VariableType end
 
 # ServiceRequirementVariable moved to POM — not needed by IOM objective formulations.
@@ -38,7 +38,7 @@ The operating point and cost are expressed as weighted averages of breakpoint va
 struct PiecewiseLinearCostVariable <: SparseVariableType end
 should_write_resulting_value(::Type{PiecewiseLinearCostVariable}) = false
 
-# Rate Constraint Slack Variables (used in rateofchange_constraints)
+# Rate Constraint Slack Variables (used in POM's ramp constraints)
 struct RateofChangeConstraintSlackUp <: VariableType end
 struct RateofChangeConstraintSlackDown <: VariableType end
 
@@ -129,30 +129,4 @@ Default implementation returns false. Override for formulations with state varia
 """
 function requires_initialization(::AbstractDeviceFormulation)
     return false
-end
-
-"""
-    add_to_expression!(
-        container::OptimizationContainer,
-        expression_type::Type{<:ExpressionType},
-        variable_type::Type{<:VariableType},
-        devices,
-        model::DeviceModel,
-        network_model::AbstractNetworkModel,
-    )
-
-Add device variables to system-wide expression.
-This is a generic fallback that errors - specific implementations should override.
-"""
-function add_to_expression!(
-    container::OptimizationContainer,
-    expression_type::Type{<:ExpressionType},
-    variable_type::Type{<:VariableType},
-    devices,
-    model::DeviceModel,
-    network_model::AbstractNetworkModel,
-)
-    error(
-        "add_to_expression! not implemented for expression_type=$expression_type, variable_type=$variable_type, device_type=$(get_component_type(model))",
-    )
 end

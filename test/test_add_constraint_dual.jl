@@ -1,5 +1,5 @@
 """
-Unit tests for `add_constraint_dual!` and the `dual_assigned_later` trait.
+Unit tests for `assign_dual_variable!`, the network `add_constraint_dual!` and the `dual_assigned_later` trait.
 """
 
 struct LaterDualConstraint <: IOM.ConstraintType end
@@ -17,34 +17,35 @@ struct WindowDualConstraint <: IOM.ConstraintType end
     add_component!(sys, gen)
     names = [get_name(gen)]
 
-    @testset "The device hook skips a later-assigned type" begin
+    @testset "A deferred dual must be assigned by a later pass" begin
         container = _make_dual_container(sys, time_steps)
-        _fill_constraints!(container, TestConstraintType, names, time_steps)
-        model = IOM.DeviceModel(
-            MockThermalGen,
-            TestDeviceFormulation;
-            duals = [TestConstraintType, LaterDualConstraint],
-        )
-        IOM.add_constraint_dual!(container, sys, model)
-        duals = IOM.get_duals(container)
-        @test haskey(duals, IOM.ConstraintKey(TestConstraintType, MockThermalGen))
-        @test !haskey(duals, IOM.ConstraintKey(LaterDualConstraint, MockThermalGen))
-        @test (LaterDualConstraint, MockThermalGen) in IOM.get_deferred_duals(container)
+        push!(IOM.get_deferred_duals(container), (LaterDualConstraint, MockThermalGen))
 
         # The build check errors while no pass assigned the deferred dual.
         @test_throws ErrorException IOM.check_optimization_container(container)
 
-        # The later pass assigns the dual once the rows exist.
         _fill_constraints!(container, LaterDualConstraint, names, time_steps)
         IOM.assign_dual_variable!(
-            container,
-            LaterDualConstraint,
-            [gen],
-            TestDeviceFormulation,
-        )
-        @test haskey(duals, IOM.ConstraintKey(LaterDualConstraint, MockThermalGen))
+            container, LaterDualConstraint, [gen], TestDeviceFormulation)
+        key = IOM.ConstraintKey(LaterDualConstraint, MockThermalGen)
+        @test haskey(IOM.get_duals(container), key)
         IOM.check_optimization_container(container)
         @test true
+    end
+
+    @testset "Assignment by component type" begin
+        container = _make_dual_container(sys, time_steps)
+        key = IOM.ConstraintKey(TestConstraintType, MockThermalGen)
+        IOM.assign_dual_variable!(container, TestConstraintType, MockThermalGen)
+        @test isempty(IOM.get_duals(container))
+
+        _fill_constraints!(container, TestConstraintType, names, time_steps)
+        IOM.assign_dual_variable!(container, TestConstraintType, MockThermalGen)
+        dual = IOM.get_duals(container)[key]
+        @test axes(dual) == axes(IOM.get_constraint(container, key))
+        # A second request keeps the container.
+        IOM.assign_dual_variable!(container, TestConstraintType, MockThermalGen)
+        @test IOM.get_duals(container)[key] === dual
     end
 
     @testset "A dual has every axis of its dense constraint" begin
@@ -57,12 +58,8 @@ struct WindowDualConstraint <: IOM.ConstraintType end
             x = JuMP.@variable(jump_model)
             cons[name, t, j] = JuMP.@constraint(jump_model, x <= 1.0)
         end
-        model = IOM.DeviceModel(
-            MockThermalGen,
-            TestDeviceFormulation;
-            duals = [StepDualConstraint],
-        )
-        IOM.add_constraint_dual!(container, sys, model)
+        IOM.assign_dual_variable!(
+            container, StepDualConstraint, [gen], TestDeviceFormulation)
         dual =
             IOM.get_duals(container)[IOM.ConstraintKey(StepDualConstraint, MockThermalGen)]
         @test axes(dual) == axes(cons)
@@ -86,11 +83,6 @@ struct WindowDualConstraint <: IOM.ConstraintType end
 
     @testset "A dual with no axis equal to the time steps is rejected" begin
         key = IOM.ConstraintKey(HorizonDualConstraint, MockThermalGen)
-        device_model = IOM.DeviceModel(
-            MockThermalGen,
-            TestDeviceFormulation;
-            duals = [HorizonDualConstraint],
-        )
         for (last_axis, shown) in (
             (["horizon"], "[\"horizon\"]"),
             (1:1, "[1]"),
@@ -99,7 +91,8 @@ struct WindowDualConstraint <: IOM.ConstraintType end
         )
             (container, _) = container_with_last_axis(HorizonDualConstraint, last_axis)
             for assign in (
-                () -> IOM.add_constraint_dual!(container, sys, device_model),
+                () -> IOM.assign_dual_variable!(
+                    container, HorizonDualConstraint, MockThermalGen),
                 () -> IOM.assign_dual_variable!(
                     container,
                     HorizonDualConstraint,
@@ -109,10 +102,7 @@ struct WindowDualConstraint <: IOM.ConstraintType end
             )
                 thrown = @test_throws ArgumentError assign()
                 message = sprint(showerror, thrown.value)
-                @test occursin(
-                    "DeviceModel{MockThermalGen, TestDeviceFormulation}",
-                    message,
-                )
+                @test occursin("MockThermalGen", message)
                 @test occursin(IOM.encode_key_as_string(key), message)
                 @test occursin("axes after its rows are $shown", message)
                 @test occursin("The model has 2 time steps", message)
@@ -137,7 +127,7 @@ struct WindowDualConstraint <: IOM.ConstraintType end
         )
     end
 
-    @testset "The network and service labels name the model" begin
+    @testset "The network label names the model" begin
         (container, _) = container_with_last_axis(HorizonDualConstraint, ["horizon"])
         thrown = @test_throws ArgumentError IOM.add_constraint_dual!(
             container,
@@ -148,38 +138,13 @@ struct WindowDualConstraint <: IOM.ConstraintType end
             sprint(showerror, thrown.value),
             "ArgumentError: MockNetworkModel{TestNetwork}: a dual was requested",
         )
-
-        (container, _) = container_with_last_axis(
-            HorizonDualConstraint,
-            ["horizon"];
-            component = MockReserve{MockUp},
-        )
-        service_model = IOM.ServiceModel(
-            MockReserve{MockUp},
-            MockReserveFormulation;
-            duals = [HorizonDualConstraint],
-        )
-        thrown = @test_throws ArgumentError IOM.add_constraint_dual!(
-            container,
-            sys,
-            service_model,
-        )
-        @test startswith(
-            sprint(showerror, thrown.value),
-            "ArgumentError: ServiceModel{MockReserve, MockReserveFormulation}: a dual " *
-            "was requested",
-        )
     end
 
     @testset "A dual with an axis equal to the time steps keeps its axes" begin
         for last_axis in (1:2, [1, 2])
             (container, cons) = container_with_last_axis(WindowDualConstraint, last_axis)
-            model = IOM.DeviceModel(
-                MockThermalGen,
-                TestDeviceFormulation;
-                duals = [WindowDualConstraint],
-            )
-            IOM.add_constraint_dual!(container, sys, model)
+            IOM.assign_dual_variable!(
+                container, WindowDualConstraint, [gen], TestDeviceFormulation)
             dual = IOM.get_duals(container)[IOM.ConstraintKey(
                 WindowDualConstraint,
                 MockThermalGen,
@@ -190,11 +155,7 @@ struct WindowDualConstraint <: IOM.ConstraintType end
 
     @testset "The default trait still fails on a missing container" begin
         container = _make_dual_container(sys, time_steps)
-        model = IOM.DeviceModel(
-            MockThermalGen,
-            TestDeviceFormulation;
-            duals = [TestConstraintType],
-        )
-        @test_throws IS.InvalidValue IOM.add_constraint_dual!(container, sys, model)
+        @test_throws IS.InvalidValue IOM.assign_dual_variable!(
+            container, TestConstraintType, [gen], TestDeviceFormulation)
     end
 end

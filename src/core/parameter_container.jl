@@ -101,6 +101,9 @@ get_variable_types(attr::CostFunctionAttributes) = attr.variable_types
 get_variable_types_string(attr::CostFunctionAttributes) = attr.variable_types_string
 get_uses_compact_power(attr::CostFunctionAttributes) = attr.uses_compact_power
 
+"Supertype of the parameters that hold the state of an event."
+abstract type EventParameter <: ParameterType end
+
 struct EventParametersAttributes{
     T <: IS.SupplementalAttribute,
     U <: ParameterType,
