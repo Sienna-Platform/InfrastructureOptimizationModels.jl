@@ -13,25 +13,49 @@ function _check_service_formulation(::Type{D}) where {D}
 end
 
 """
+    ServiceModel(
+        ::Type{D},
+        ::Type{B};
+        use_slacks = false,
+        slack_penalty = SERVICES_SLACK_COST,
+        feedforwards = Vector{AbstractAffectFeedforward}(),
+        duals = Vector{DataType}(),
+        time_series_names = get_default_time_series_names(D, B),
+        attributes = Dict{String, Any}(),
+        contributing_devices_map = Dict{
+            String,
+            Dict{DataType, Vector{<:InfrastructureSystems.InfrastructureSystemsComponent}},
+        }(),
+    )
+
 Establishes the model for all services of a particular type. A [`ServiceModel`](@ref)
 represents every service of its type in the system. Uses the keyword argument `feedforwards`
 to enable passing values between operation models at simulation time.
 
 # Arguments
 
-- `::Type{D}`: Power System Service Type
-- `::Type{B}`: [`AbstractServiceFormulation`](@ref)
+  - `::Type{D}`: Concrete [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref) service type.
+  - `::Type{B}`: [`AbstractServiceFormulation`](@ref) subtype.
 
-# Accepted Key Words
+# Keyword Arguments
 
-  - `feedforwards::Vector{<:AbstractAffectFeedforward}` : use to pass parameters between models
-  - `slack_penalty::Real = SERVICES_SLACK_COST` : Objective cost of one unit of slack per hour, applied when `use_slacks` is `true`. Must be finite and nonnegative. Only formulations that read [`get_slack_penalty`](@ref) use it
-
-# Example
-
-```julia
-reserves = ServiceModel(PSY.VariableReserve{PSY.ReserveUp}, RangeReserve)
-```
+  - `use_slacks::Bool = false`: Add slack variables to the service model. Implementation is
+    formulation-dependent and not all formulations feature slacks.
+  - `slack_penalty::Real = SERVICES_SLACK_COST`: Objective cost of one unit of slack per
+    hour, applied when `use_slacks` is `true`. Must be finite and nonnegative. Only
+    formulations that read [`get_slack_penalty`](@ref) use it.
+  - `feedforwards::Vector{<:`[`AbstractAffectFeedforward`](@ref)`} = Vector{AbstractAffectFeedforward}()`:
+    Feedforwards used to pass values between operation models at simulation time.
+  - `duals::Vector{DataType} = Vector{DataType}()`: Constraint types for which dual values
+    should be recorded. Each `DataType` must be a valid [`ConstraintType`](@ref).
+  - `time_series_names::Dict{Type{<:`[`TimeSeriesParameter`](@ref)`}, String} = `[`get_default_time_series_names`](@ref)`(D, B)`:
+    Mapping from time series parameter types to time series names associated with the
+    service.
+  - `attributes::Dict{String, Any} = Dict{String, Any}()`: Free-form attributes merged on
+    top of [`get_default_attributes`](@ref)`(D, B)`.
+  - `contributing_devices_map::Dict{String, Dict{DataType, Vector{<:`[`InfrastructureSystems.InfrastructureSystemsComponent`](@extref)`}}} = Dict{String, Dict{DataType, Vector{<:InfrastructureSystems.InfrastructureSystemsComponent}}}()`:
+    Nested mapping (`service name => device type => contributing devices`) identifying which
+    devices contribute to each service.
 """
 mutable struct ServiceModel{D <: IS.InfrastructureSystemsComponent, B}
     # Heterogeneous by design: concrete Vector of the abstract type, not a UnionAll field.
