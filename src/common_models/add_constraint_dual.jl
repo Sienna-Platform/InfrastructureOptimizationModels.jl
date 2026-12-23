@@ -1,7 +1,7 @@
 """
     dual_assigned_later(::Type{<:ConstraintType}) -> Bool
 
-Return `true` for a constraint type whose rows a build pass after the device or network
+Return `true` for a constraint type whose rows a build pass after the device
 `ModelConstructStage` creates. `add_constraint_dual!` records such a type in
 `get_deferred_duals(container)` and skips it. The later pass calls `assign_dual_variable!`
 after it adds the rows. `check_optimization_container` errors for a recorded type that no
@@ -30,21 +30,25 @@ function add_constraint_dual!(
 end
 
 # Network model
+#
+# One constraint type can be stored for several component types, so the component types come
+# from the stored keys. Call this function after all network constraints are added.
 function add_constraint_dual!(
     container::OptimizationContainer,
-    sys::IS.InfrastructureSystemsContainer,
-    model::NetworkModel{T},
-) where {T <: AbstractNetworkModel}
-    if !isempty(get_duals(model))
-        # component is ACBus, but we don't have PSY as a dependency.
-        component_type = component_for_network_dual(nothing)
-        devices = get_available_components(model, component_type, sys)
-        for constraint_type in get_duals(model)
-            if dual_assigned_later(constraint_type)
-                push!(get_deferred_duals(container), (constraint_type, component_type))
-                continue
-            end
-            assign_dual_variable!(container, constraint_type, devices, model)
+    ::IS.InfrastructureSystemsContainer,
+    model::AbstractNetworkModel{N},
+) where {N <: AbstractNetworkFormulation}
+    for constraint_type in get_duals(model)
+        constraint_keys = _existing_constraint_keys(container, constraint_type)
+        _validate_keys(constraint_keys, constraint_type, typeof(model))
+        for key in constraint_keys
+            _assign_dual_from_existing!(
+                container,
+                key,
+                get_constraint(container, key),
+                get_component_type(key),
+                () -> "$(nameof(typeof(model))){$(nameof(N))}",
+            )
         end
     end
     return
@@ -85,10 +89,16 @@ end
 _existing_constraint_keys(
     container::OptimizationContainer,
     ::Type{T},
+) where {T <: ConstraintType} =
+    filter(key -> get_entry_type(key) === T, get_constraint_keys(container))
+
+_existing_constraint_keys(
+    container::OptimizationContainer,
+    ::Type{T},
     ::Type{D},
 ) where {T <: ConstraintType, D} = filter(
-    key -> get_entry_type(key) === T && get_component_type(key) === D,
-    get_constraint_keys(container),
+    key -> get_component_type(key) === D,
+    _existing_constraint_keys(container, T),
 )
 
 function _validate_keys(
@@ -124,31 +134,6 @@ function assign_dual_variable!(
             existing,
             D,
             () -> "DeviceModel{$(nameof(D)), $(nameof(F))}",
-        )
-    end
-    return
-end
-
-# network model with buses
-function assign_dual_variable!(
-    container::OptimizationContainer,
-    constraint_type::Type{<:ConstraintType},
-    devices::U,
-    ::NetworkModel{N},
-) where {
-    U <: Union{Vector{D}, IS.FlattenIteratorWrapper{D}},
-} where {D <: IS.InfrastructureSystemsComponent, N <: AbstractNetworkModel}
-    IS.@assert_op !isempty(devices)
-    constraint_keys = _existing_constraint_keys(container, constraint_type, D)
-    _validate_keys(constraint_keys, constraint_type, D)
-    for key in constraint_keys
-        existing = get_constraint(container, key)
-        _assign_dual_from_existing!(
-            container,
-            key,
-            existing,
-            D,
-            () -> "NetworkModel{$(nameof(N))}",
         )
     end
     return
@@ -190,8 +175,8 @@ function _axis_summary(axis)
 end
 
 # Reuse every axis of the existing constraint container so the dual matches the
-# constraint exactly. Network reductions (radial / degree-two) drop branches that
-# pass the device-model filter, so the constraint axis is a strict subset of
+# constraint exactly. A downstream package can drop components that pass the
+# device-model filter, so the constraint axis is a strict subset of
 # IS.get_name.(devices), and a constraint can have axes besides its rows and time.
 # Sizing the dual from the device list and the time steps would leave the dual copy
 # in process_duals incompatible with the constraint matrix.

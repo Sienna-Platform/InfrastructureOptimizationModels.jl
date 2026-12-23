@@ -9,15 +9,13 @@ import Logging
 import Serialization
 # Modeling Imports
 import JuMP
-# so that users do not need to import JuMP to use a solver with PowerModels
+# so that users do not need to import JuMP to configure a solver
 import JuMP: optimizer_with_attributes
 import JuMP.Containers: DenseAxisArray, SparseAxisArray
 import MathOptInterface
 import LinearAlgebra
 import JSON
 import InfrastructureSystems
-import InfrastructureSystems.InfrastructureMatrices:
-    AbstractInfrastructureNetworkMatrix, AbstractInfrastructureNetworkReductionData
 import InfrastructureSystems: @assert_op, TableFormat, list_recorder_events, get_name
 import InfrastructureSystems: resolve_ids_and_names
 import InfrastructureSystems:
@@ -133,26 +131,14 @@ export ServicesModelContainer, DevicesModelContainer, BranchModelContainer
 export InitialCondition
 
 # Network Relevant Exports
+export AbstractNetworkFormulation
 export AbstractNetworkModel
-export NetworkModel
-export get_network_matrix, get_contingency_matrix
-export get_network_source, get_irreducible_components, get_network_data, set_network_data!
 export get_outages
 export get_selected_outage_ids
-export get_duals, get_reference_buses, get_subnetworks, get_bus_area_map
-export get_evaluations, set_evaluations!, has_subnetworks, get_subsystem
-export set_subsystem!, add_dual!
-export requires_all_branch_models,
-    supports_branch_filtering, ignores_branch_filtering, branches_modeled
+export get_duals
+export get_evaluations, set_evaluations!, get_subsystem
+export set_subsystem!
 export supports_outages
-export validate_network_model
-export AbstractBranchReductionTracker
-export set_reduced_branch_tracker!
-export AbstractNetworkSource
-export AbstractNetworkData
-export DefaultNetworkSource
-# Note: Concrete network model types (PTDFPowerModel, CopperPlatePowerModel, etc.)
-# and the branch-reduction tracker machinery are defined in PowerOperationsModels, not IOM.
 
 ######## Model Container Types ########
 export DeviceModel
@@ -187,8 +173,6 @@ export set_device_model!
 export set_service_model!
 export set_network_model!
 export get_network_formulation
-export get_hvdc_network_model
-export set_hvdc_network_model!
 
 # Extension points for downstream packages (e.g., PowerOperationsModels)
 # These functions have fallback implementations in IOM but are meant to be
@@ -271,7 +255,6 @@ export set_released!
 # Expression infrastructure (needed by add_to_expression.jl implementations)
 export get_parameter
 export get_parameter_array
-export get_network_reduction
 export get_multiplier_array
 export get_parameter_column_refs
 export get_default_time_series_type
@@ -332,9 +315,6 @@ export add_time_series_parameter_container!,
 export remove_undef!
 
 # Bulk-added: symbols used by POM but previously not exported
-# Network reduction tracker access (the tracker machinery itself lives in POM)
-export get_reduced_branch_tracker
-export get_modeled_branch_types
 # Container/variable helpers
 export add_variable_container!, add_constraint_dual!
 export add_to_objective_invariant_expression!, lazy_container_addition!
@@ -440,7 +420,7 @@ export has_initial_condition_value, set_ic_quantity!, get_last_recorded_value
 export set_initial_conditions_model_container!, get_initial_conditions_model_container
 export get_component_type, get_component_name, add_jump_parameter
 # Template/model access
-export get_use_slacks, get_slack_penalty, get_template, get_model
+export get_use_slacks, get_slack_penalty, check_slack_penalty, get_template, get_model
 export get_attributes, get_parameter_column_values
 export get_services, get_contributing_devices, get_contributing_devices_map
 export set_resolution!, finalize_template!
@@ -484,8 +464,6 @@ export ActivePowerRangeExpressionUB
 export PostContingencyBranchFlow
 export PostContingencyActivePowerGeneration
 export NetActivePower
-export DCCurrentBalance
-export HVDCPowerBalance
 
 # Standard Variable Types (used in IOM infrastructure code, consumed by POM)
 export ActivePowerVariable, ActivePowerInVariable, ActivePowerOutVariable
@@ -494,7 +472,6 @@ export OnVariable, StartVariable, StopVariable
 export ReservationVariable
 export PiecewiseLinearCostVariable
 export RateofChangeConstraintSlackUp, RateofChangeConstraintSlackDown
-export DCVoltage
 
 # Abstract types needed by POM for type hierarchy
 export SparseVariableType, InterpolationVariableType, BinaryInterpolationVariableType
@@ -508,7 +485,7 @@ export add_directional_limit_constraints!
 export validate_directional_limits, validate_directional_limit_values
 export EventParameter
 
-# External evaluation abstraction (replaces the PowerFlows-specific shims)
+# External evaluation abstraction
 export AbstractEvaluator
 export AbstractEvaluationData
 export EvaluationContainer, EvaluationDataContainer
@@ -567,8 +544,6 @@ export INITIALIZATION_PROBLEM_HORIZON_COUNT
 
 # Re-exports from imports
 export optimizer_with_attributes
-export AbstractInfrastructureNetworkMatrix
-export AbstractInfrastructureNetworkReductionData
 export get_name
 export get_optimizer_stats
 export get_timestamps
@@ -583,9 +558,6 @@ export update_container_parameter_values!
 export export_outputs
 export get_source_data
 export set_source_data!
-
-## Note: Concrete PowerModels types (ACPPowerModel, DCPPowerModel, etc.) are now
-## defined and exported by PowerOperationsModels, not IOM.
 
 #################################################################################
 # Includes

@@ -25,10 +25,9 @@ end
 
 """
 The aggregate rows of an index position of a key: rows that are each a set of entities with
-no id of its own, such as a parallel branch group or a subnetwork. `axis` names the
-aggregate axis that holds them. `members` maps the label of each aggregate row to its member
-entities, one or more; the outputs file stores the id (`IS.get_id`) and the type name of
-each member.
+no id of its own. `axis` names the aggregate axis that holds them. `members` maps the
+label of each aggregate row to its member entities, one or more; the outputs file stores
+the id (`IS.get_id`) and the type name of each member.
 """
 struct AggregateRows
     axis::String
