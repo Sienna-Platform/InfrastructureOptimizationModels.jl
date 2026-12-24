@@ -38,7 +38,7 @@ function EmulationModel{M}(
     elseif name isa String
         name = Symbol(name)
     end
-    template_ = _deepcopy_template(template)
+    template_ = copy_template(template)
     finalize_template!(template_, sys)
     internal = ModelInternal(
         OptimizationContainer(

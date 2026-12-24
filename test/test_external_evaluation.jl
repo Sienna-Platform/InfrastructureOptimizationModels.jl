@@ -150,16 +150,6 @@ end
     @test is_from_evaluator(MockAuxVariable) === false
 end
 
-@testset "NetworkModel holds no evaluators" begin
-    nw = IOM.NetworkModel(TestPowerModel)
-    @test !hasfield(IOM.NetworkModel, :evaluations)
-    @test isempty(IOM.get_modeled_branch_types(nw))
-    @test_throws MethodError IOM.NetworkModel(
-        TestPowerModel;
-        evaluations = EvaluationContainer(),
-    )
-end
-
 @testset "reset_optimization_model! empties the evaluation data" begin
     container = _mock_evaluation_container()
     @test isempty(get_evaluation_data(container))

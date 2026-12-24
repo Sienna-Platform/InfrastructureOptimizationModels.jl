@@ -507,10 +507,10 @@ temp_get_forecast_initial_timestamp(::IS.InfrastructureSystemsContainer) =
 
 function init_optimization_container!(
     container::OptimizationContainer,
-    network_model::NetworkModel{T},
+    network_model::AbstractNetworkModel,
     sys::IS.InfrastructureSystemsContainer,
     device_count::Int,
-) where {T <: AbstractNetworkModel}
+)
     # The order of operations matter
     # stateful unit system is being phased out; POM should no longer need this.
     # temp_set_units_base_system!(sys, "SYSTEM_BASE")
@@ -1735,23 +1735,6 @@ function calculate_aux_variables!(
     end
     return RunStatus.SUCCESSFULLY_FINALIZED
 end
-
-# NOTE: Commented out because it references CopperPlateBalanceConstraint concrete type
-# This should be defined in PowerSimulations if needed
-# function _calculate_dual_variable_value!(
-#     container::OptimizationContainer,
-#     key::ConstraintKey{CopperPlateBalanceConstraint, IS.InfrastructureSystemsContainer},
-#     ::IS.InfrastructureSystemsContainer,
-# )
-#     constraint_container = get_constraint(container, key)
-#     dual_variable_container = get_duals(container)[key]
-#
-#     for subnet in axes(constraint_container)[1], t in axes(constraint_container)[2]
-#         # See https://jump.dev/JuMP.jl/stable/manual/solutions/#Dual-solution-values
-#         dual_variable_container[subnet, t] = jump_value(constraint_container[subnet, t])
-#     end
-#     return
-# end
 
 function _calculate_dual_variable_value!(
     container::OptimizationContainer,

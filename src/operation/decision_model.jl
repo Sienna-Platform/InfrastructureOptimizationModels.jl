@@ -93,7 +93,7 @@ function DecisionModel{M}(
         ),
     )
 
-    template_ = _deepcopy_template(template)
+    template_ = copy_template(template)
     finalize_template!(template_, sys)
     model = DecisionModel{M}(
         name,
