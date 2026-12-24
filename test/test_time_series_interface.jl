@@ -5,7 +5,6 @@ IOM.finalize_template!(::TSInterfaceTemplate, args...) = nothing
 IOM.get_network_model(::TSInterfaceTemplate) = nothing
 
 struct TSInterfaceProblem <: IOM.AbstractOptimizationProblem end
-IOM.validate_time_series!(::IOM.DecisionModel{TSInterfaceProblem}) = nothing
 
 @testset "A DecisionModel reader reads at the model resolution" begin
     # The same forecast name exists at two resolutions.
@@ -177,4 +176,25 @@ end
         IS.DeterministicSingleTimeSeries,
         "ts",
     )
+end
+
+@testset "A copied container starts with an empty time series reader cache" begin
+    t0 = Dates.DateTime("2020-01-01")
+    model = _reader_model(
+        IS.SingleTimeSeries(;
+            name = "ts",
+            data = IOM.TS.TimeArray(t0 .+ Dates.Hour.(0:5), collect(1.0:6.0)),
+        ),
+    )
+    IOM.get_time_series_reader!(model, IS.SingleTimeSeries, "ts")
+    container = IOM.get_optimization_container(model)
+    cache = IOM.get_time_series_reader_cache(container)
+    @test IOM.has_system(cache)
+    @test !isempty(IOM.get_readers(cache))
+    copied = IOM.get_time_series_reader_cache(deepcopy(container))
+    @test !IOM.has_system(copied)
+    @test isempty(IOM.get_readers(copied))
+    # the original keeps its system and readers
+    @test IOM.has_system(cache)
+    @test !isempty(IOM.get_readers(cache))
 end

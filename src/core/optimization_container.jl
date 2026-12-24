@@ -137,11 +137,7 @@ mutable struct OptimizationContainer <: AbstractOptimizationContainer
     evaluator_aux_var_keys::Vector{AuxVarKey}
     standalone_aux_var_keys::Vector{AuxVarKey}
     metadata::OptimizationContainerMetadata
-    # Any non-abstract time series type — a plain `DataType` or, for a parametric
-    # type named without its parameters (`DeterministicSingleTimeSeries`, i.e. a
-    # `UnionAll`), the unparameterized name. The constructor rejects abstract
-    # types; this covers IS time series types and duck-typed mocks alike.
-    default_time_series_type::Type
+    time_series::ModelTimeSeries
     evaluation_data::EvaluationDataContainer
     serialization_task::Union{Nothing, Task}
     # Duals that `add_constraint_dual!` skipped because `dual_assigned_later` is true.
@@ -160,8 +156,7 @@ function OptimizationContainer(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
     ::Type{T};
-    global_normalization_constant::Float64,
-    system_uuid::Base.UUID,
+    kwargs...,
 ) where {T}
     # `T` may be a `UnionAll` (`DeterministicSingleTimeSeries`, whose IS definition
     # is parametric); unwrap it so the abstractness test sees the underlying type
@@ -169,7 +164,21 @@ function OptimizationContainer(
     if isabstracttype(Base.unwrap_unionall(T))
         error("Default Time Series Type $T can't be abstract")
     end
+    return OptimizationContainer(
+        settings,
+        jump_model,
+        ModelTimeSeries{T}(IS.StaticTimeSeriesParameters());
+        kwargs...,
+    )
+end
 
+function OptimizationContainer(
+    settings::Settings,
+    jump_model::Union{Nothing, JuMP.Model},
+    time_series::ModelTimeSeries;
+    global_normalization_constant::Float64,
+    system_uuid::Base.UUID,
+)
     if !isnothing(jump_model) && get_direct_mode_optimizer(settings)
         throw(
             IS.ConflictingInputsError(
@@ -204,7 +213,7 @@ function OptimizationContainer(
         AuxVarKey[],
         AuxVarKey[],
         OptimizationContainerMetadata(),
-        T,
+        time_series,
         EvaluationDataContainer(),
         nothing,
         Set{Tuple{DataType, DataType}}(),
@@ -245,8 +254,9 @@ function get_container_keys(container::OptimizationContainer)
     return Iterators.flatten(keys(getfield(container, f)) for f in STORE_CONTAINERS)
 end
 
+get_model_time_series(container::OptimizationContainer) = container.time_series
 get_default_time_series_type(container::OptimizationContainer) =
-    container.default_time_series_type
+    get_time_series_type(container.time_series)
 get_duals(container::OptimizationContainer) = container.duals
 get_expressions(container::OptimizationContainer) = container.expressions
 get_infeasibility_conflict(container::OptimizationContainer) =
@@ -520,12 +530,12 @@ function init_optimization_container!(
     set_system!(get_time_series_reader_cache(container), sys)
 
     if get_initial_time(settings) == UNSET_INI_TIME
-        if get_default_time_series_type(container) <: IS.AbstractDeterministic
-            set_initial_time!(settings, IS.get_forecast_initial_timestamp(sys))
-        elseif get_default_time_series_type(container) <: IS.SingleTimeSeries
-            ini_time, _ = IS.check_time_series_consistency(sys, IS.SingleTimeSeries)
-            set_initial_time!(settings, ini_time)
-        end
+        throw(
+            IS.ConflictingInputsError(
+                "The model settings have no initial_time. `resolve_time_series` must " *
+                "set it for $(typeof(get_model_time_series(container))).",
+            ),
+        )
     end
 
     if get_resolution(settings) == UNSET_RESOLUTION
@@ -1859,152 +1869,6 @@ function lazy_container_addition!(
         expr_container = get_expression(container, T, U, meta)
     end
     return expr_container
-end
-
-"""
-Read the first window of the time series `time_series_name` of `component`: one value per
-time step of the container, starting at its initial time. A series with value axes gives one
-flattened (column-major) vector per step. `interval` and `resolution` default to the model
-settings.
-
-The read goes through the container's reader for the series, which a simulation also
-refreshes the parameters from, so components whose series share stored data read it once.
-"""
-function get_time_series_initial_values!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
-    time_series_name::AbstractString;
-    interval::Dates.Millisecond = UNSET_INTERVAL,
-    resolution::Dates.Millisecond = UNSET_RESOLUTION,
-) where {T <: IS.TimeSeriesData}
-    reader = get_time_series_reader!(
-        container,
-        T,
-        String(time_series_name);
-        interval = interval,
-        resolution = resolution,
-    )
-    return _initial_values(
-        reader,
-        component,
-        get_initial_time(container),
-        length(get_time_steps(container)),
-    )
-end
-
-# The reader keeps the window it read, so a repeat read at the initial time is free.
-function _initial_values(
-    reader::IS.ForecastReader,
-    component::IS.InfrastructureSystemsComponent,
-    initial_time::Dates.DateTime,
-    len::Int,
-)
-    IS.read_forecast_window!(reader, initial_time)
-    window = IS.get_forecast_window(reader, IS.get_forecast_entry_index(reader, component))
-    return _copy_window_steps(reader, window, len)
-end
-
-# The reader reuses its buffers at the next read, so the build keeps copies.
-_copy_window_steps(::IS.ForecastReader, window::AbstractVector, len::Int) = window[1:len]
-_copy_window_steps(::IS.ForecastReader, window::AbstractArray, len::Int) =
-    [collect(step) for step in _window_steps(window, len)]
-# A member forecast's window is (time, member): one row of members per step.
-_copy_window_steps(
-    ::IS.ForecastReader{<:Union{IS.Probabilistic, IS.Scenarios}},
-    window::AbstractMatrix,
-    len::Int,
-) = window[1:len, :]
-
-"""
-One window's first `horizon` steps, one per time step. A window's first axis is time; a
-series with value axes holds a small array at each step (say, one value per block and
-product), given as one vector flattened column-major. Steps are views, so nothing is copied.
-"""
-_window_steps(window::AbstractVector, horizon::Int) = view(window, 1:horizon)
-_window_steps(window::AbstractArray, horizon::Int) =
-    (vec(selectdim(window, 1, t)) for t in 1:horizon)
-
-# ponytail: reads the whole reader once per step for each component, so a multi-step static
-# read is O(components × steps) reads; an emulator reads one step, which every component
-# shares. Keep each step's values for the build if a model ever reads many static steps.
-function _initial_values(
-    reader::IS.StaticTimeSeriesReader,
-    component::IS.InfrastructureSystemsComponent,
-    initial_time::Dates.DateTime,
-    len::Int,
-)
-    index = IS.get_static_time_series_entry_index(reader, component)
-    resolution = IS.get_static_time_series_reader_grid(reader).resolution
-    return map(0:(len - 1)) do step
-        IS.read_static_time_series_values!(reader, initial_time + step * resolution)
-        return _static_step_value(IS.get_static_time_series_value(reader, index))
-    end
-end
-
-# A series with value axes holds an array at each step, given flattened as one vector.
-_static_step_value(value) = value
-_static_step_value(value::AbstractArray) = vec(value)
-
-"""
-Read `len` time steps of the time series `time_series_name` of `component`, starting at
-`initial_time`. A series with value axes gives one flattened (column-major) vector per step.
-"""
-function get_time_series_window(
-    ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
-    time_series_name::AbstractString,
-    initial_time::Dates.DateTime,
-    len::Int;
-    interval::Dates.Millisecond = UNSET_INTERVAL,
-    resolution::Dates.Millisecond = UNSET_RESOLUTION,
-) where {T <: IS.TimeSeriesData}
-    forecast = IS.get_time_series(
-        T,
-        component,
-        time_series_name;
-        start_time = initial_time,
-        len = len,
-        count = 1,
-        interval = _to_is_interval(interval),
-        resolution = _to_is_resolution(resolution),
-    )
-    return _initial_values(component, forecast, _value_axes(forecast), initial_time, len)
-end
-
-# Only these two series types carry value axes; any other forecast keeps the TimeArray read.
-_value_axes(::Any) = nothing
-_value_axes(series::Union{IS.Deterministic, IS.SingleTimeSeries}) =
-    IS.get_value_axes(series)
-
-_initial_values(component, forecast, ::Nothing, initial_time, len) =
-    IS.get_time_series_values(component, forecast; start_time = initial_time, len = len)
-
-# A series with value axes gives one flattened (column-major) vector per time step, so a
-# series of any rank fills a 3-D (owner, position, time) container and reuses the 3-D
-# parameter code. IS's TimeArray read holds 2 dims at most.
-function _initial_values(
-    ::IS.InfrastructureSystemsComponent,
-    forecast::IS.Deterministic,
-    ::Vector{IS.TimeSeriesAxis},
-    ::Dates.DateTime,
-    len::Int,
-)
-    window = only(values(IS.get_data(forecast)))
-    return [vec(collect(selectdim(window, 1, t))) for t in 1:len]
-end
-
-function _initial_values(
-    ::IS.InfrastructureSystemsComponent,
-    series::IS.SingleTimeSeries,
-    ::Vector{IS.TimeSeriesAxis},
-    initial_time::Dates.DateTime,
-    len::Int,
-)
-    first_row =
-        length(IS.get_initial_timestamp(series):IS.get_resolution(series):initial_time)
-    array = IS.get_array(series)
-    return [vec(collect(selectdim(array, 1, first_row + t - 1))) for t in 1:len]
 end
 
 """

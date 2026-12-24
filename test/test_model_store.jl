@@ -1,15 +1,16 @@
 struct MockDefaultStoreProblem <: IOM.AbstractOptimizationProblem end
 struct MockCustomStoreProblem <: IOM.AbstractOptimizationProblem end
 
-IOM.prepare_time_series!(
-    ::Type{<:Union{MockDefaultStoreProblem, MockCustomStoreProblem}},
+IOM.resolve_time_series(
+    ::Type{
+        <:Union{
+            IOM.DecisionModel{MockDefaultStoreProblem},
+            IOM.DecisionModel{MockCustomStoreProblem},
+        },
+    },
     ::MockSystem,
     ::IOM.Settings,
-) =
-    IS.SingleTimeSeries
-IOM.validate_time_series!(
-    ::IOM.DecisionModel{<:Union{MockDefaultStoreProblem, MockCustomStoreProblem}},
-) = nothing
+) = IOM.ModelTimeSeries{IS.SingleTimeSeries}(IS.StaticTimeSeriesParameters())
 
 function IOM.initialize_storage!(model::IOM.DecisionModel{MockCustomStoreProblem})
     model.ext["custom_storage"] = true

@@ -17,8 +17,6 @@ IOM.finalize_template!(::SettingsTestTemplate, args...) = nothing
 IOM.get_network_model(::SettingsTestTemplate) = nothing
 
 struct SettingsTestProblem <: IOM.AbstractOptimizationProblem end
-IOM.validate_time_series!(::IOM.DecisionModel{SettingsTestProblem}) = nothing
-IOM.validate_time_series!(::IOM.EmulationModel{SettingsTestProblem}) = nothing
 
 @testset "Settings" begin
     @testset "Construction with defaults" begin

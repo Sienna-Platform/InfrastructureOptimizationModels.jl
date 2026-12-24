@@ -63,10 +63,6 @@ import InfrastructureSystems:
     get_groups,
     get_available_groups
 
-# Operation-model lifecycle extension points — downstream (e.g. POM) supplies methods
-# dispatched on concrete problem types.
-function validate_time_series! end
-
 import TimerOutputs
 
 # Base Imports
@@ -148,7 +144,6 @@ export EventParametersAttributes
 export ValidDataParamEltypes
 
 # Functions
-export validate_time_series!
 export init_optimization_container!
 ## Op Model Exports
 export get_initial_conditions
@@ -577,6 +572,7 @@ include("core/external_evaluation.jl")
 include("core/network_model.jl")
 include("core/initial_conditions.jl")
 include("core/settings.jl")
+include("core/model_time_series.jl")
 include("core/dataset.jl")
 include("core/dataset_container.jl")
 include("core/outputs_by_time.jl")
@@ -659,6 +655,7 @@ include("operation/store_common.jl")
 include("operation/initial_conditions_update_in_memory_store.jl")
 include("operation/decision_model.jl")
 include("operation/emulation_model.jl")
+include("operation/resolve_time_series.jl")
 include("operation/problem_outputs.jl")
 include("outputs/descriptors.jl")
 include("outputs/key_meaning.jl")

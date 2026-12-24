@@ -10,3 +10,9 @@ documentation in detail:
 Pull requests are always welcome to fix bugs or add additional modeling capabilities.
 
 **All the code contributions need to include tests with a minimum coverage of 70%**
+
+## The System is an input
+
+To construct, build, solve or simulate a model never changes the System. Only a direct call by
+the user changes it. A model derives its forecast windows from the stored data and keeps them in
+its container (`ModelTimeSeries`). Code in a model must not add, remove or transform a time series.

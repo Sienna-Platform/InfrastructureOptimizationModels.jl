@@ -118,6 +118,16 @@ function Settings(
     )
 end
 
+_copy_setting(value) = value
+_copy_setting(value::Base.RefValue) = Ref(value[])
+_copy_setting(value::Dict) = copy(value)
+
+# Not `deepcopy`: an optimizer can hold a solver environment.
+function Base.copy(settings::Settings)
+    values = (_copy_setting(getfield(settings, f)) for f in fieldnames(Settings))
+    return Settings(values...)
+end
+
 function log_values(settings::Settings)
     text = Vector{String}()
     for (name, type) in zip(fieldnames(Settings), fieldtypes(Settings))

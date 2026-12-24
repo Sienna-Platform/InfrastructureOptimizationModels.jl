@@ -18,11 +18,10 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Settings-taking constructor — finalizes the template, builds the
-`OptimizationContainer` with single-time-series data, and validates time
-series. Both `finalize_template!` and `validate_time_series!` are extension
-points implemented by downstream packages for their concrete template/model
-types.
+Settings-taking constructor — copies `settings`, resolves the time series, finalizes the
+template and builds the `OptimizationContainer`. `resolve_time_series` and
+`finalize_template!` are extension points: downstream packages provide methods for their
+model and template types.
 """
 function EmulationModel{M}(
     template::AbstractProblemTemplate,
@@ -38,13 +37,15 @@ function EmulationModel{M}(
     elseif name isa String
         name = Symbol(name)
     end
+    settings = copy(settings)
+    time_series = resolve_time_series(EmulationModel{M}, sys, settings)
     template_ = copy_template(template)
     finalize_template!(template_, sys)
     internal = ModelInternal(
         OptimizationContainer(
             settings,
             jump_model,
-            IS.SingleTimeSeries;
+            time_series;
             global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
@@ -58,7 +59,6 @@ function EmulationModel{M}(
         EmulationModelStore(),
         Dict{String, Any}(),
     )
-    validate_time_series!(model)
     return model
 end
 

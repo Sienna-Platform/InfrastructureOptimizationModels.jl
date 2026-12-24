@@ -35,8 +35,10 @@ mock_model_kwargs(sys::MockSystem) =
     (global_normalization_constant = sys.base_power, system_uuid = MOCK_SYSTEM_UUID)
 
 # The IS container interface for time series, as a downstream system type implements it.
-IS.get_time_series_counts_by_type(::MockSystem) = [Dict("type" => "Deterministic")]
-IS.get_forecast_initial_timestamp(::MockSystem; kwargs...) = IOM.UNSET_FORECAST_INI_TIME
+IOM.resolve_time_series(::Type{<:IOM.DecisionModel}, ::MockSystem, ::IOM.Settings) =
+    IOM.ModelTimeSeries{IS.Deterministic}(IS.StaticTimeSeriesParameters())
+IOM.resolve_time_series(::Type{<:IOM.EmulationModel}, ::MockSystem, ::IOM.Settings) =
+    IOM.ModelTimeSeries{IS.SingleTimeSeries}(IS.StaticTimeSeriesParameters())
 # Tests that read through the readers keep an `IS.SystemData` in the time series dict.
 IS.build_forecast_reader(sys::MockSystem, ::Type{T}; kwargs...) where {T} =
     IS.build_forecast_reader(sys.time_series[:data], T; kwargs...)

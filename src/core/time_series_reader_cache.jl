@@ -10,14 +10,17 @@ mutable struct TimeSeriesReaderCache
     system::Union{Nothing, IS.InfrastructureSystemsContainer}
     readers::Dict{
         TimeSeriesReaderKey,
-        Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
+        Union{IS.AbstractForecastReader, IS.StaticTimeSeriesReader},
     }
 end
 
 function TimeSeriesReaderCache()
     return TimeSeriesReaderCache(
         nothing,
-        Dict{TimeSeriesReaderKey, Union{IS.ForecastReader, IS.StaticTimeSeriesReader}}(),
+        Dict{
+            TimeSeriesReaderKey,
+            Union{IS.AbstractForecastReader, IS.StaticTimeSeriesReader},
+        }(),
     )
 end
 
@@ -37,3 +40,7 @@ set_system!(cache::TimeSeriesReaderCache, sys::IS.InfrastructureSystemsContainer
     cache.system = sys
 
 get_readers(cache::TimeSeriesReaderCache) = cache.readers
+
+# A copy of a container must not copy the bound system or share a reader's store handles.
+Base.deepcopy_internal(cache::TimeSeriesReaderCache, copies::IdDict) =
+    get!(() -> TimeSeriesReaderCache(), copies, cache)

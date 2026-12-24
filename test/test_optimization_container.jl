@@ -643,6 +643,7 @@ function _make_init_container()
         sys;
         horizon = Dates.Hour(1),
         resolution = Dates.Hour(1),
+        initial_time = Dates.DateTime(2024, 1, 1),
     )
     container = IOM.OptimizationContainer(
         settings,
