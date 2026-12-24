@@ -487,6 +487,10 @@ If t > 1:
 
 `` -r^{down} - r^{min} x^{stop}_t \leq x_t - x_{t-1} \leq r^{up} + r^{max} x^{start}_t, \forall t \geq 2 ``
 
+The minimum may change by step. The start term uses the minimum at ``t`` and the stop term the
+minimum at ``t - 1``, because a unit shuts down from the minimum of its last step in service.
+The row at ``t = 1`` uses the first minimum in both terms.
+
 For `PowerAboveMinimumVariable` the rows have no start/stop term, because the `P_min`
 relaxation cancels on the output above minimum.
 """
@@ -576,9 +580,11 @@ function _add_semicontinuous_ramp_rows!(
                     jump_model, cons, name, t,
                     cur, prev, ramp_limits, minutes_per_period, slack)
             else
+                # A shutdown at t drops from the minimum at t - 1. The minimum before the
+                # first step is not known here, so that row uses the first one.
                 startstop = (
                     up = p_min[t] * varstart[name, t],
-                    down = p_min[t] * varstop[name, t],
+                    down = p_min[max(t - 1, 1)] * varstop[name, t],
                 )
                 add_ramp_constraint_startstop_pair!(
                     jump_model, cons, name, t,

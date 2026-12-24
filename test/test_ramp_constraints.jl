@@ -308,7 +308,8 @@ end
         stop = IOM.get_variable(container, IOM.StopVariable, RampStepGen)
         for t in time_steps
             @test JuMP.normalized_coefficient(con_up["A", t], start["A", t]) ≈ -RAMP_PMIN[t]
-            @test JuMP.normalized_coefficient(con_dn["A", t], stop["A", t]) ≈ -RAMP_PMIN[t]
+            @test JuMP.normalized_coefficient(con_dn["A", t], stop["A", t]) ≈
+                  -RAMP_PMIN[max(t - 1, 1)]
         end
     end
 
