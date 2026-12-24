@@ -215,6 +215,17 @@ end
 built_for_recurrent_solves(container::OptimizationContainer) =
     container.built_for_recurrent_solves
 
+"""
+    set_built_for_recurrent_solves!(container::OptimizationContainer, value::Bool)
+
+Set whether the container is built for recurrent solves. The build reads the flag, so set it
+before `build!`. With `rebuild_model` the parameters and initial conditions stay constants.
+"""
+function set_built_for_recurrent_solves!(container::OptimizationContainer, value::Bool)
+    container.built_for_recurrent_solves = value
+    return
+end
+
 get_aux_variables(container::OptimizationContainer) = container.aux_variables
 """
     get_global_normalization_constant(container)

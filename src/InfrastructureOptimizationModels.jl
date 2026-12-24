@@ -360,6 +360,7 @@ export add_service_variables!, requires_initialization
 export write_outputs!
 export write_model_outputs!, resolve_ids_and_names
 export built_for_recurrent_solves
+export set_built_for_recurrent_solves!
 export get_incompatible_devices
 
 # Bulk export: symbols POM needs that weren't previously exported
