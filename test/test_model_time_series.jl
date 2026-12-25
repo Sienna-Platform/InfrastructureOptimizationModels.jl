@@ -5,7 +5,7 @@ end
 for f in (
     :get_forecast_summary_table,
     :derive_forecast_parameters,
-    :build_joined_forecast_reader,
+    :build_forecast_window_reader,
     :get_static_time_series_summary_table,
 )
     @eval IS.$f(sys::DataSystem, args...; kwargs...) = IS.$f(sys.data, args...; kwargs...)

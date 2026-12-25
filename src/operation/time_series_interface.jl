@@ -57,7 +57,7 @@ end
 
 _time_series_reader_type(::Type{T}) where {T <: IS.Forecast} = IS.ForecastReader{T}
 _time_series_reader_type(::Type{<:IS.StaticTimeSeries}) = IS.StaticTimeSeriesReader
-_time_series_reader_type(::Type{DecisionSeriesType}) = IS.JoinedForecastReader
+_time_series_reader_type(::Type{DecisionSeriesType}) = IS.ForecastWindowReader
 
 # Lazy readers return multi-dimensional windows as views, not copies.
 _build_time_series_reader(
@@ -111,7 +111,7 @@ function _build_time_series_reader(
             ),
         )
     end
-    return IS.build_joined_forecast_reader(
+    return IS.build_forecast_window_reader(
         sys;
         parameters = parameters,
         name = name,
