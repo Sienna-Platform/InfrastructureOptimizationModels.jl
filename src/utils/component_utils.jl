@@ -125,8 +125,3 @@ function get_piecewise_curve_per_system_unit(
 end
 
 is_time_variant(x) = IS.is_time_series_backed(x)
-
-function get_forecast_intervals(sys::IS.InfrastructureSystemsContainer)
-    table = IS.get_forecast_summary_table(sys)
-    return Set(row.interval for row in eachrow(table) if row.interval !== nothing)
-end

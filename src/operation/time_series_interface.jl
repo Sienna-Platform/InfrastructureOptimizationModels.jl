@@ -205,67 +205,6 @@ end
 _static_step_value(value) = value
 _static_step_value(value::AbstractArray) = vec(value)
 
-"""
-Read `len` time steps of the time series `time_series_name` of `component`, starting at
-`initial_time`. A series with value axes gives one flattened (column-major) vector per step.
-"""
-function get_time_series_window(
-    ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
-    time_series_name::AbstractString,
-    initial_time::Dates.DateTime,
-    len::Int;
-    interval::Dates.Millisecond = UNSET_INTERVAL,
-    resolution::Dates.Millisecond = UNSET_RESOLUTION,
-) where {T <: IS.TimeSeriesData}
-    forecast = IS.get_time_series(
-        T,
-        component,
-        time_series_name;
-        start_time = initial_time,
-        len = len,
-        count = 1,
-        interval = _to_is_interval(T, interval),
-        resolution = _to_is_resolution(resolution),
-    )
-    return _initial_values(component, forecast, _value_axes(forecast), initial_time, len)
-end
-
-# Only these two series types carry value axes; any other forecast keeps the TimeArray read.
-_value_axes(::Any) = nothing
-_value_axes(series::Union{IS.Deterministic, IS.SingleTimeSeries}) =
-    IS.get_value_axes(series)
-
-_initial_values(component, forecast, ::Nothing, initial_time, len) =
-    IS.get_time_series_values(component, forecast; start_time = initial_time, len = len)
-
-# A series with value axes gives one flattened (column-major) vector per time step, so a
-# series of any rank fills a 3-D (owner, position, time) container and reuses the 3-D
-# parameter code. IS's TimeArray read holds 2 dims at most.
-function _initial_values(
-    ::IS.InfrastructureSystemsComponent,
-    forecast::IS.Deterministic,
-    ::Vector{IS.TimeSeriesAxis},
-    ::Dates.DateTime,
-    len::Int,
-)
-    window = only(values(IS.get_data(forecast)))
-    return [vec(collect(selectdim(window, 1, t))) for t in 1:len]
-end
-
-function _initial_values(
-    ::IS.InfrastructureSystemsComponent,
-    series::IS.SingleTimeSeries,
-    ::Vector{IS.TimeSeriesAxis},
-    initial_time::Dates.DateTime,
-    len::Int,
-)
-    first_row =
-        length(IS.get_initial_timestamp(series):IS.get_resolution(series):initial_time)
-    array = IS.get_array(series)
-    return [vec(collect(selectdim(array, 1, first_row + t - 1))) for t in 1:len]
-end
-
 # A `Deterministic` query also matches `DeterministicSingleTimeSeries` rows.
 _is_native(::IS.TimeSeriesMetadata{<:IS.Deterministic}) = true
 _is_native(::IS.TimeSeriesMetadata) = false

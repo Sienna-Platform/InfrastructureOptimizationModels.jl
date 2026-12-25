@@ -182,11 +182,6 @@ function set_resolution!(settings::Settings, resolution::Dates.TimePeriod)
     return
 end
 
-function set_interval!(settings::Settings, interval::Dates.TimePeriod)
-    settings.interval[] = IS.time_period_conversion(interval)
-    return
-end
-
 function set_initial_time!(settings::Settings, initial_time::Dates.DateTime)
     settings.initial_time[] = initial_time
     return
