@@ -51,8 +51,6 @@ import InfrastructureSystems:
     InfrastructureSystemsType,
     InfrastructureSystemsComponent,
     Outputs,
-    TimeSeriesCacheKey,
-    TimeSeriesCache,
     InvalidValue,
     ConflictingInputsError
 
@@ -63,20 +61,7 @@ import InfrastructureSystems:
     get_available_components,
     get_available_component,
     get_groups,
-    get_available_groups,
-    stores_time_series_in_memory
-
-# Timestamp-oriented time series readers over a whole system. Not exported: PSY exports
-# its own functions of these names, and a package re-exporting both would leave them
-# ambiguous.
-# TODO TS refactor:
-function build_forecast_reader end
-# TODO TS refactor:
-function build_static_time_series_reader end
-
-# Operation-model lifecycle extension points — downstream (e.g. POM) supplies methods
-# dispatched on concrete problem types.
-function validate_time_series! end
+    get_available_groups
 
 import TimerOutputs
 
@@ -159,7 +144,6 @@ export EventParametersAttributes
 export ValidDataParamEltypes
 
 # Functions
-export validate_time_series!
 export init_optimization_container!
 ## Op Model Exports
 export get_initial_conditions
@@ -526,7 +510,6 @@ export get_optimizer_solve_log_print, get_calculate_conflict
 export get_detailed_optimizer_stats, get_direct_mode_optimizer
 export get_store_variable_names, get_export_optimization_model
 export get_system_to_file
-export use_time_series_cache
 export set_horizon!, set_initial_time!, set_warm_start!
 export log_values
 export InitialConditionsData
@@ -589,6 +572,7 @@ include("core/external_evaluation.jl")
 include("core/network_model.jl")
 include("core/initial_conditions.jl")
 include("core/settings.jl")
+include("core/model_time_series.jl")
 include("core/dataset.jl")
 include("core/dataset_container.jl")
 include("core/outputs_by_time.jl")
@@ -596,6 +580,7 @@ include("core/outputs_by_time.jl")
 # Order Required
 include("operation/problem_template.jl")
 include("core/time_mapping.jl")
+include("core/time_series_reader_cache.jl")
 include("core/optimization_container.jl")
 include("core/component_status.jl")
 include("core/lhs_parameters.jl")
@@ -670,6 +655,7 @@ include("operation/store_common.jl")
 include("operation/initial_conditions_update_in_memory_store.jl")
 include("operation/decision_model.jl")
 include("operation/emulation_model.jl")
+include("operation/resolve_time_series.jl")
 include("operation/problem_outputs.jl")
 include("outputs/descriptors.jl")
 include("outputs/key_meaning.jl")

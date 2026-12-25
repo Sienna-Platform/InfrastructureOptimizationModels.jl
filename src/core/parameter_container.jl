@@ -8,7 +8,6 @@ struct NoAttributes <: ParameterAttributes end
 
 struct TimeSeriesAttributes{T <: IS.TimeSeriesData} <: ParameterAttributes
     name::String
-    multiplier_id::Base.RefValue{Int}
     component_name_to_ts_uuid::Dict{String, String}
     subsystem::Base.RefValue{String}
 end
@@ -16,12 +15,10 @@ end
 function TimeSeriesAttributes(
     ::Type{T},
     name::String,
-    multiplier_id::Int = 1,
     component_name_to_ts_uuid = Dict{String, String}(),
 ) where {T <: IS.TimeSeriesData}
     return TimeSeriesAttributes{T}(
         name,
-        Base.RefValue{Int}(multiplier_id),
         component_name_to_ts_uuid,
         Base.RefValue{String}(""),
     )
@@ -29,7 +26,6 @@ end
 
 get_time_series_type(::TimeSeriesAttributes{T}) where {T <: IS.TimeSeriesData} = T
 get_time_series_name(attr::TimeSeriesAttributes) = attr.name
-get_time_series_multiplier_id(attr::TimeSeriesAttributes) = attr.multiplier_id[]
 
 get_subsystem(attr::TimeSeriesAttributes) = attr.subsystem[]
 function set_subsystem!(attr::TimeSeriesAttributes, val::String)

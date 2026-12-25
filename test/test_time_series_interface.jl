@@ -5,9 +5,8 @@ IOM.finalize_template!(::TSInterfaceTemplate, args...) = nothing
 IOM.get_network_model(::TSInterfaceTemplate) = nothing
 
 struct TSInterfaceProblem <: IOM.AbstractOptimizationProblem end
-IOM.validate_time_series!(::IOM.DecisionModel{TSInterfaceProblem}) = nothing
 
-@testset "DecisionModel forecast read passes the model resolution" begin
+@testset "A DecisionModel reader reads at the model resolution" begin
     # The same forecast name exists at two resolutions.
     data = IS.SystemData()
     component = IS.TestComponent("c", 5)
@@ -28,22 +27,18 @@ IOM.validate_time_series!(::IOM.DecisionModel{TSInterfaceProblem}) = nothing
         make(Dates.Minute(30), [101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 108.0]),
     )
 
+    sys = MockSystem(100.0, false)
+    sys.time_series[:data] = data
     model = IOM.DecisionModel{TSInterfaceProblem}(
         TSInterfaceTemplate(),
-        MockSystem(100.0, false);
-        resolution = Dates.Hour(1),
-        time_series_cache_size = 0, mock_model_kwargs(MockSystem(100.0, false))...,
+        sys;
+        resolution = Dates.Hour(1), mock_model_kwargs(sys)...,
     )
-    @test !IOM.use_time_series_cache(IOM.get_settings(model))
-    values = IOM.get_time_series_values!(IS.Deterministic, model, component, "ts", t0, 4)
-    @test values == [1.0, 2.0, 3.0, 4.0]
+    reader = IOM.get_time_series_reader!(model, IS.Deterministic, "ts")
+    IS.read_forecast_window!(reader, t0)
+    index = IS.get_forecast_entry_index(reader, component)
+    @test IS.get_forecast_window(reader, index) == [1.0, 2.0, 3.0, 4.0]
 end
-
-# The readers live in the system's data; the mock keeps it in its time series dict.
-IOM.build_forecast_reader(sys::MockSystem, ::Type{T}; kwargs...) where {T} =
-    IS.build_forecast_reader(sys.time_series[:data], T; kwargs...)
-IOM.build_static_time_series_reader(sys::MockSystem; kwargs...) =
-    IS.build_static_time_series_reader(sys.time_series[:data]; kwargs...)
 
 function _reader_model(series::IS.SingleTimeSeries)
     data = IS.SystemData()
@@ -181,4 +176,25 @@ end
         IS.DeterministicSingleTimeSeries,
         "ts",
     )
+end
+
+@testset "A copied container starts with an empty time series reader cache" begin
+    t0 = Dates.DateTime("2020-01-01")
+    model = _reader_model(
+        IS.SingleTimeSeries(;
+            name = "ts",
+            data = IOM.TS.TimeArray(t0 .+ Dates.Hour.(0:5), collect(1.0:6.0)),
+        ),
+    )
+    IOM.get_time_series_reader!(model, IS.SingleTimeSeries, "ts")
+    container = IOM.get_optimization_container(model)
+    cache = IOM.get_time_series_reader_cache(container)
+    @test IOM.has_system(cache)
+    @test !isempty(IOM.get_readers(cache))
+    copied = IOM.get_time_series_reader_cache(deepcopy(container))
+    @test !IOM.has_system(copied)
+    @test isempty(IOM.get_readers(copied))
+    # the original keeps its system and readers
+    @test IOM.has_system(cache)
+    @test !isempty(IOM.get_readers(cache))
 end

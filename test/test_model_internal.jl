@@ -34,7 +34,6 @@ struct ReleaseTestTemplate <: IOM.AbstractProblemTemplate end
 IOM.finalize_template!(::ReleaseTestTemplate, args...) = nothing
 IOM.get_network_model(::ReleaseTestTemplate) = nothing
 struct ReleaseTestProblem <: IOM.AbstractOptimizationProblem end
-IOM.validate_time_series!(::IOM.DecisionModel{ReleaseTestProblem}) = nothing
 
 @testset "A released model refuses its JuMP model" begin
     model = IOM.DecisionModel{ReleaseTestProblem}(

@@ -11,7 +11,6 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
         portfolio;
         horizon = Dates.Hour(24),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     model = IOM.DecisionModel{MockInvestProblem}(
         t,
@@ -22,7 +21,7 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
     )
 
     @test IOM.get_name(model) == :cem
-    # The problem type's prepare_time_series! picks the container's time series type.
+    # The problem type's resolve_time_series picks the container's time series type.
     container = IOM.get_optimization_container(model)
     @test IOM.get_default_time_series_type(container) === IS.SingleTimeSeries
     # The model builds against a finalized copy; the caller's template is left untouched.
@@ -30,9 +29,11 @@ mocks (mock_investments.jl) + HiGHS — no PowerSystems dependency.
     @test IOM.get_template(model) isa MockInvestTemplate
     @test IOM.get_template(model).finalized
     @test !t.finalized
-    @test model.ext["time_series_validated"]
     @test IOM.get_system(model) === portfolio
-    @test IOM.get_settings(model) === settings
+    # The model has its own copy of the settings.
+    @test IOM.get_settings(model) !== settings
+    @test IOM.get_horizon(settings) == Dates.Millisecond(Dates.Hour(24))
+    @test IOM.get_resolution(settings) == Dates.Millisecond(Dates.Hour(1))
     @test !IOM.is_built(model)
     @test isempty(model)
     @test IOM.get_status(model) == IOM.ModelBuildStatus.EMPTY
@@ -89,7 +90,6 @@ end
         portfolio;
         horizon = Dates.Hour(24),
         resolution = Dates.Hour(1),
-        time_series_cache_size = 0,
     )
     model = IOM.DecisionModel{MockInvestProblem}(
         t,

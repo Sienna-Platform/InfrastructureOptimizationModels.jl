@@ -1,48 +1,3 @@
-function get_deterministic_time_series_type(sys::IS.InfrastructureSystemsContainer)
-    time_series_types = get_time_series_counts_by_type(sys)
-    existing_types = Set(d["type"] for d in time_series_types)
-    if ("Deterministic" in existing_types) &&
-       ("DeterministicSingleTimeSeries" in existing_types)
-        error(
-            "The System contains a combination of forecast data and transformed time series data. Currently this is not supported.",
-        )
-    end
-    if "Deterministic" ∈ existing_types
-        return IS.Deterministic
-    elseif "DeterministicSingleTimeSeries" ∈ existing_types
-        return IS.DeterministicSingleTimeSeries
-    else
-        error(
-            "The System does not contain any forecast data or transformed time series data.",
-        )
-    end
-end
-
-"""
-    prepare_time_series!(
-        ::Type{M},
-        sys::IS.InfrastructureSystemsContainer,
-        settings::Settings,
-    ) where {M <: AbstractOptimizationProblem} -> Type{<:IS.TimeSeriesData}
-
-Extension point called by the `DecisionModel{M}` constructor before the
-`OptimizationContainer` is built. Prepares the time series in `sys` for a problem of
-type `M` and returns the time series type the container reads.
-
-The default transforms `SingleTimeSeries` into `DeterministicSingleTimeSeries` when the
-settings call for it (see `auto_transform_time_series!`) and returns the system's
-deterministic forecast type. Downstream packages can add their own methods that are
-specific to their problem type.
-"""
-function prepare_time_series!(
-    ::Type{<:AbstractOptimizationProblem},
-    sys::IS.InfrastructureSystemsContainer,
-    settings::Settings,
-)
-    auto_transform_time_series!(sys, settings)
-    return get_deterministic_time_series_type(sys)
-end
-
 mutable struct DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
     name::Symbol
     template::AbstractProblemTemplate
@@ -63,10 +18,10 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Settings-taking constructor — prepares time series, builds the `OptimizationContainer`,
-finalizes the template, and validates time series. `prepare_time_series!`,
-`finalize_template!`, and `validate_time_series!` are extension points: downstream
-packages provide methods for their problem, `AbstractProblemTemplate`, and model types.
+Settings-taking constructor — copies `settings`, resolves the time series, builds the
+`OptimizationContainer` and finalizes the template. `resolve_time_series`
+and `finalize_template!` are extension points: downstream packages provide methods for
+their problem, template and model types.
 """
 function DecisionModel{M}(
     template::AbstractProblemTemplate,
@@ -82,12 +37,13 @@ function DecisionModel{M}(
     elseif name isa String
         name = Symbol(name)
     end
-    ts_type = prepare_time_series!(M, sys, settings)
+    settings = copy(settings)
+    time_series = resolve_time_series(DecisionModel{M}, sys, settings)
     internal = ModelInternal(
         OptimizationContainer(
             settings,
             jump_model,
-            ts_type;
+            time_series;
             global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
@@ -104,7 +60,7 @@ function DecisionModel{M}(
         DecisionModelStore(),
         Dict{String, Any}(),
     )
-    validate_time_series!(model)
+    _check_template_coverage(model, time_series)
     return model
 end
 
@@ -148,7 +104,6 @@ function DecisionModel{M}(
     export_optimization_model = OptimizationModelExportFormat.NONE,
     check_numerical_bounds = true,
     initial_time = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
@@ -157,7 +112,6 @@ function DecisionModel{M}(
         interval = interval,
         initial_time = initial_time,
         optimizer = optimizer,
-        time_series_cache_size = time_series_cache_size,
         warm_start = warm_start,
         check_components = check_components,
         initialize_model = initialize_model,
@@ -217,19 +171,19 @@ function get_current_time(model::DecisionModel)
     return initial_time + interval * execution_count
 end
 
+_store_interval(time_series::ModelTimeSeries{<:Any, IS.ForecastParameters}, ::Settings) =
+    Dates.Millisecond(time_series.parameters.interval)
+_store_interval(
+    ::ModelTimeSeries{<:Any, IS.StaticTimeSeriesParameters},
+    settings::Settings,
+) = get_interval(settings)
+
 function init_model_store_params!(model::DecisionModel)
     num_executions = get_executions(model)
     horizon = get_horizon(model)
-    system = get_system(model)
-    settings = get_settings(model)
-    model_interval = get_interval(settings)
-    if model_interval != UNSET_INTERVAL
-        interval = model_interval
-    else
-        interval = get_forecast_interval(system)
-    end
-    resolution = get_resolution(model)
     container = get_optimization_container(model)
+    interval = _store_interval(get_model_time_series(container), get_settings(model))
+    resolution = get_resolution(model)
     global_normalization_constant = get_global_normalization_constant(container)
     sys_uuid = get_system_uuid(container)
     store_params = ModelStoreParams(
