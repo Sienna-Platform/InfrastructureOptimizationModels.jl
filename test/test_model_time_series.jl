@@ -476,3 +476,40 @@ IOM.get_service_models(::MockInvestTemplate) = Dict{Symbol, Any}()
         @test IOM.get_initial_time(settings) == IOM.UNSET_INI_TIME
     end
 end
+
+# A library outside of IOM adds its parameters with public names only.
+struct MockSeriesParameter <: IOM.TimeSeriesParameter end
+struct MockSourceParameter <: IOM.VariableValueParameter end
+
+@testset "A library adds its parameters" begin
+    sys = _empty_system()
+    owners = [_add_component!(sys, name) for name in ("a", "b")]
+    # Both owners have the same data, so they share one row of the parameter array.
+    foreach(owner -> _add_forecast!(sys, owner), owners)
+    for recurrent in (false, true)
+        container = _series_container(sys)
+        container.built_for_recurrent_solves = recurrent
+        IOM.set_time_steps!(container, 1:24)
+        IOM.set_initial_time!(IOM.get_settings(container), DateTime(2024, 1, 1))
+        IOM.add_time_series_parameters!(
+            container, MockSeriesParameter, IS.TestComponent, "ts", owners, [2.0, 3.0];
+            names = ["x", "y"])
+        series = IOM.get_parameter(container, MockSeriesParameter, IS.TestComponent)
+        values = IOM.get_parameter_array(series)
+        @test length(axes(values, 1)) == 1
+        @test IOM.jump_value.(values.data) == ones(1, 24)
+        @test IOM.get_multiplier_array(series).data == repeat([2.0, 3.0], 1, 24)
+        @test IOM.get_component_names(IOM.get_attributes(series)) == Set(["x", "y"])
+
+        source = IOM.add_variable_value_parameter_container!(
+            container, MockSourceParameter, IS.TestComponent,
+            IOM.VariableKey(MockVoltageVariable, IS.TestComponent), ["a", "b"], 1:24)
+        IOM.set_parameter_row!(container, MockSourceParameter, source, 1, 4.0, 1.0)
+        IOM.set_parameter_row!(
+            container, MockSourceParameter, source, 2, collect(1.0:24.0), -1.0)
+        values = IOM.get_parameter_array(source)
+        @test IOM.jump_value.(values["a", :].data) == fill(4.0, 24)
+        @test IOM.jump_value.(values["b", :].data) == 1.0:24.0
+        @test IOM.get_multiplier_array(source).data == repeat([1.0, -1.0], 1, 24)
+    end
+end

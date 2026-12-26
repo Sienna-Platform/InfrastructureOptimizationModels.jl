@@ -210,10 +210,6 @@ end
 _static_step_value(value) = value
 _static_step_value(value::AbstractArray) = vec(value)
 
-# A `Deterministic` query also matches `DeterministicSingleTimeSeries` rows.
-_is_native(::IS.TimeSeriesMetadata{<:IS.Deterministic}) = true
-_is_native(::IS.TimeSeriesMetadata) = false
-
 # True if the row has a type that a model of the given type reads. A decision model reads no
 # `DeterministicSingleTimeSeries` row. There is one method for each type, because a generic
 # `TimeSeriesMetadata{<:T}` method with `where {T}` does not match these types.
@@ -243,7 +239,7 @@ function _check_exclusive(::Type{DecisionSeriesType}, rows, owner)
                 "forecast and a SingleTimeSeries at resolution " *
                 "$(Dates.canonicalize(IS.get_resolution(md))). The two are mutually " *
                 "exclusive: store the actual data under another name and set " *
-                "`time_series_names` of the component model.",
+                "`time_series_names` in the DeviceModel or ServiceModel.",
             ),
         )
     end

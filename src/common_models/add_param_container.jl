@@ -50,6 +50,64 @@ function add_time_series_parameter_container!(
 end
 
 """
+Add the time series parameter `P` of the component type `D` from the series `ts_name`.
+`owners[i]` owns the series of the parameter row `names[i]`, and `multipliers[i]` is its
+multiplier. Owners that share stored data share one row of the parameter array.
+`additional_axes` are the axes between the names and the time steps.
+
+Each owner must have a series that the model reads: select the owners with
+[`has_model_series`](@ref).
+"""
+function add_time_series_parameters!(
+    container::OptimizationContainer,
+    ::Type{P},
+    ::Type{D},
+    ts_name::String,
+    owners::Vector{<:IS.InfrastructureSystemsComponent},
+    multipliers::Vector{Float64};
+    names::Vector{String} = IS.get_name.(owners),
+    additional_axes::Tuple = (),
+    subsystem = nothing,
+) where {P <: TimeSeriesParameter, D <: IS.InfrastructureSystemsComponent}
+    IS.@assert_op length(owners) == length(multipliers)
+    IS.@assert_op length(owners) == length(names)
+    # The first owner of each stored array, in the order of the parameter rows.
+    rows = OrderedDict{String, eltype(owners)}()
+    keys_by_name = map(owners) do owner
+        md = get_model_series_metadata(container, owner, ts_name)
+        key = get_model_series_key(container, md)
+        get!(rows, key, owner)
+        return key
+    end
+    ts_type = get_default_time_series_type(container)
+    time_steps = get_time_steps(container)
+    parameter = add_time_series_parameter_container!(
+        container,
+        P,
+        D,
+        ts_type,
+        ts_name,
+        collect(keys(rows)),
+        names,
+        additional_axes,
+        time_steps,
+    )
+    attributes = get_attributes(parameter)
+    set_subsystem!(attributes, subsystem)
+    data = get_parameter_array_data(parameter)
+    jump_model = get_jump_model(container)
+    for (i, owner) in enumerate(values(rows))
+        series = get_time_series_initial_values!(container, ts_type, owner, ts_name)
+        _set_parameter_values!(data, jump_model, P(), series, additional_axes, i)
+    end
+    get_multiplier_array_data(parameter) .= multipliers
+    for (name, key) in zip(names, keys_by_name)
+        add_component_name!(attributes, name, key)
+    end
+    return
+end
+
+"""
 Allocate a cost-function parameter container (`CostFunctionAttributes`).
 
 Note that `data_type` sets both the attributes' type parameter and the parameter array's element

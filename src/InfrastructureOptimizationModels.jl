@@ -290,6 +290,7 @@ export get_schedule_catalog!, reset_schedule_catalog!
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
 export reset_optimization_model!, rebuild_model!, update_model_parameters!
+export set_parameter_row!, add_time_series_parameters!
 export add_time_series_parameter_container!,
     add_cost_function_parameter_container!,
     add_variable_value_parameter_container!,
