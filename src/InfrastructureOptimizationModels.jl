@@ -335,7 +335,6 @@ export get_minutes_per_period
 export get_min_max_bounds
 export get_min_max_bound_values
 # Service/misc helpers
-# NOTE: get_time_series NOT exported — conflicts with IS.get_time_series. Use IOM.get_time_series.
 # Extension point functions
 export add_service_variables!, requires_initialization
 # End bulk-added
@@ -595,7 +594,6 @@ include("common_models/add_variable.jl")
 include("common_models/add_auxiliary_variable.jl")
 include("common_models/add_constraint_dual.jl")
 include("common_models/add_jump_expressions.jl")
-include("common_models/get_time_series.jl")
 # PWL interpolation methods moved to quadratic_approximations/
 include("common_models/constraint_helpers.jl")
 include("common_models/directional_limits.jl")
