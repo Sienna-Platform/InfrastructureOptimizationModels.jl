@@ -7,9 +7,16 @@ for f in (
     :derive_forecast_parameters,
     :build_forecast_window_reader,
     :get_static_time_series_summary_table,
-    :list_time_series_metadata,
 )
     @eval IS.$f(sys::DataSystem, args...; kwargs...) = IS.$f(sys.data, args...; kwargs...)
+end
+
+# The catalog queries of the whole System, by series name.
+const CATALOG_QUERIES = String[]
+
+function IS.list_time_series_metadata(sys::DataSystem; kwargs...)
+    push!(CATALOG_QUERIES, kwargs[:name])
+    return IS.list_time_series_metadata(sys.data; kwargs...)
 end
 
 _empty_system() = DataSystem(IS.SystemData(; time_series_in_memory = true))
@@ -201,15 +208,30 @@ end
     @test (parameters.horizon, parameters.count) == (_ms(Hour(12)), 4)
 end
 
-function _series_container(; resolution = Hour(1), interval = Hour(12))
+# A container of a decision model that reads `sys`.
+function _series_container(
+    sys;
+    resolution = Hour(1),
+    interval = Hour(12),
+    time_series = _decide(_forecast_system(Hour(12))),
+)
     mock = MockSystem(100.0)
     settings = IOM.Settings(mock; resolution = resolution, interval = interval)
-    return IOM.OptimizationContainer(
-        settings, JuMP.Model(), _decide(_forecast_system(Hour(12)));
-        mock_model_kwargs(mock)...)
+    container = IOM.OptimizationContainer(
+        settings, JuMP.Model(), time_series; mock_model_kwargs(mock)...)
+    IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
+    return container
 end
 
-@testset "Catalog helpers follow the stored data of each owner" begin
+# The same for an emulation model, which reads the static series.
+_static_container(sys) = _series_container(
+    sys;
+    interval = IOM.UNSET_INTERVAL,
+    time_series = IOM.resolve_time_series(
+        IOM.EmulationModel, _static_system(), IOM.Settings(nothing)),
+)
+
+@testset "The series rule follows the stored data of each owner" begin
     sys = _empty_system()
     forecast, static, both, mixed =
         (_add_component!(sys, n) for n in ("forecast", "static", "both", "mixed"))
@@ -219,51 +241,45 @@ end
     _add_static!(sys, both)
     _add_forecast!(sys, mixed)
     _add_static!(sys, mixed; resolution = Minute(30))
-    container = _series_container()
-    IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
-    one(owner) =
-        IOM.get_model_series_metadata(container, owner, IOM.DecisionSeriesType, "ts")
-    all_of(owners) =
-        IOM.get_model_series_metadata(container, owners, IOM.DecisionSeriesType, "ts")
-    type_of(md) = nameof(IS.get_time_series_type(md))
-    key_of(md) = IOM.get_model_series_key(container, md)
-
     absent = _add_component!(sys, "absent")
-    rows = all_of([forecast, static, mixed, absent])
-    @test type_of(rows[IS.get_id(forecast)]) == :Deterministic
-    @test type_of(rows[IS.get_id(static)]) == :SingleTimeSeries
-    @test type_of(rows[IS.get_id(mixed)]) == :Deterministic
-    @test !haskey(rows, IS.get_id(absent))
-    @test isempty(all_of(IS.TestComponent[]))
-    @test_throws r"mutually exclusive" all_of([forecast, both])
-    @test_throws r"mutually exclusive" one(both)
+    container = _series_container(sys)
+    has(owner) = IOM.has_model_series(container, owner, "ts")
+    one(owner) = IOM.get_model_series_metadata(container, owner, "ts")
+    type_of(owner) = nameof(IS.get_time_series_type(one(owner)))
+    key_of(owner) = IOM.get_model_series_key(container, one(owner))
+
+    empty!(CATALOG_QUERIES)
+    @test type_of(forecast) == :Deterministic
+    @test type_of(static) == :SingleTimeSeries
+    @test type_of(mixed) == :Deterministic
+    @test !has(absent)
+    @test_throws ArgumentError one(absent)
+    @test_throws r"mutually exclusive" has(both)
+    @test !IOM.has_model_series(container, forecast, "no_series")
+    @test CATALOG_QUERIES == ["ts", "no_series"]
+    empty!(IOM.get_time_series_reader_cache(container))
+    @test has(forecast)
+    @test CATALOG_QUERIES == ["ts", "no_series", "ts"]
 
     # An emulation model reads the static series of each owner.
-    rows = IOM.get_model_series_metadata(
-        container, [forecast, static, both], IS.SingleTimeSeries, "ts")
-    @test sort(collect(keys(rows))) == sort(IS.get_id.([static, both]))
-
-    # The rows of another resolution give no series.
-    wrong = _series_container(; resolution = Minute(5))
-    IOM.set_system!(IOM.get_time_series_reader_cache(wrong), sys)
-    @test isempty(
-        IOM.get_model_series_metadata(
-            wrong, [forecast, static], IOM.DecisionSeriesType, "ts"),
-    )
+    emulation = _static_container(sys)
+    for owner in (static, both)
+        md = IOM.get_model_series_metadata(emulation, owner, "ts")
+        @test nameof(IS.get_time_series_type(md)) == :SingleTimeSeries
+    end
+    @test_throws ["forecast", "SingleTimeSeries", "Stored", "Deterministic"] IOM.has_model_series(
+        emulation, forecast, "ts")
 
     # Two owners that share data have one row key.
     twin = _add_component!(sys, "twin")
     _add_static!(sys, twin)
-    rows = all_of([static, twin])
-    @test key_of(rows[IS.get_id(static)]) == key_of(rows[IS.get_id(twin)])
-    @test key_of(rows[IS.get_id(static)]) == IS.get_data_hash(rows[IS.get_id(static)])
-
     # One static array at two starts gives two row keys: the values differ at each step.
     early = _add_component!(sys, "early")
     _add_static!(sys, early; start = DateTime(2023, 12, 31))
-    rows = all_of([static, early])
-    @test key_of(rows[IS.get_id(early)]) != key_of(rows[IS.get_id(static)])
-    @test endswith(key_of(rows[IS.get_id(early)]), "@2023-12-31T00:00:00")
+    empty!(IOM.get_time_series_reader_cache(container))
+    @test key_of(static) == key_of(twin) == IS.get_data_hash(one(static))
+    @test key_of(early) != key_of(static)
+    @test endswith(key_of(early), "@2023-12-31T00:00:00")
 
     # Two series of one owner that differ only in features.
     featured = _add_component!(sys, "featured")
@@ -279,18 +295,19 @@ end
             features = Dict("model_year" => year),
         )
     end
-    @test_throws ArgumentError all_of([featured])
+    empty!(IOM.get_time_series_reader_cache(container))
+    @test_throws ArgumentError one(featured)
 
     short = _add_component!(sys, "short")
     _add_static!(sys, short; len = 30)
-    empty!(IOM.get_readers(IOM.get_time_series_reader_cache(container)))
+    empty!(IOM.get_time_series_reader_cache(container))
     check(owners, name) = IOM.check_series_coverage(container, owners, name)
     @test isnothing(check([static, absent], "ts"))
     @test isnothing(check([static], "no_series"))
     @test_throws r"does not cover" check([static, short], "ts")
 
     # A name that only other components have builds no reader.
-    empty!(IOM.get_readers(IOM.get_time_series_reader_cache(container)))
+    empty!(IOM.get_time_series_reader_cache(container))
     _add_static!(sys, _add_component!(sys, "outsider"); name = "outside", len = 30)
     @test isnothing(check([static, absent], "outside"))
     @test isempty(IOM.get_readers(IOM.get_time_series_reader_cache(container)))
@@ -302,21 +319,27 @@ end
     _add_forecast!(sys, forecast)
     static = _add_component!(sys, "static")
     _add_static!(sys, static)
-    container = _series_container()
-    IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
+    container = _series_container(sys)
     for (owner, series_type) in
         ((forecast, IS.Deterministic), (static, IS.SingleTimeSeries))
-        series = IOM.get_model_series(container, owner, IOM.DecisionSeriesType, "ts")
+        series = IOM.get_model_series(container, owner, "ts")
         @test nameof(typeof(series)) == nameof(series_type)
-        md = IOM.get_model_series_metadata(
-            container, owner, IOM.DecisionSeriesType, "ts")
-        @test nameof(IS.get_time_series_type(md)) == nameof(series_type)
-        wrong = _series_container(; resolution = Minute(5))
-        @test_throws ArgumentError IOM.get_model_series(
-            wrong, owner, IOM.DecisionSeriesType, "ts")
-        @test_throws ArgumentError IOM.get_model_series_metadata(
-            wrong, owner, IOM.DecisionSeriesType, "ts")
     end
+end
+
+@testset "A series that the model cannot read is an error" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "load")
+    _add_forecast!(sys, owner; interval = Hour(6))
+    for (container, stored) in (
+        (_series_container(sys), "interval"),
+        (_series_container(sys; resolution = Minute(5), interval = Hour(6)), "resolution"),
+    )
+        @test_conflict ["load", "ts", "Stored", "Deterministic", stored] IOM.has_model_series(
+            container, owner, "ts")
+        @test !IOM.has_model_series(container, owner, "absent")
+    end
+    @test IOM.has_model_series(_series_container(sys; interval = Hour(6)), owner, "ts")
 end
 
 # A Probabilistic at the model resolution does not hide that no readable series has it.
@@ -328,13 +351,22 @@ end
     probabilistic = IS.Probabilistic(;
         name = "ts", resolution = Minute(5), data = data, percentiles = [0.1, 0.9])
     IS.add_time_series!(sys.data, owner, probabilistic)
-    container = _series_container(; resolution = Minute(5))
-    @test_throws ["load", "ts", "Available", "Probabilistic"] IOM.list_model_series_metadata(
-        container, owner, IOM.DecisionSeriesType, "ts")
-    @test isempty(
-        IOM.list_model_series_metadata(
-            container, owner, IOM.DecisionSeriesType, "absent"),
-    )
+    container = _series_container(sys; resolution = Minute(5))
+    @test_conflict ["load", "ts", "Stored", "Probabilistic"] IOM.has_model_series(
+        container, owner, "ts")
+end
+
+@testset "The owners of a series name" begin
+    sys = _empty_system()
+    forecast = _add_component!(sys, "forecast")
+    _add_forecast!(sys, forecast)
+    static = _add_component!(sys, "static")
+    _add_static!(sys, static; resolution = Minute(30))
+    _add_component!(sys, "absent")
+    empty!(CATALOG_QUERIES)
+    @test IOM.get_series_owner_ids(sys, "ts") == Set(IS.get_id.([forecast, static]))
+    @test isempty(IOM.get_series_owner_ids(sys, "other"))
+    @test CATALOG_QUERIES == ["ts", "other"]
 end
 
 @testset "A copy of Settings is independent and keeps the optimizer" begin

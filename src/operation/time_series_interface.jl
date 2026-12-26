@@ -2,7 +2,7 @@
 The model's reader over every `T` series named `name` at the model resolution, built on
 first use. A forecast reader serves a `DecisionModel` window at each step and is narrowed
 to the model's interval when one is set; a static reader serves an `EmulationModel` value.
-`empty_time_series_cache!` drops the readers.
+`empty_time_series_cache!` drops the readers and the catalog rows.
 """
 function get_time_series_reader!(
     model::AbstractOptimizationModel,
@@ -232,89 +232,93 @@ _is_model_type(
 ) = true
 
 # A `Deterministic` and a `SingleTimeSeries` of one owner are an error for a decision model.
-_check_exclusive!(_, ::Type, md, owner) = nothing
-function _check_exclusive!(
-    types::Dict{Int, UnionAll},
-    ::Type{DecisionSeriesType},
-    md::IS.TimeSeriesMetadata,
-    owner,
-)
-    type = Base.typename(IS.get_time_series_type(md)).wrapper
-    if get!(types, IS.get_owner_id(md), type) != type
+# `rows` are the rows of one owner that have a type and resolution that the model reads.
+_check_exclusive(::Type, rows, owner) = nothing
+function _check_exclusive(::Type{DecisionSeriesType}, rows, owner)
+    if !allequal(Base.typename(IS.get_time_series_type(md)).wrapper for md in rows)
+        md = first(rows)
         throw(
             IS.ConflictingInputsError(
                 "$(summary(owner)): series $(IS.get_name(md)) has a Deterministic " *
                 "forecast and a SingleTimeSeries at resolution " *
                 "$(Dates.canonicalize(IS.get_resolution(md))). The two are mutually " *
                 "exclusive: store the actual data under another name and set " *
-                "`time_series_names` in the DeviceModel or ServiceModel.",
+                "`time_series_names` of the component model.",
             ),
         )
     end
     return
 end
 
+_has_model_resolution(_, ::Nothing) = true
+_has_model_resolution(md, resolution::Dates.Period) = IS.get_resolution(md) == resolution
+
 _has_model_interval(_, ::Nothing) = true
 _has_model_interval(md, interval::Dates.Period) = IS.get_interval(md) == interval
 
-# True if a model of type `ts_type` reads the row `md` of `owner`. `types` must be the same
-# for all rows of one owner.
-function _model_reads!(types, ::Type{T}, md, owner, interval::Dates.Millisecond) where {T}
-    _is_model_type(T, md) || return false
-    _check_exclusive!(types, T, md, owner)
-    return _has_model_interval(md, _to_is_interval(IS.get_time_series_type(md), interval))
-end
+_series_type_label(::Type{T}) where {T} = nameof(T)
+_series_type_label(::Type{DecisionSeriesType}) = "Deterministic or SingleTimeSeries"
 
-# The row that a model of type `ts_type` reads for each owner of `owner_by_id`.
-function _rows_by_owner(
-    rows,
-    owner_by_id,
+# The rows of one owner that a model of type `T` reads. `T` is a type parameter: the model
+# series type is a value at run time, and a closure that captures a type value is slow.
+function _readable_rows(
     ::Type{T},
+    stored,
+    resolution,
     interval::Dates.Millisecond,
+    owner,
 ) where {T}
-    types = Dict{Int, UnionAll}()
-    selected = Dict{Int, IS.TimeSeriesMetadata}()
-    for md in rows
-        id = IS.get_owner_id(md)
-        haskey(owner_by_id, id) || continue
-        _model_reads!(types, T, md, owner_by_id[id], interval) || continue
-        other = get!(selected, id, md)
-        if IS.get_data_hash(other) != IS.get_data_hash(md) ||
-           IS.get_initial_timestamp(other) != IS.get_initial_timestamp(md)
-            throw(
-                ArgumentError(
-                    "More than one time series of type $T with name=$(IS.get_name(md)) " *
-                    "matches owner id $id. Specify additional keyword arguments " *
-                    "(resolution, interval, or features) to disambiguate.",
-                ),
-            )
-        end
-    end
-    return selected
+    matched = filter(
+        md -> _is_model_type(T, md) && _has_model_resolution(md, resolution),
+        stored,
+    )
+    _check_exclusive(T, matched, owner)
+    filter!(
+        md -> _has_model_interval(
+            md, _to_is_interval(IS.get_time_series_type(md), interval)),
+        matched,
+    )
+    return matched
 end
 
-_model_resolution(container::OptimizationContainer) =
-    _to_is_resolution(get_resolution(get_settings(container)))
+# The rows of the series `name` by owner id. One catalog query for each category and name.
+function _series_rows(
+    container::OptimizationContainer,
+    category::IS.InfraStore.OwnerCategory,
+    name::String,
+)
+    cache = get_time_series_reader_cache(container)
+    return get!(cache.rows, (category, name)) do
+        rows = SeriesRows()
+        for md in IS.list_time_series_metadata(
+            get_system(cache); owner_category = category, name = name,
+        )
+            push!(get!(() -> IS.TimeSeriesMetadata[], rows, IS.get_owner_id(md)), md)
+        end
+        return rows
+    end
+end
 
 """
-Metadata rows of the series `name` of `owner` that a model of type `ts_type` reads at the
-model resolution and interval. Returns no rows if `owner` has no series of that name. Throws
+The metadata rows of the series `name` of `owner` that the model reads: its series type,
+resolution and interval. Returns no rows if `owner` has no series of that name. Throws
 `IS.ConflictingInputsError` if it has some, but the model reads none of them.
 """
 function list_model_series_metadata(
     container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsComponent,
-    ts_type::Type{<:IS.TimeSeriesData},
+    owner::IS.InfrastructureSystemsType,
     name::AbstractString,
 )::Vector{IS.TimeSeriesMetadata}
-    resolution = _model_resolution(container)
-    interval = get_interval(get_settings(container))
-    types = Dict{Int, UnionAll}()
-    rows = IS.list_time_series_metadata(owner; name = name, resolution = resolution)
-    matched = filter(md -> _model_reads!(types, ts_type, md, owner, interval), rows)
+    rows = _series_rows(container, IS.get_owner_category(owner), String(name))
+    id = IS.get_id(owner)
+    haskey(rows, id) || return IS.TimeSeriesMetadata[]
+    stored = rows[id]
+    ts_type = get_default_time_series_type(container)
+    settings = get_settings(container)
+    resolution = _to_is_resolution(get_resolution(settings))
+    interval = get_interval(settings)
+    matched = _readable_rows(ts_type, stored, resolution, interval, owner)
     isempty(matched) || return matched
-    stored = IS.list_time_series_metadata(owner; name = name)
-    isempty(stored) && return matched
     available = [
         (
             nameof(IS.get_time_series_type(md)),
@@ -324,78 +328,78 @@ function list_model_series_metadata(
     ]
     throw(
         IS.ConflictingInputsError(
-            "$(summary(owner)): series $name. The model reads $ts_type at " *
-            "resolution=$resolution interval=$(_to_is_interval(interval)). Available " *
+            "$(summary(owner)): series $name. The model reads " *
+            "$(_series_type_label(ts_type)) at resolution=$resolution " *
+            "interval=$(_to_is_interval(interval)). Stored " *
             "(type, resolution, interval): $available",
         ),
     )
 end
 
 """
-The metadata of the series `name` of `owner` that a model of type `ts_type` reads at the
-model resolution and interval.
+True if the model reads a series `name` of `owner`, false if `owner` has no series of that
+name. Throws as [`list_model_series_metadata`](@ref) does.
+"""
+has_model_series(
+    container::OptimizationContainer,
+    owner::IS.InfrastructureSystemsType,
+    name::AbstractString,
+)::Bool = !isempty(list_model_series_metadata(container, owner, name))
+
+"""
+The metadata of the series `name` of `owner` that the model reads.
 """
 function get_model_series_metadata(
     container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsComponent,
-    ts_type::Type{<:IS.TimeSeriesData},
+    owner::IS.InfrastructureSystemsType,
     name::AbstractString,
 )::IS.TimeSeriesMetadata
-    id = IS.get_id(owner)
-    selected = _rows_by_owner(
-        IS.list_time_series_metadata(
-            owner;
-            name = name,
-            resolution = _model_resolution(container),
-        ),
-        Dict(id => owner),
-        ts_type,
-        get_interval(get_settings(container)),
-    )
-    if !haskey(selected, id)
+    rows = list_model_series_metadata(container, owner, name)
+    if isempty(rows)
         throw(ArgumentError("$(summary(owner)): no series $name that the model reads."))
     end
-    return selected[id]
+    md = first(rows)
+    for other in rows
+        if IS.get_data_hash(other) != IS.get_data_hash(md) ||
+           IS.get_initial_timestamp(other) != IS.get_initial_timestamp(md)
+            throw(
+                ArgumentError(
+                    "$(summary(owner)): more than one series $name that the model reads. " *
+                    "The series differ only in features. Store one of them under " *
+                    "another name.",
+                ),
+            )
+        end
+    end
+    return md
 end
 
 """
-The metadata of the series `name` that a model of type `ts_type` reads for each of the
-components `owners`, by owner id. An owner without such a series is absent. One catalog
-query answers for all owners.
-"""
-function get_model_series_metadata(
-    container::OptimizationContainer,
-    owners,
-    ts_type::Type{<:IS.TimeSeriesData},
-    name::AbstractString,
-)::Dict{Int, IS.TimeSeriesMetadata}
-    isempty(owners) && return Dict{Int, IS.TimeSeriesMetadata}()
-    rows = IS.list_time_series_metadata(
-        get_system(get_time_series_reader_cache(container));
-        owner_category = IS.get_owner_category(first(owners)),
-        name = name,
-        resolution = _model_resolution(container),
-    )
-    return _rows_by_owner(
-        rows,
-        Dict(IS.get_id(o) => o for o in owners),
-        ts_type,
-        get_interval(get_settings(container)),
-    )
-end
-
-"""
-The stored series `name` of `owner` that a model of type `ts_type` reads at the model
-resolution and interval.
+The stored series `name` of `owner` that the model reads.
 """
 function get_model_series(
     container::OptimizationContainer,
     owner::IS.InfrastructureSystemsComponent,
-    ts_type::Type{<:IS.TimeSeriesData},
     name::AbstractString,
 )
-    md = get_model_series_metadata(container, owner, ts_type, name)
+    md = get_model_series_metadata(container, owner, name)
     return IS.get_time_series(owner, IS.get_time_series_key(md))
+end
+
+"""
+The ids of the components of `sys` that have a series `name` of any type. For a scan that has
+no container. One catalog query.
+"""
+function get_series_owner_ids(
+    sys::IS.InfrastructureSystemsContainer,
+    name::AbstractString,
+)::Set{Int}
+    rows = IS.list_time_series_metadata(
+        sys;
+        owner_category = IS.get_owner_category(IS.InfrastructureSystemsComponent),
+        name = String(name),
+    )
+    return Set{Int}(IS.get_owner_id(md) for md in rows)
 end
 
 """
@@ -472,15 +476,12 @@ the reader cache of `container`.
 """
 function check_series_coverage(container, owners, name::AbstractString)
     isempty(owners) && return
-    rows = IS.list_time_series_metadata(
-        get_system(get_time_series_reader_cache(container));
-        owner_category = IS.get_owner_category(first(owners)),
-        name = String(name),
-    )
-    ids = Set(IS.get_id(o) for o in owners)
+    rows = _series_rows(container, IS.get_owner_category(first(owners)), String(name))
     any(
-        md -> IS.get_owner_id(md) in ids && _is_model_type(DecisionSeriesType, md),
-        rows,
+        o ->
+            haskey(rows, IS.get_id(o)) &&
+                any(md -> _is_model_type(DecisionSeriesType, md), rows[IS.get_id(o)]),
+        owners,
     ) || return
     reader = get_time_series_reader!(container, DecisionSeriesType, String(name))
     foreach(owner -> IS.check_forecast_owner(reader, owner), owners)

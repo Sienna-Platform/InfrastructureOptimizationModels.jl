@@ -157,7 +157,7 @@ get_run_status(model::AbstractOptimizationModel) =
 set_run_status!(model::AbstractOptimizationModel, status) =
     set_run_status!(get_simulation_info(model), status)
 function empty_time_series_cache!(x::AbstractOptimizationModel)
-    empty!(get_time_series_readers(get_optimization_container(x)))
+    empty!(get_time_series_reader_cache(get_optimization_container(x)))
     return
 end
 

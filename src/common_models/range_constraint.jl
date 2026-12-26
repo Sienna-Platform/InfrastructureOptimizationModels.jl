@@ -555,11 +555,10 @@ function _add_parameterized_bound_range_constraints_impl!(
 }
     time_steps = get_time_steps(container)
     ts_name = get_time_series_names(model)[P]
-    ts_type = get_default_time_series_type(container)
     # PERF: compilation hotspot. Switch to TSC.
-    names = [IS.get_name(d) for d in devices if IS.has_time_series(d, ts_type, ts_name)]
+    names = [IS.get_name(d) for d in devices if has_model_series(container, d, ts_name)]
     if isempty(names)
-        @debug "There are no $V devices with time series data $ts_type, $ts_name"
+        @debug "There are no $V devices with time series $ts_name"
         return
     end
 
@@ -685,10 +684,9 @@ function _bound_range_with_parameter!(
     jump_model = get_jump_model(container)
     time_steps = axes(constraint_container)[2]
     ts_name = get_time_series_names(model)[P]
-    ts_type = get_default_time_series_type(container)
     for device in devices
         name = IS.get_name(device)
-        if !(IS.has_time_series(device, ts_type, ts_name))
+        if !has_model_series(container, device, ts_name)
             continue
         end
         param_col = get_parameter_column_refs(param_container, name)

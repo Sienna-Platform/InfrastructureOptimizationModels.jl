@@ -1,10 +1,14 @@
 const TimeSeriesReaderKey = Tuple{Type, String, Dates.Millisecond, Dates.Millisecond}
 
+# The catalog rows of one series name by owner id, for one owner category.
+const SeriesRows = Dict{Int, Vector{IS.TimeSeriesMetadata}}
+
 """
 The time series readers of one optimization container, one per (series type, name,
 resolution, interval), each built on first use against the system that
 `init_optimization_container!` binds. The build reads parameter values through them, and a
-simulation refreshes parameters through the same readers at each step.
+simulation refreshes parameters through the same readers at each step. It also keeps the
+catalog rows of each series name that the model asked for.
 """
 mutable struct TimeSeriesReaderCache
     system::Union{Nothing, IS.InfrastructureSystemsContainer}
@@ -12,6 +16,7 @@ mutable struct TimeSeriesReaderCache
         TimeSeriesReaderKey,
         Union{IS.AbstractForecastReader, IS.StaticTimeSeriesReader},
     }
+    rows::Dict{Tuple{IS.InfraStore.OwnerCategory, String}, SeriesRows}
 end
 
 function TimeSeriesReaderCache()
@@ -21,7 +26,15 @@ function TimeSeriesReaderCache()
             TimeSeriesReaderKey,
             Union{IS.AbstractForecastReader, IS.StaticTimeSeriesReader},
         }(),
+        Dict{Tuple{IS.InfraStore.OwnerCategory, String}, SeriesRows}(),
     )
+end
+
+# The readers and the rows are snapshots of the store, so they have one life.
+function Base.empty!(cache::TimeSeriesReaderCache)
+    empty!(cache.readers)
+    empty!(cache.rows)
+    return cache
 end
 
 has_system(cache::TimeSeriesReaderCache) = !isnothing(cache.system)

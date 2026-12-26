@@ -19,9 +19,9 @@ end
 
 get_name(ts::Union{MockDeterministic, MockSingleTimeSeries}) = ts.name
 
-# Mock components are immutable and hold no time series manager, so `IS.has_time_series`
-# can't work off the component itself. Builders that filter devices on time series
-# ownership (e.g. the parameterized range constraints) consult this registry instead.
+# Mock components are immutable and hold no time series manager, so the store has no rows
+# for them. Builders that filter devices on a series (e.g. the parameterized range
+# constraints) consult this registry instead.
 const MOCK_TIME_SERIES_REGISTRY = Dict{String, Set{String}}()
 
 function mock_add_time_series!(component, ts_name::AbstractString)
@@ -31,9 +31,9 @@ end
 
 mock_clear_time_series!() = empty!(MOCK_TIME_SERIES_REGISTRY)
 
-function IS.has_time_series(
+function IOM.has_model_series(
+    ::IOM.OptimizationContainer,
     component::AbstractMockDevice,
-    ::Type{MockDeterministic},
     ts_name::AbstractString,
 )
     return ts_name in get(MOCK_TIME_SERIES_REGISTRY, get_name(component), Set{String}())
