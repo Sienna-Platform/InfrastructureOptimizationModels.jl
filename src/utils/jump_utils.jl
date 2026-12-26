@@ -753,3 +753,61 @@ function check_conflict_status(
     end
     return conflict_indices
 end
+
+const _InequalitySet = Union{MOI.LessThan{Float64}, MOI.GreaterThan{Float64}}
+
+"""
+    add_bound_constraint!(model, expression, set_type, bound, terms...)
+
+Add the row `expression + sum(c * v for (v, c) in terms)` in `set_type(bound)`, and return
+its `ConstraintRef`. The row is equal to the row of `JuMP.@constraint`: the constant of
+`expression` moves into the set, and the variables of an `AffExpr` `bound` move into the
+row. `set_type` is `MOI.LessThan{Float64}` or `MOI.GreaterThan{Float64}`.
+
+A later change of `expression` does not change the row. With a number `bound` and without
+`terms`, the function does not copy the terms of an `AffExpr`: use it for a long expression
+that has more than one row. An infinite `bound` gives a row with an infinite set.
+"""
+function add_bound_constraint!(
+    model::JuMP.Model,
+    expression::JuMP.AffExpr,
+    ::Type{S},
+    bound::Real,
+) where {S <: _InequalitySet}
+    # `JuMP.add_constraint` copies the terms into the model, thus the row can share them.
+    row = JuMP.AffExpr(0.0, expression.terms)
+    return _add_row!(model, row, S, bound - JuMP.constant(expression))
+end
+
+function add_bound_constraint!(
+    model::JuMP.Model,
+    expression::Union{JuMP.AffExpr, JuMP.VariableRef},
+    ::Type{S},
+    bound::Union{Real, JuMP.AffExpr},
+    terms::Vararg{Pair{JuMP.VariableRef, Float64}, N},
+) where {S <: _InequalitySet, N}
+    row, constant = _split_constant(expression)
+    for (variable, coefficient) in terms
+        JuMP.add_to_expression!(row, coefficient, variable)
+    end
+    return _add_row!(model, row, S, _move_bound!(row, bound) - constant)
+end
+
+# A copy of the terms of `expression`, and its constant.
+_split_constant(expression::JuMP.AffExpr) =
+    (JuMP.AffExpr(0.0, copy(expression.terms)), JuMP.constant(expression))
+_split_constant(variable::JuMP.VariableRef) = (JuMP.AffExpr(0.0, variable => 1.0), 0.0)
+
+# Move the variables of `bound` into `row`, and return the number that stays in the set.
+_move_bound!(::JuMP.AffExpr, bound::Real) = bound
+function _move_bound!(row::JuMP.AffExpr, bound::JuMP.AffExpr)
+    for (variable, coefficient) in bound.terms
+        JuMP.add_to_expression!(row, -coefficient, variable)
+    end
+    return JuMP.constant(bound)
+end
+
+function _add_row!(model::JuMP.Model, row::JuMP.AffExpr, ::Type{S}, value) where {S}
+    isnan(value) && error("The bound of a $S row is NaN. The row terms are $row.")
+    return JuMP.add_constraint(model, JuMP.ScalarConstraint(row, S(value)))
+end

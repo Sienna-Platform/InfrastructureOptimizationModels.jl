@@ -182,6 +182,7 @@ export add_to_expression!
 export add_constant_to_jump_expression!
 export add_proportional_to_jump_expression!
 export add_linear_to_jump_expression!
+export add_bound_constraint!
 # Cost term helpers (generic objective function building blocks)
 export add_cost_term_to_expression!
 export add_cost_term_invariant!

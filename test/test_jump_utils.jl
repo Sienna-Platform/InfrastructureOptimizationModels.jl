@@ -460,3 +460,65 @@ end
     @test length(expr.terms) == 4
     @test JuMP.constant(expr) == 3.5
 end
+
+@testset "add_bound_constraint! gives the row of @constraint" begin
+    UB = JuMP.MOI.LessThan{Float64}
+    LB = JuMP.MOI.GreaterThan{Float64}
+    # `repr` shows the order of the terms and the sign of zero.
+    row(r) = repr((
+        JuMP.MOI.get(JuMP.backend(r.model), JuMP.MOI.ConstraintFunction(), JuMP.index(r)),
+        JuMP.MOI.get(JuMP.backend(r.model), JuMP.MOI.ConstraintSet(), JuMP.index(r)),
+    ))
+    for model in (JuMP.Model(), JuMP.direct_model(HiGHS.Optimizer()))
+        x = JuMP.@variable(model, [1:4])
+        s = JuMP.@variable(model)
+        p = JuMP.@variable(model)
+        expr = 2.0 * x[3] - x[1] + 0.0 * x[2] + 1.5
+        original = copy(expr)
+
+        # number bound
+        r = IOM.add_bound_constraint!(model, expr, UB, 4.0)
+        @test row(r) == row(JuMP.@constraint(model, expr <= 4.0))
+        @test JuMP.normalized_rhs(r) == 2.5
+        r_lb = IOM.add_bound_constraint!(model, expr, LB, -4)
+        @test row(r_lb) == row(JuMP.@constraint(model, expr >= -4))
+        # slack term
+        r_slack = IOM.add_bound_constraint!(model, expr, UB, 4.0, s => -1.0)
+        @test row(r_slack) == row(JuMP.@constraint(model, expr - s <= 4.0))
+        # bound with variables
+        bound = 3.0 * p
+        r_param = IOM.add_bound_constraint!(model, expr, LB, -bound, s => 1.0)
+        @test row(r_param) == row(JuMP.@constraint(model, expr + s >= -bound))
+        # a variable
+        r_var = IOM.add_bound_constraint!(model, x[4], UB, 1.0)
+        @test row(r_var) == row(JuMP.@constraint(model, x[4] <= 1.0))
+        r_var_slack = IOM.add_bound_constraint!(model, x[4], UB, bound, s => -1.0)
+        @test row(r_var_slack) == row(JuMP.@constraint(model, x[4] - s <= bound))
+        # infinite bound
+        r_inf = IOM.add_bound_constraint!(model, expr, UB, Inf)
+        @test JuMP.normalized_rhs(r_inf) == Inf
+        @test_throws ErrorException IOM.add_bound_constraint!(model, expr, UB, NaN)
+
+        # one row and the expression do not change with a change of the other
+        @test isequal(expr, original)
+        JuMP.set_normalized_coefficient(r, x[1], 9.0)
+        @test JuMP.normalized_coefficient(r_lb, x[1]) == -1.0
+        @test isequal(expr, original)
+        JuMP.add_to_expression!(expr, 5.0, x[4])
+        @test iszero(JuMP.normalized_coefficient(r_lb, x[4]))
+    end
+
+    model = JuMP.Model(HiGHS.Optimizer)
+    x = JuMP.@variable(model)
+    JuMP.set_silent(model)
+    JuMP.optimize!(model)
+    IOM.add_bound_constraint!(model, 1.0 * x, UB, 1.0)
+    @test model.is_model_dirty
+    other = JuMP.@variable(JuMP.Model())
+    @test_throws JuMP.VariableNotOwned IOM.add_bound_constraint!(
+        model,
+        1.0 * other,
+        UB,
+        1.0,
+    )
+end
