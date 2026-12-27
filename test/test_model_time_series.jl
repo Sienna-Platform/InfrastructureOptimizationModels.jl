@@ -880,6 +880,9 @@ end
     bad = IS.get_component(IS.TestComponent, sys.data, "unread_owner")
     @test !IOM.can_read_series(container, bad, "ts")
     @test !IOM.can_read_series(container, good, "no_series")
+    @test isnothing(IOM.check_model_series(container, good, "ts"))
+    @test isnothing(IOM.check_model_series(container, good, "no_series"))
+    @test_throws ["unread_owner", "ts"] IOM.check_model_series(container, bad, "ts")
 end
 
 @testset "Good data does not ask if the model reads it" begin
@@ -963,6 +966,30 @@ _fixed_model(
     _add_forecast!(sys, owner; name = "status_actual")
     @test_conflict ["mutually exclusive", "set the model keyword", "Dict("] _fixed_model(
         IOM.DecisionModel, sys; names = names)
+end
+
+struct CheckedTemplate <: IOM.AbstractProblemTemplate end
+IOM.finalize_template!(::CheckedTemplate, ::DataSystem) = nothing
+IOM.get_network_model(::CheckedTemplate) = nothing
+IOM.get_device_models(::CheckedTemplate) = Dict{Symbol, Any}()
+IOM.get_service_models(::CheckedTemplate) = IOM.ServicesModelContainer()
+const CHECKED_NAMES = Tuple{String, String}[]
+IOM.fixed_series(::CheckedTemplate, ::DataSystem) = (
+    "status" => IOM.CheckedSeries(
+        owner -> false,
+        (owner, name) -> push!(CHECKED_NAMES, (IS.get_name(owner), name)),
+    ),
+)
+
+@testset "A type rule gets each owner of the stored name" begin
+    sys = _static_system()
+    _add_count!(sys, _add_component!(sys, "x"); name = "status_actual")
+    empty!(CHECKED_NAMES)
+    # The model does not read the series, and the rule still sees the owner.
+    _fixed_model(
+        IOM.EmulationModel, sys;
+        names = Dict("status" => "status_actual"), template = CheckedTemplate())
+    @test CHECKED_NAMES == [("x", "status_actual")]
 end
 
 @testset "A refresh reads the series that changed after the model read them" begin

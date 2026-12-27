@@ -441,6 +441,16 @@ function _can_read_windows(::IS.ForecastParameters, container, owner, name)
 end
 
 """
+Throw if `owner` has a series `name` that the model cannot read. The error is the one that
+the model constructor gives. An owner without the series is accepted.
+"""
+check_model_series(
+    container::OptimizationContainer,
+    owner::IS.InfrastructureSystemsType,
+    name::AbstractString,
+) = _check_series_coverage(container, [owner], name, "")
+
+"""
 The metadata of the series `name` of `owner` that the model reads.
 """
 function get_model_series_metadata(
@@ -775,9 +785,9 @@ _grid_start(container, ::IS.StaticTimeSeriesParameters) = get_initial_time(conta
 
 The series that a model reads by a name that no `DeviceModel` or `ServiceModel` gives, as
 `name => reads` pairs. `reads(owner)` is true if the model reads the series of `owner`; it
-can throw for an owner that must not have the series. The model checks these series in its
-constructor. The setting `time_series_names` of the model can change each name, unless
-`reads` is an [`UnmappableSeries`](@ref).
+must not throw. A [`CheckedSeries`](@ref) also rejects the owners that must not have the
+series. The model checks these series in its constructor. The setting `time_series_names`
+of the model can change each name, unless `reads` is an [`UnmappableSeries`](@ref).
 
 Extension point: a downstream package adds a method for its template type. A template
 without fixed names needs no method. The method must not call IOM build functions.
@@ -791,6 +801,23 @@ struct UnmappableSeries{F}
     reads::F
 end
 (series::UnmappableSeries)(owner) = series.reads(owner)
+
+"""
+The `reads` function of a [`fixed_series`](@ref) name with a type rule. `check(owner, name)`
+throws for an owner that must not have the series. `name` is the stored name that the model
+reads, after `time_series_names`.
+"""
+struct CheckedSeries{R, C}
+    reads::R
+    check::C
+end
+(series::CheckedSeries)(owner) = series.reads(owner)
+
+_check_owners(_, _, _) = nothing
+function _check_owners(series::CheckedSeries, owners, name::String)
+    foreach(owner -> series.check(owner, name), owners)
+    return
+end
 
 _is_mappable(_) = true
 _is_mappable(::UnmappableSeries) = false
@@ -819,6 +846,7 @@ function _check_fixed_series(container::OptimizationContainer, series)
     _check_series_map(names, series)
     for (name, reads) in series
         owners = get_series_owners(container, name)
+        _check_owners(reads, owners, _stored_name(container, name))
         if haskey(names, name)
             _check_mapped_owners(container, name, names[name], owners, reads)
         end
@@ -907,7 +935,8 @@ function _check_template_coverage(model::AbstractOptimizationModel)
         series_names = get_time_series_names(component_model)
         isempty(series_names) && continue
         components = get_available_components(component_model, sys)
-        for (P, name) in series_names
+        # In name order, so that two bad series give the same error in each session.
+        for (P, name) in sort!(collect(series_names); by = last)
             _check_unmapped_name(mapped_names, component_model, name)
             _check_series_coverage(
                 container,
