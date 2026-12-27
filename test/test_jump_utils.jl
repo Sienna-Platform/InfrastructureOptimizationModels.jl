@@ -522,3 +522,59 @@ end
         1.0,
     )
 end
+
+@testset "The model export leaves out the rows with an infinite limit" begin
+    function make_model(; unbounded_rows)
+        m = JuMP.Model()
+        JuMP.@variable(m, 0.0 <= x <= 4.0)
+        JuMP.@constraint(m, x <= 3.0)
+        if unbounded_rows
+            JuMP.@constraint(m, 1.0 * x in MOI.LessThan(Inf))
+            JuMP.@constraint(m, 2.0 * x in MOI.GreaterThan(-Inf))
+            JuMP.@constraint(m, x^2 in MOI.LessThan(Inf))
+        end
+        JuMP.@objective(m, Max, x)
+        return m
+    end
+    num_rows(model) =
+        JuMP.num_constraints(model; count_variable_in_set_constraints = false)
+
+    model = make_model(; unbounded_rows = true)
+    mktempdir() do dir
+        for (write_model, file) in (
+            (IOM.serialize_jump_optimization_model, "model.mof.json"),
+            (IOM.write_lp_file, "model.lp"),
+        )
+            path = joinpath(dir, file)
+            write_model(model, path)
+            read_back = JuMP.read_from_file(path)
+            @test num_rows(read_back) == 1
+            JuMP.set_optimizer(read_back, HiGHS.Optimizer)
+            JuMP.set_silent(read_back)
+            JuMP.optimize!(read_back)
+            @test JuMP.objective_value(read_back) == 3.0
+
+            # Without such rows the file is the same as a plain MOI export.
+            bounded = make_model(; unbounded_rows = false)
+            write_model(bounded, path)
+            plain = joinpath(dir, "plain_" * file)
+            JuMP.write_to_file(bounded, plain)
+            @test read(path, String) == read(plain, String)
+        end
+    end
+    @test num_rows(model) == 4
+
+    # A limit that is infinite on the wrong side makes the model infeasible: it stays.
+    infeasible = JuMP.Model()
+    JuMP.@variable(infeasible, y)
+    JuMP.@constraint(infeasible, 1.0 * y in MOI.LessThan(-Inf))
+    dest =
+        IOM._copy_jump_model_for_export(infeasible, IOM.OptimizationModelExportFormat.MOF)
+    @test MOI.get(
+        dest,
+        MOI.NumberOfConstraints{
+            MOI.ScalarAffineFunction{Float64},
+            MOI.LessThan{Float64},
+        }(),
+    ) == 1
+end

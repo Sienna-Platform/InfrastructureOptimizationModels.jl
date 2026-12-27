@@ -690,7 +690,25 @@ function _copy_jump_model_for_export(
         end
     dest = MOPFM(; format = file_format)
     MOI.copy_to(dest, JuMP.backend(jump_model))
+    _delete_unbounded_rows!(dest)
     return dest
+end
+
+_is_unbounded(set::MOI.LessThan) = set.upper == Inf
+_is_unbounded(set::MOI.GreaterThan) = set.lower == -Inf
+
+# A row with an infinite limit has no effect, and the file formats cannot hold it.
+function _delete_unbounded_rows!(dest)
+    for F in (MOI.ScalarAffineFunction{Float64}, MOI.ScalarQuadraticFunction{Float64}),
+        S in (MOI.LessThan{Float64}, MOI.GreaterThan{Float64})
+
+        for index in MOI.get(dest, MOI.ListOfConstraintIndices{F, S}())
+            if _is_unbounded(MOI.get(dest, MOI.ConstraintSet(), index))
+                MOI.delete(dest, index)
+            end
+        end
+    end
+    return
 end
 
 _write_export_model(dest, save_path::String) = MOI.write_to_file(dest, save_path)
