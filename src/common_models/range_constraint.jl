@@ -41,41 +41,33 @@ function add_range_constraints!(
     return
 end
 
-function add_range_constraints!(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{U},
-    devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
-    model::DeviceModel{V, W},
-    ::Type{X},
-) where {
-    T <: ConstraintType,
-    U <: RangeConstraintLBExpressions,
-    V <: IS.InfrastructureSystemsComponent,
-    W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkFormulation,
-}
-    array = get_expression(container, U, V)
-    _add_bound_range_constraints_impl!(container, T, LowerBound(), array, devices, model)
-    return
-end
+"""
+The same for a range expression, which has one bound: the lower or the upper one.
 
+`get_limits(device)` gives the `(min, max)` vectors over the time steps. A caller that has
+data of all the devices gives its own function. The default is
+[`get_min_max_bound_values`](@ref).
+"""
 function add_range_constraints!(
     container::OptimizationContainer,
     ::Type{T},
     ::Type{U},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
-    ::Type{X},
+    ::Type{X};
+    get_limits::F = device -> get_min_max_bound_values(container, T, device, model),
 ) where {
     T <: ConstraintType,
-    U <: RangeConstraintUBExpressions,
+    U <: Union{RangeConstraintLBExpressions, RangeConstraintUBExpressions},
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
     X <: AbstractNetworkFormulation,
+    F <: Function,
 }
     array = get_expression(container, U, V)
-    _add_bound_range_constraints_impl!(container, T, UpperBound(), array, devices, model)
+    _add_bound_range_constraints_impl!(
+        container, T, get_bound_direction(U()), array, devices, model;
+        get_limits = get_limits)
     return
 end
 
@@ -87,10 +79,12 @@ function _add_bound_range_constraints_impl!(
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W};
     statuses::AbstractComponentStatuses = get_component_statuses(container, V),
+    get_limits::F = device -> get_min_max_bound_values(container, T, device, model),
 ) where {
     T <: ConstraintType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
+    F <: Function,
 }
     time_steps = get_time_steps(container)
     device_names = IS.get_name.(devices)
@@ -101,7 +95,7 @@ function _add_bound_range_constraints_impl!(
 
     for device in devices
         ci_name = IS.get_name(device)
-        limit_values = get_min_max_bound_values(container, T, device, model)
+        limit_values = get_limits(device)
         for t in time_steps
             add_range_bound_constraint!(
                 dir, jump_model, con, ci_name, t,
