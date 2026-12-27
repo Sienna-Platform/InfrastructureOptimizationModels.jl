@@ -748,10 +748,12 @@ end
     # The refresh left no catalog row, only the reader of the read above.
     @test replace!(8.0) == 8.0
     @test refreshed(b)
-    # The new data has another window grid than the one the constructor resolved.
+    # The model keeps its settings, so it cannot read a series of another interval.
     IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
     _add_forecast!(sys, b; interval = Hour(6))
-    @test_conflict ["construct a new model"] IOM.refresh_time_series!(model)
+    IOM.refresh_time_series!(model)
+    @test_conflict ["b: the Deterministic forecast ts has the grid"] IOM.read_model_window!(
+        container, b, "ts")
 end
 
 # A library outside of IOM adds its parameters with public names only.

@@ -777,32 +777,19 @@ end
 
 """
 Make the time series that `model` read agree with its System. Call it at the start of a
-build. If the time series changed after the model read them (an add, a removal or a new
-owner id), this function empties the time series cache and does the checks of the
-constructor again.
+build, before any read. If the time series changed after the model read them (an add, a
+removal or a new owner id), this function empties the time series cache and does the series
+checks of the constructor again. It does not resolve the window grid again: the model keeps
+the settings that the constructor resolved.
 
-Throws `IS.ConflictingInputsError` if the model cannot use the new data with the settings
-that the constructor resolved.
+Throws `IS.ConflictingInputsError` if the model cannot read a series that it needs with
+those settings.
 """
 function refresh_time_series!(model::AbstractOptimizationModel)
     container = get_optimization_container(model)
     cache = get_time_series_reader_cache(container)
     _is_current(cache) && return
-    resolved = get_model_time_series(container)
-    time_series = resolve_time_series(
-        typeof(model), get_system(model), copy(get_settings(container)))
-    if time_series != resolved
-        throw(
-            IS.ConflictingInputsError(
-                "The time series of the System changed. The model resolved " *
-                "$(get_time_series_parameters(resolved)), but the data now gives " *
-                "$(get_time_series_parameters(time_series)). You must construct a new " *
-                "model.",
-            ),
-        )
-    end
-    # The stale cache stays until here, so a second call throws again.
     empty!(cache)
-    _check_template_coverage(model, resolved)
+    _check_template_coverage(model, get_model_time_series(container))
     return
 end
