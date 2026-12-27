@@ -819,18 +819,99 @@ end
     @test IOM.get_system(cache) !== sys
 end
 
+# The model does not read the series of an owner with a name that starts with "unread".
+const ASKED_OWNERS = String[]
+function IOM.reads_series(
+    ::NamedTemplate,
+    ::Type{MockSeriesParameter},
+    component::IS.TestComponent,
+    ::IOM.DeviceModel,
+)
+    push!(ASKED_OWNERS, IS.get_name(component))
+    return !startswith(IS.get_name(component), "unread")
+end
+
+_two_types!(sys, component) =
+    (_add_forecast!(sys, component); _add_static!(sys, component))
+_other_interval!(sys, component) = _add_forecast!(sys, component; interval = Hour(6))
+_other_resolution!(sys, component) =
+    _add_static!(sys, component; resolution = Minute(30))
+_too_short!(sys, component) = _add_static!(sys, component; len = 30)
+function _two_features!(sys, component)
+    data = IOM.TS.TimeArray(
+        collect(range(DateTime(2024, 1, 1); step = Hour(1), length = 48)), ones(48))
+    series = IS.SingleTimeSeries(; name = "ts", data = data)
+    for year in ("2030", "2040")
+        IS.add_time_series!(
+            sys.data, component, series; features = Dict("model_year" => year))
+    end
+    return
+end
+
+@testset "A series with a problem stops only a model that reads it: $problem!" for problem! in
+                                                                                   (
+    _two_types!,
+    _other_interval!,
+    _other_resolution!,
+    _too_short!,
+    _two_features!,
+)
+    function system(name)
+        sys = _empty_system()
+        _add_forecast!(sys, _add_component!(sys, "good"))
+        problem!(sys, _add_component!(sys, name))
+        return sys
+    end
+    model(sys) = _named_model(
+        IOM.DecisionModel, sys; resolution = Hour(1), horizon = Hour(24),
+        interval = Hour(12))
+
+    @test_throws ["read_me", "ts"] model(system("read_me"))
+    sys = system("unread_owner")
+    empty!(ASKED_OWNERS)
+    unread = model(sys)
+    @test !isempty(ASKED_OWNERS)
+    @test all(==("unread_owner"), ASKED_OWNERS)
+    good = IS.get_component(IS.TestComponent, sys.data, "good")
+    container = IOM.get_optimization_container(unread)
+    IOM.set_time_steps!(container, 1:24)
+    @test length(IOM.read_model_window!(container, good, "ts")) == 24
+    @test IOM.can_read_series(container, good, "ts")
+    bad = IS.get_component(IS.TestComponent, sys.data, "unread_owner")
+    @test !IOM.can_read_series(container, bad, "ts")
+    @test !IOM.can_read_series(container, good, "no_series")
+end
+
+@testset "Good data does not ask if the model reads it" begin
+    sys = _empty_system()
+    _add_forecast!(sys, _add_component!(sys, "unread_good"))
+    empty!(ASKED_OWNERS)
+    _named_model(
+        IOM.DecisionModel, sys; resolution = Hour(1), horizon = Hour(24),
+        interval = Hour(12))
+    @test isempty(ASKED_OWNERS)
+end
+
 # A library template with fixed names: the model reads them from each owner.
-struct FixedTemplate <: IOM.AbstractProblemTemplate end
+struct FixedTemplate <: IOM.AbstractProblemTemplate
+    devices::Dict{Symbol, Any}
+end
+FixedTemplate() = FixedTemplate(Dict{Symbol, Any}())
 IOM.finalize_template!(::FixedTemplate, ::DataSystem) = nothing
 IOM.get_network_model(::FixedTemplate) = nothing
-IOM.get_device_models(::FixedTemplate) = IOM.DevicesModelContainer()
+IOM.get_device_models(template::FixedTemplate) = template.devices
 IOM.get_service_models(::FixedTemplate) = IOM.ServicesModelContainer()
 IOM.fixed_series(::FixedTemplate, ::DataSystem) =
     ("status" => Returns(true), "zone" => IOM.UnmappableSeries(Returns(true)))
 
-_fixed_model(model_type, sys; names = Dict{String, String}()) =
+_fixed_model(
+    model_type,
+    sys;
+    names = Dict{String, String}(),
+    template = FixedTemplate(),
+) =
     model_type{MockInvestProblem}(
-        FixedTemplate(),
+        template,
         sys,
         IOM.Settings(nothing; time_series_names = names, _NAMED_KWARGS[model_type]...);
         global_normalization_constant = 100.0,
@@ -944,6 +1025,34 @@ end
     IOM.refresh_time_series!(model)
     @test_conflict ["b: the Deterministic forecast ts has the grid"] IOM.read_model_window!(
         container, b, "ts")
+end
+
+@testset "A name that a DeviceModel reads is not a key of the map" begin
+    sys = _static_system()
+    owner = _add_component!(sys, "x")
+    _add_forecast!(sys, owner; name = "status")
+    _add_forecast!(sys, owner; name = "status_actual")
+    template = FixedTemplate(_named_template("status").devices)
+    @test_conflict ["status", "DeviceModel", "also reads"] _fixed_model(
+        IOM.DecisionModel, sys; names = Dict("status" => "status_actual"),
+        template = template)
+end
+
+@testset "A component without the mapped name does not lose its data" begin
+    sys = _static_system()
+    both = _add_component!(sys, "both")
+    _add_forecast!(sys, both; name = "status")
+    _add_forecast!(sys, both; name = "status_actual")
+    _add_forecast!(sys, _add_component!(sys, "lost"); name = "status")
+    names = Dict("status" => "status_actual")
+    @test_conflict ["lost", "status_actual"] _fixed_model(
+        IOM.DecisionModel, sys; names = names)
+    _add_forecast!(
+        sys, IS.get_component(IS.TestComponent, sys.data, "lost");
+        name = "status_actual")
+    model = _fixed_model(IOM.DecisionModel, sys; names = names)
+    container = IOM.get_optimization_container(model)
+    @test length(IOM.get_series_owners(container, "status")) == 2
 end
 
 # A library outside of IOM adds its parameters with public names only.
