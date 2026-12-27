@@ -15,15 +15,8 @@ function get_device_models(template::AbstractProblemTemplate)
     )
 end
 
-function get_branch_models(template::AbstractProblemTemplate)
-    throw(
-        ArgumentError(
-            "get_branch_models is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `get_branch_models(::YourTemplateType)` " *
-            "returning the branch models for the template.",
-        ),
-    )
-end
+# A template without branches needs no method.
+get_branch_models(::AbstractProblemTemplate) = BranchModelContainer()
 
 function get_service_models(template::AbstractProblemTemplate)
     throw(

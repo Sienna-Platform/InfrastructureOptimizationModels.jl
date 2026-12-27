@@ -3,6 +3,8 @@ using DataStructures: SortedDict
 struct TSInterfaceTemplate <: IOM.AbstractProblemTemplate end
 IOM.finalize_template!(::TSInterfaceTemplate, args...) = nothing
 IOM.get_network_model(::TSInterfaceTemplate) = nothing
+IOM.get_device_models(::TSInterfaceTemplate) = IOM.DevicesModelContainer()
+IOM.get_service_models(::TSInterfaceTemplate) = IOM.ServicesModelContainer()
 
 struct TSInterfaceProblem <: IOM.AbstractOptimizationProblem end
 

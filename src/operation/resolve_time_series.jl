@@ -229,6 +229,10 @@ function _resolve_forecasts(
             ),
         )
     end
+    # A stored single window has a zero interval. Its window spans the horizon.
+    if iszero(interval)
+        interval = horizon
+    end
     return ModelTimeSeries{DecisionSeriesType}(
         IS.ForecastParameters(;
             horizon = horizon,
@@ -248,10 +252,9 @@ function _resolve_single_time_series(
 )
     horizon = get_horizon(settings)
     interval = get_interval(settings)
-    zero_stored_interval = false
     if horizon == UNSET_HORIZON || interval == UNSET_INTERVAL
         # ponytail: reads stored DSTS geometry; delete with the DSTS type.
-        horizon, interval, zero_stored_interval =
+        horizon, interval =
             _stored_window_geometry(forecast, resolution, horizon, interval)
     end
     parameters = IS.derive_forecast_parameters(
@@ -260,16 +263,6 @@ function _resolve_single_time_series(
         interval = interval,
         resolution = resolution,
     )
-    # A stored single window has a zero interval. Keep it, as for a stored Deterministic.
-    if zero_stored_interval && parameters.count == 1
-        parameters = IS.ForecastParameters(;
-            horizon = parameters.horizon,
-            initial_timestamp = parameters.initial_timestamp,
-            interval = Dates.Millisecond(0),
-            count = 1,
-            resolution = parameters.resolution,
-        )
-    end
     return ModelTimeSeries{DecisionSeriesType}(parameters)
 end
 
@@ -298,13 +291,12 @@ function _stored_window_geometry(forecast, resolution, horizon, interval)
     if horizon == UNSET_HORIZON
         horizon = row.horizon
     end
-    zero_stored_interval = false
     if interval == UNSET_INTERVAL
         interval = row.interval
+        # A stored single window has a zero interval. Its window spans the horizon.
         if iszero(interval)
             interval = horizon
-            zero_stored_interval = true
         end
     end
-    return horizon, interval, zero_stored_interval
+    return horizon, interval
 end

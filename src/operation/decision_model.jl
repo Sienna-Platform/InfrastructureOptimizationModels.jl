@@ -43,7 +43,8 @@ function DecisionModel{M}(
         OptimizationContainer(
             settings,
             jump_model,
-            time_series;
+            time_series,
+            sys;
             global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
@@ -60,7 +61,7 @@ function DecisionModel{M}(
         DecisionModelStore(),
         Dict{String, Any}(),
     )
-    _check_template_coverage(model, time_series)
+    _check_template_coverage(model)
     return model
 end
 
@@ -74,6 +75,9 @@ end
 Kwargs constructor — accepts horizon/resolution/interval and all the standard
 solver/model settings, builds a `Settings`, and delegates to the
 settings-taking constructor.
+
+`time_series_names` maps a fixed name of [`fixed_series`](@ref) to the name that this model
+reads, for example `Dict("available" => "available_actual")`.
 """
 function DecisionModel{M}(
     template::AbstractProblemTemplate,
@@ -104,6 +108,7 @@ function DecisionModel{M}(
     export_optimization_model = OptimizationModelExportFormat.NONE,
     check_numerical_bounds = true,
     initial_time = UNSET_INI_TIME,
+    time_series_names = Dict{String, String}(),
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
@@ -111,6 +116,7 @@ function DecisionModel{M}(
         resolution = resolution,
         interval = interval,
         initial_time = initial_time,
+        time_series_names = time_series_names,
         optimizer = optimizer,
         warm_start = warm_start,
         check_components = check_components,
@@ -173,10 +179,35 @@ end
 
 _store_interval(time_series::ModelTimeSeries{<:Any, IS.ForecastParameters}, ::Settings) =
     Dates.Millisecond(time_series.parameters.interval)
-_store_interval(
+# A model without windows has no grid. Without an interval, it advances one resolution.
+function _store_interval(
     ::ModelTimeSeries{<:Any, IS.StaticTimeSeriesParameters},
     settings::Settings,
-) = get_interval(settings)
+)
+    interval = get_interval(settings)
+    if iszero(interval)
+        return get_resolution(settings)
+    end
+    return interval
+end
+
+# The interval that the outputs settings give. The settings of a model have no interval for a
+# stored single window, so the outputs take the interval of the grid.
+_output_interval(::AbstractOptimizationModel, settings::Settings) = get_interval(settings)
+function _output_interval(model::DecisionModel, settings::Settings)
+    time_series = get_model_time_series(get_optimization_container(model))
+    return _output_interval(get_time_series_parameters(time_series), settings)
+end
+
+_output_interval(::IS.StaticTimeSeriesParameters, settings::Settings) =
+    get_interval(settings)
+function _output_interval(parameters::IS.ForecastParameters, settings::Settings)
+    interval = get_interval(settings)
+    if parameters.count == 1 && interval == UNSET_INTERVAL
+        return Dates.Millisecond(parameters.interval)
+    end
+    return interval
+end
 
 function init_model_store_params!(model::DecisionModel)
     num_executions = get_executions(model)
@@ -189,7 +220,7 @@ function init_model_store_params!(model::DecisionModel)
     store_params = ModelStoreParams(
         num_executions,
         horizon,
-        iszero(interval) ? resolution : interval,
+        interval,
         resolution,
         global_normalization_constant,
         sys_uuid,

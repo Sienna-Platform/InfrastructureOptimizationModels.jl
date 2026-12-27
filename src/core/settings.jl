@@ -22,6 +22,8 @@ struct Settings
     system_to_file::Bool
     check_numerical_bounds::Bool
     ext::Dict{String, Any}
+    # The name of the series that the model reads for a fixed name (see `fixed_series`).
+    time_series_names::Dict{String, String}
 end
 
 _wrap_optimizer(::Nothing) = nothing
@@ -86,6 +88,7 @@ function Settings(
     store_variable_names = false,
     system_to_file = true,
     ext = Dict{String, Any}(),
+    time_series_names = Dict{String, String}(),
 )
     optimizer_ = _wrap_optimizer(optimizer)
     export_optimization_model_ =
@@ -115,6 +118,7 @@ function Settings(
         system_to_file,
         check_numerical_bounds,
         ext,
+        time_series_names,
     )
 end
 
@@ -147,6 +151,7 @@ get_interval(settings::Settings) = settings.interval[]
 get_initial_time(settings::Settings)::Dates.DateTime = settings.initial_time[]
 get_optimizer(settings::Settings) = settings.optimizer
 get_ext(settings::Settings) = settings.ext
+get_time_series_names(settings::Settings) = settings.time_series_names
 get_warm_start(settings::Settings) = settings.warm_start[]
 get_check_components(settings::Settings) = settings.check_components
 get_initialize_model(settings::Settings) = settings.initialize_model

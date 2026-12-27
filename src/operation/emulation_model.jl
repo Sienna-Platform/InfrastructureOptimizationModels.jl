@@ -45,7 +45,8 @@ function EmulationModel{M}(
         OptimizationContainer(
             settings,
             jump_model,
-            time_series;
+            time_series,
+            sys;
             global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
@@ -59,6 +60,7 @@ function EmulationModel{M}(
         EmulationModelStore(),
         Dict{String, Any}(),
     )
+    _check_template_coverage(model)
     return model
 end
 
@@ -72,6 +74,9 @@ end
 Kwargs constructor — builds a `Settings` (with `horizon == resolution`, since
 emulation models solve one step at a time) and delegates to the Settings-taking
 constructor.
+
+`time_series_names` maps a fixed name of [`fixed_series`](@ref) to the name that this model
+reads, for example `Dict("available" => "available_actual")`.
 """
 function EmulationModel{M}(
     template::AbstractProblemTemplate,
@@ -98,10 +103,12 @@ function EmulationModel{M}(
     rebuild_model = false,
     release_model = false,
     initial_time = UNSET_INI_TIME,
+    time_series_names = Dict{String, String}(),
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
         initial_time = initial_time,
+        time_series_names = time_series_names,
         optimizer = optimizer,
         warm_start = warm_start,
         initialize_model = initialize_model,

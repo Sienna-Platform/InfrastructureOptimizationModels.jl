@@ -175,7 +175,8 @@ end
 function OptimizationContainer(
     settings::Settings,
     jump_model::Union{Nothing, JuMP.Model},
-    time_series::ModelTimeSeries;
+    time_series::ModelTimeSeries,
+    sys::Union{Nothing, IS.InfrastructureSystemsContainer} = nothing;
     global_normalization_constant::Float64,
     system_uuid::Base.UUID,
 )
@@ -219,7 +220,7 @@ function OptimizationContainer(
         Set{Tuple{DataType, DataType}}(),
         Dict{ParameterKey, Any}(),
         Dict{String, OptimizationContainerKey}(),
-        TimeSeriesReaderCache(),
+        TimeSeriesReaderCache(sys),
     )
 end
 

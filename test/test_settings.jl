@@ -15,6 +15,8 @@ using InfrastructureOptimizationModels
 struct SettingsTestTemplate <: IOM.AbstractProblemTemplate end
 IOM.finalize_template!(::SettingsTestTemplate, args...) = nothing
 IOM.get_network_model(::SettingsTestTemplate) = nothing
+IOM.get_device_models(::SettingsTestTemplate) = IOM.DevicesModelContainer()
+IOM.get_service_models(::SettingsTestTemplate) = IOM.ServicesModelContainer()
 
 struct SettingsTestProblem <: IOM.AbstractOptimizationProblem end
 

@@ -15,7 +15,6 @@ mutable struct ModelInternal{T <: AbstractOptimizationContainer}
     file_level::Base.CoreLogging.LogLevel
     # ModelStoreParams is the only concrete subtype; feeds get_interval per solve.
     store_params::Union{Nothing, ModelStoreParams}
-    schedule_catalog::ScheduleCatalog
     ext::Dict{String, Any}
 end
 
@@ -37,7 +36,6 @@ function ModelInternal(
         Logging.Warn,
         Logging.Info,
         nothing,
-        ScheduleCatalog(),
         ext,
     )
 end
@@ -59,7 +57,6 @@ get_initial_conditions_model_container(internal::ModelInternal) =
     internal.initial_conditions_model_container
 get_optimization_container(internal::ModelInternal) = internal.container
 get_output_dir(internal::ModelInternal) = internal.output_dir
-get_schedule_catalog(internal::ModelInternal) = internal.schedule_catalog
 
 set_container!(internal::ModelInternal, val) = internal.container = val
 set_console_level!(internal::ModelInternal, val) = internal.console_level = val
@@ -68,11 +65,6 @@ set_file_level!(internal::ModelInternal, val) = internal.file_level = val
 set_executions!(internal::ModelInternal, val::Int) = internal.executions = val
 set_execution_count!(internal::ModelInternal, val::Int) = internal.execution_count = val
 set_released!(internal::ModelInternal, val::Bool) = internal.released = val
-
-function set_schedule_catalog!(internal::ModelInternal, catalog::ScheduleCatalog)
-    internal.schedule_catalog = catalog
-    return
-end
 
 function set_initial_conditions_model_container!(
     internal::ModelInternal,

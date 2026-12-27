@@ -284,8 +284,7 @@ export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
 
 # Schedule catalog
-export ScheduleCatalog, schedule_candidates, get_candidates, get_catalog_system_uuid
-export get_schedule_catalog!, reset_schedule_catalog!
+export fixed_series, UnmappableSeries, get_series_owners
 
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
@@ -293,6 +292,8 @@ export reset_optimization_model!, rebuild_model!, update_model_parameters!
 export set_parameter_row!, add_time_series_parameters!
 export read_model_window!, get_value_before_window, get_model_windows
 export get_series_name, has_nontrivial_window, refresh_time_series!
+export has_model_series, list_model_series_metadata, get_model_series_metadata
+export get_time_series_reader!, resolve_time_series
 export add_time_series_parameter_container!,
     add_cost_function_parameter_container!,
     add_variable_value_parameter_container!,
@@ -561,7 +562,6 @@ include("core/optimization_container_metadata.jl")    # Metadata depends on keys
 include("core/model_store_params.jl")                 # Store params depend on metadata
 include("core/optimization_problem_outputs_export.jl") # Export config
 include("core/optimization_problem_outputs.jl")       # Outputs depends on all above
-include("core/schedule_catalog.jl")
 include("core/model_internal.jl")                     # Internal state (needs ModelBuildStatus, ModelStoreParams)
 
 include("core/time_series_parameter_types.jl")

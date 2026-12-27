@@ -102,36 +102,6 @@ get_status(model::AbstractOptimizationModel) = get_status(get_internal(model))
 get_system(model::AbstractOptimizationModel) = model.sys
 get_template(model::AbstractOptimizationModel) = model.template
 
-"""
-    get_schedule_catalog!(model) -> ScheduleCatalog
-
-The [`ScheduleCatalog`](@ref) of the model's system. The model scans its system with
-[`schedule_candidates`](@ref) on first use and whenever the stored catalog belongs to another
-system, then reuses the scan until [`reset_schedule_catalog!`](@ref).
-"""
-function get_schedule_catalog!(model::AbstractOptimizationModel)
-    internal = get_internal(model)
-    sys = get_system(model)
-    uuid = get_system_uuid(sys)
-    catalog = get_schedule_catalog(internal)
-    if get_catalog_system_uuid(catalog) != uuid
-        catalog = ScheduleCatalog(uuid, schedule_candidates(sys))
-        set_schedule_catalog!(internal, catalog)
-    end
-    return catalog
-end
-
-"""
-    reset_schedule_catalog!(model)
-
-Empty the model's [`ScheduleCatalog`](@ref), so the next [`get_schedule_catalog!`](@ref)
-scans the system again.
-"""
-function reset_schedule_catalog!(model::AbstractOptimizationModel)
-    set_schedule_catalog!(get_internal(model), ScheduleCatalog())
-    return
-end
-
 get_log_file(model::AbstractOptimizationModel) =
     joinpath(get_output_dir(model), PROBLEM_LOG_FILENAME)
 get_store_params(model::AbstractOptimizationModel) =
@@ -477,12 +447,11 @@ function serialize_optimization_model(
 end
 
 """
-    build_problem!(container, template, sys, catalog::ScheduleCatalog)
+    build_problem!(container, template, sys)
 
 Extension point: build the optimization problem described by `template` for the system `sys`
-into `container`, whose JuMP model is empty. `catalog` is the model's [`ScheduleCatalog`](@ref)
-of `sys`, so the build reads the schedules without scanning the system. Downstream packages
-add a method for their template and system types; [`rebuild_model!`](@ref) calls it.
+into `container`, whose JuMP model is empty. Downstream packages add a method for their
+template and system types; [`rebuild_model!`](@ref) calls it.
 """
 function build_problem! end
 
@@ -517,12 +486,7 @@ function rebuild_model!(model::AbstractOptimizationModel; initial_time::Dates.Da
     original_time = get_initial_time(model)
     set_initial_time!(model, initial_time)
     try
-        build_problem!(
-            container,
-            get_template(model),
-            get_system(model),
-            get_schedule_catalog!(model),
-        )
+        build_problem!(container, get_template(model), get_system(model))
     catch
         set_status!(model, ModelBuildStatus.FAILED)
         rethrow()

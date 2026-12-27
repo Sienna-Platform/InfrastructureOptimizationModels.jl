@@ -2,6 +2,8 @@ struct DataSystem <: IS.InfrastructureSystemsContainer
     data::IS.SystemData
 end
 
+IS.get_component(sys::DataSystem, id::Int) = IS.get_component(sys.data, id)
+
 for f in (
     :get_forecast_summary_table,
     :derive_forecast_parameters,
@@ -198,10 +200,10 @@ end
     @test IOM.get_horizon(settings) == _ms(Hour(24))
     @test (parameters.interval, parameters.count) == (_ms(Hour(12)), 3)
 
-    # A single window has a stored interval of zero.
+    # A single window has a stored interval of zero. Its window spans the horizon.
     single = _transform!(_static_system(), Hour(48), Hour(48))
     parameters = IOM.get_time_series_parameters(_decide(single))
-    @test (parameters.interval, parameters.count) == (_ms(Hour(0)), 1)
+    @test (parameters.interval, parameters.count) == (_ms(Hour(48)), 1)
 
     # The rows of the model interval win over the zero-interval rows.
     both = _transform!(single, Hour(12), Hour(12))
@@ -296,13 +298,29 @@ _static_container(sys) = _series_container(
             features = Dict("model_year" => year),
         )
     end
+    # Equal data does not make two rows one series.
+    twins = _add_component!(sys, "twins")
+    for year in ("2030", "2040")
+        data = IOM.TS.TimeArray(
+            collect(range(DateTime(2024, 1, 1); step = Hour(1), length = 48)), ones(48),
+        )
+        IS.add_time_series!(
+            sys.data,
+            twins,
+            IS.SingleTimeSeries(; name = "ts", data = data);
+            features = Dict("model_year" => year),
+        )
+    end
     empty!(IOM.get_time_series_reader_cache(container))
-    @test_throws ArgumentError one(featured)
+    @test_throws "more than one series ts" one(featured)
+    @test_throws "more than one series ts" one(twins)
+    @test_throws "more than one series ts" IOM._check_series_coverage(
+        container, [static, twins], "ts", "")
 
     short = _add_component!(sys, "short")
     _add_static!(sys, short; len = 30)
     empty!(IOM.get_time_series_reader_cache(container))
-    check(owners, name) = IOM.check_series_coverage(container, owners, name)
+    check(owners, name) = IOM._check_series_coverage(container, owners, name, "")
     @test isnothing(check([static, absent], "ts"))
     @test isnothing(check([static], "no_series"))
     @test_throws r"does not cover" check([static, short], "ts")
@@ -557,6 +575,8 @@ end
         @test !IOM.has_model_series(container, owner, "absent")
     end
     @test IOM.has_model_series(_series_container(sys; interval = Hour(6)), owner, "ts")
+    @test_conflict ["load", "ts", "Stored", "Deterministic"] IOM._check_series_coverage(
+        _series_container(sys), [owner], "ts", "")
 end
 
 # A Probabilistic at the model resolution does not hide that no readable series has it.
@@ -584,6 +604,13 @@ end
     @test IOM.get_series_owner_ids(sys, "ts") == Set(IS.get_id.([forecast, static]))
     @test isempty(IOM.get_series_owner_ids(sys, "other"))
     @test CATALOG_QUERIES == ["ts", "other"]
+    @test IOM.get_series_owners(sys, "ts") == [forecast, static]
+    container = _series_container(sys)
+    IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
+    empty!(CATALOG_QUERIES)
+    @test IOM.get_series_owners(container, "ts") == [forecast, static]
+    @test IOM.has_model_series(container, forecast, "ts")
+    @test CATALOG_QUERIES == ["ts"]
 end
 
 @testset "A copy of Settings is independent and keeps the optimizer" begin
@@ -668,7 +695,6 @@ end
 # A template with no component models, on a System of this file.
 IOM.finalize_template!(::MockInvestTemplate, ::DataSystem) = nothing
 IOM.get_device_models(::MockInvestTemplate) = Dict{Symbol, Any}()
-IOM.get_branch_models(::MockInvestTemplate) = Dict{Symbol, Any}()
 IOM.get_service_models(::MockInvestTemplate) = Dict{Symbol, Any}()
 
 @testset "A model constructor does not change the Settings of the caller" begin
@@ -692,6 +718,170 @@ IOM.get_service_models(::MockInvestTemplate) = Dict{Symbol, Any}()
         @test IOM.get_horizon(settings) == IOM.UNSET_HORIZON
         @test IOM.get_initial_time(settings) == IOM.UNSET_INI_TIME
     end
+end
+
+struct MockSeriesParameter <: IOM.TimeSeriesParameter end
+
+# A library template with one device model. It has no branches.
+struct NamedTemplate <: IOM.AbstractProblemTemplate
+    devices::Dict{Symbol, Any}
+end
+struct NamedFormulation <: IOM.AbstractDeviceFormulation end
+IOM.finalize_template!(::NamedTemplate, ::DataSystem) = nothing
+IOM.get_network_model(::NamedTemplate) = nothing
+IOM.get_device_models(template::NamedTemplate) = template.devices
+IOM.get_service_models(::NamedTemplate) = Dict{Symbol, Any}()
+IOM.get_available_components(
+    ::IOM.DeviceModel{IS.TestComponent, NamedFormulation},
+    sys::DataSystem,
+) = collect(IS.get_components(IS.TestComponent, sys.data))
+
+function _named_template(name)
+    device_model = IOM.DeviceModel(
+        IS.TestComponent,
+        NamedFormulation;
+        time_series_names = Dict{DataType, String}(MockSeriesParameter => name),
+        attributes = Dict{String, Any}(),
+    )
+    return NamedTemplate(Dict{Symbol, Any}(:TestComponent => device_model))
+end
+
+_named_model(model_type, sys, name = "ts"; kwargs...) = model_type{MockInvestProblem}(
+    _named_template(name),
+    sys,
+    IOM.Settings(nothing; kwargs...);
+    global_normalization_constant = 100.0,
+    system_uuid = MOCK_SYSTEM_UUID,
+)
+
+const _NAMED_KWARGS = Dict(
+    IOM.DecisionModel =>
+        (; horizon = Hour(24), interval = Hour(12), resolution = Hour(1)),
+    IOM.EmulationModel => (; resolution = Hour(1)),
+)
+
+@testset "A model of either type checks the names of its template" begin
+    sys = _static_system()
+    component = _add_component!(sys, "other")
+    _add_static!(sys, component; resolution = Minute(30))
+    for model_type in (IOM.DecisionModel, IOM.EmulationModel)
+        kwargs = _NAMED_KWARGS[model_type]
+        @test_conflict ["other", "ts", "Stored"] _named_model(model_type, sys; kwargs...)
+        # The model reads no series of this name.
+        model = _named_model(model_type, sys, "absent"; kwargs...)
+        @test !IOM.has_model_series(
+            IOM.get_optimization_container(model), component, "absent")
+    end
+end
+
+@testset "A model with a single window has the horizon as its interval" begin
+    stored = _empty_system()
+    data = IS.SortedDict(DateTime(2024, 1, 1) => collect(1.0:24.0))
+    IS.add_time_series!(
+        stored.data,
+        _add_component!(stored, "c"),
+        IS.Deterministic(; name = "ts", resolution = Hour(1), data = data),
+    )
+    transformed = _transform!(_static_system(; len = 24), Hour(24), Hour(24))
+    from_static = _static_system(; len = 24)
+    several = _empty_system()
+    _add_forecast!(several, _add_component!(several, "c"))
+    for (sys, kwargs, interval, output_interval) in (
+        (stored, (;), Hour(24), Hour(24)),
+        (stored, (; horizon = Hour(12)), Hour(12), Hour(12)),
+        (transformed, (;), Hour(24), Hour(24)),
+        (from_static, (; horizon = Hour(24), interval = Hour(24)), Hour(24), Hour(24)),
+        # Several windows: the outputs keep the interval of the settings.
+        (several, (;), Hour(12), Hour(0)),
+    )
+        model = _named_model(IOM.DecisionModel, sys; resolution = Hour(1), kwargs...)
+        IOM.init_model_store_params!(model)
+        settings = IOM.get_settings(model)
+        @test IOM.get_interval(model) == _ms(interval)
+        @test IOM._output_interval(model, settings) == _ms(output_interval)
+        # The settings keep the interval of the user: it selects the stored forecasts.
+        @test IOM.get_interval(settings) == _ms(get(kwargs, :interval, Hour(0)))
+        container = IOM.get_optimization_container(model)
+        IOM.set_time_steps!(container, 1:12)
+        component = IS.get_component(IS.TestComponent, sys.data, "c")
+        @test length(IOM.read_model_window!(container, component, "ts")) == 12
+    end
+end
+
+@testset "A copy of a model reads the copy of its System" begin
+    sys = _static_system()
+    model = _named_model(IOM.EmulationModel, sys; resolution = Hour(1))
+    copied = deepcopy(model)
+    IOM.refresh_time_series!(copied)
+    container = IOM.get_optimization_container(copied)
+    cache = IOM.get_time_series_reader_cache(container)
+    @test IOM.get_system(cache) === IOM.get_system(copied)
+    @test IOM.get_system(cache) !== sys
+end
+
+# A library template with fixed names: the model reads them from each owner.
+struct FixedTemplate <: IOM.AbstractProblemTemplate end
+IOM.finalize_template!(::FixedTemplate, ::DataSystem) = nothing
+IOM.get_network_model(::FixedTemplate) = nothing
+IOM.get_device_models(::FixedTemplate) = IOM.DevicesModelContainer()
+IOM.get_service_models(::FixedTemplate) = IOM.ServicesModelContainer()
+IOM.fixed_series(::FixedTemplate, ::DataSystem) =
+    ("status" => Returns(true), "zone" => IOM.UnmappableSeries(Returns(true)))
+
+_fixed_model(model_type, sys; names = Dict{String, String}()) =
+    model_type{MockInvestProblem}(
+        FixedTemplate(),
+        sys,
+        IOM.Settings(nothing; time_series_names = names, _NAMED_KWARGS[model_type]...);
+        global_normalization_constant = 100.0,
+        system_uuid = MOCK_SYSTEM_UUID,
+    )
+
+@testset "The fixed names of a template and their map" begin
+    sys = _static_system()
+    owner = _add_component!(sys, "x")
+    _add_forecast!(sys, owner; name = "status")
+    _add_count!(sys, owner; name = "status_actual")
+    names = Dict("status" => "status_actual")
+
+    decision = IOM.get_optimization_container(_fixed_model(IOM.DecisionModel, sys))
+    @test IOM.get_series_owners(decision, "status") == [owner]
+    md = IOM.get_model_series_metadata(decision, owner, "status")
+    @test nameof(IS.get_time_series_type(md)) == :Deterministic
+    # The same map gives each model the series that it can read.
+    @test_conflict ["x", "status", "Stored"] _fixed_model(IOM.EmulationModel, sys)
+    emulation = IOM.get_optimization_container(
+        _fixed_model(IOM.EmulationModel, sys; names = names))
+    IOM.set_time_steps!(emulation, 1:1)
+    @test IOM.get_series_owners(emulation, "status") == [owner]
+    @test IOM.get_series_name(
+        emulation,
+        owner,
+        IS.get_time_series_key(
+            IOM.get_model_series_metadata(emulation, owner, "status")),
+    ) == "status_actual"
+    @test only(IOM.read_model_window!(emulation, owner, "status")) == 1.0
+
+    for (bad, words) in (
+        Dict("stat" => "status_actual") => ["stat", "does not read", "status"],
+        Dict("zone" => "status_actual") => ["zone", "does not read"],
+        Dict("status" => "nothing") => ["no component has a series", "nothing"],
+    )
+        @test_conflict words _fixed_model(IOM.DecisionModel, sys; names = bad)
+    end
+
+    # A series that changed after the constructor is checked at the refresh. The check
+    # fails again at the next refresh: `test_conflict` evaluates the refresh two times.
+    late = _fixed_model(IOM.DecisionModel, sys)
+    _add_forecast!(sys, _add_component!(sys, "late"); name = "status", interval = Hour(6))
+    @test_conflict ["late", "status", "Stored"] IOM.refresh_time_series!(late)
+    IS.remove_time_series!(
+        sys.data, IS.Deterministic, IS.get_component(IS.TestComponent, sys.data, "late"),
+        "status")
+
+    _add_forecast!(sys, owner; name = "status_actual")
+    @test_conflict ["mutually exclusive", "set the model keyword", "Dict("] _fixed_model(
+        IOM.DecisionModel, sys; names = names)
 end
 
 @testset "A refresh reads the series that changed after the model read them" begin
@@ -757,7 +947,6 @@ end
 end
 
 # A library outside of IOM adds its parameters with public names only.
-struct MockSeriesParameter <: IOM.TimeSeriesParameter end
 struct MockSourceParameter <: IOM.VariableValueParameter end
 
 @testset "A library adds its parameters" begin
