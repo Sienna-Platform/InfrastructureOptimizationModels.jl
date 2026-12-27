@@ -120,64 +120,124 @@ function _build_time_series_reader(
 end
 
 """
-Read the first window of the time series `time_series_name` of `component`: one value per
-time step of the container, starting at its initial time. A series with value axes gives one
-flattened (column-major) vector per step. `interval` and `resolution` default to the model
-settings.
+The values of the series `name` of `owner` that the model reads from `time`: one value for
+each time step of the container. A series with value axes gives one flattened
+(column-major) vector for each step. The values can be views of the reader's buffers. They
+are valid until the next read of `name`.
 
-The read goes through the container's reader for the series, which a simulation also
-refreshes the parameters from, so components whose series share stored data read it once.
+Throws `IS.ConflictingInputsError` if a forecast has no window at `time`, or if a static
+series does not cover all the time steps. The forecast readers reject a short horizon when
+they are built.
 """
-function get_time_series_initial_values!(
+function read_model_window!(
     container::OptimizationContainer,
-    ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
-    time_series_name::AbstractString;
-    interval::Dates.Millisecond = UNSET_INTERVAL,
-    resolution::Dates.Millisecond = UNSET_RESOLUTION,
-) where {T <: IS.TimeSeriesData}
+    owner::IS.InfrastructureSystemsComponent,
+    name::AbstractString,
+    time::Dates.DateTime = get_initial_time(container),
+)
     reader = get_time_series_reader!(
         container,
-        T,
-        String(time_series_name);
-        interval = interval,
-        resolution = resolution,
+        get_default_time_series_type(container),
+        String(name),
     )
-    return read_time_series_values!(
-        reader,
-        component,
-        get_initial_time(container),
-        length(get_time_steps(container)),
+    return _read_checked_window!(
+        reader, owner, name, time, length(get_time_steps(container)))
+end
+
+function _read_checked_window!(
+    reader::IS.StaticTimeSeriesReader,
+    owner,
+    name,
+    time::Dates.DateTime,
+    len::Int,
+)
+    _check_coverage(
+        owner, name, time, len, IS.get_static_time_series_reader_grid(reader))
+    return read_time_series_values!(reader, owner, time, len)
+end
+
+function _read_checked_window!(
+    reader::IS.AbstractForecastReader,
+    owner,
+    name,
+    time::Dates.DateTime,
+    len::Int,
+)
+    _check_window_start(IS.get_forecast_reader_timeline(reader), owner, name, time)
+    return read_time_series_values!(reader, owner, time, len)
+end
+
+_series_label(owner, name) =
+    "Time series \"$name\" of $(nameof(typeof(owner))) \"$(IS.get_name(owner))\""
+
+function _check_coverage(owner, name, time::Dates.DateTime, len::Int, grid)
+    available_first = grid.initial_timestamp
+    available_last = available_first + (grid.length - 1) * grid.resolution
+    required_last = time + (len - 1) * grid.resolution
+    if time < available_first || required_last > available_last
+        throw(
+            IS.ConflictingInputsError(
+                "$(_series_label(owner, name)) covers $available_first to " *
+                "$available_last, but the model reads $time to $required_last.",
+            ),
+        )
+    end
+    return
+end
+
+# The IS error for a time off the window grid does not name the series.
+function _check_window_start(timeline, owner, name, time::Dates.DateTime)
+    first_time = timeline.initial_timestamp
+    interval = timeline.interval
+    last_window = first_time + (timeline.count - 1) * interval
+    # A single-window forecast has a zero interval, so the grid test needs the first window
+    # handled on its own.
+    starts_window =
+        time == first_time || (
+            first_time < time <= last_window && iszero(
+                Dates.Millisecond(time - first_time) % Dates.Millisecond(interval),
+            )
+        )
+    starts_window && return
+    windows = if timeline.count == 1
+        "has one window, at $first_time"
+    else
+        "has windows starting every $(Dates.canonicalize(interval)) from " *
+        "$first_time to $last_window"
+    end
+    throw(
+        IS.ConflictingInputsError(
+            "$(_series_label(owner, name)) $windows, but the model reads from $time.",
+        ),
     )
 end
 
 """
-Return copies of `len` values of the series of `component` from `initial_time`, read through
-`reader`. A forecast reader keeps the window that it read, so a second read at the same time
-is free.
+The values of the series of `owner` for `len` steps from `time`, read through `reader`. A
+forecast reader keeps the window that it read, so a second read at the same time is free.
+Its values can be views, which are valid until the next read of `reader`.
 """
 function read_time_series_values!(
     reader::IS.AbstractForecastReader,
-    component::IS.InfrastructureSystemsComponent,
-    initial_time::Dates.DateTime,
+    owner::IS.InfrastructureSystemsType,
+    time::Dates.DateTime,
     len::Int,
 )
-    IS.read_forecast_window!(reader, initial_time)
-    window = IS.get_forecast_window(reader, IS.get_forecast_entry_index(reader, component))
-    return _copy_window_steps(reader, window, len)
+    IS.read_forecast_window!(reader, time)
+    window = IS.get_forecast_window(reader, IS.get_forecast_entry_index(reader, owner))
+    return _window_values(reader, window, len)
 end
 
-# The reader reuses its buffers at the next read, so the build keeps copies.
-_copy_window_steps(::IS.AbstractForecastReader, window::AbstractVector, len::Int) =
-    window[1:len]
-_copy_window_steps(::IS.AbstractForecastReader, window::AbstractArray, len::Int) =
-    [collect(step) for step in _window_steps(window, len)]
+_window_values(::IS.AbstractForecastReader, window::AbstractVector, len::Int) =
+    view(window, 1:len)
+_window_values(::IS.AbstractForecastReader, window::AbstractArray, len::Int) =
+    collect(_window_steps(window, len))
 # A member forecast's window is (time, member): one row of members per step.
-_copy_window_steps(
+_window_values(
     ::IS.ForecastReader{<:Union{IS.Probabilistic, IS.Scenarios}},
     window::AbstractMatrix,
     len::Int,
-) = window[1:len, :]
+) = view(window, 1:len, :)
 
 """
 One window's first `horizon` steps, one per time step. A window's first axis is time; a
@@ -277,14 +337,20 @@ function _readable_rows(
     return matched
 end
 
-# The rows of the series `name` by owner id. One catalog query for each category and name.
+# The rows of the series `name` by owner id, for the owner category of `owner`. One catalog
+# query for each category and name.
 function _series_rows(
     container::OptimizationContainer,
-    category::IS.InfraStore.OwnerCategory,
+    owner::IS.InfrastructureSystemsType,
     name::String,
 )
     cache = get_time_series_reader_cache(container)
+    category = IS.get_owner_category(owner)
     return get!(cache.rows, (category, name)) do
+        if isempty(cache.rows)
+            cache.manager = IS.get_time_series_manager(owner)
+            cache.change_count = IS.get_time_series_change_count(cache.manager)
+        end
         rows = SeriesRows()
         for md in IS.list_time_series_metadata(
             get_system(cache); owner_category = category, name = name,
@@ -305,7 +371,7 @@ function list_model_series_metadata(
     owner::IS.InfrastructureSystemsType,
     name::AbstractString,
 )::Vector{IS.TimeSeriesMetadata}
-    rows = _series_rows(container, IS.get_owner_category(owner), String(name))
+    rows = _series_rows(container, owner, String(name))
     id = IS.get_id(owner)
     haskey(rows, id) || return IS.TimeSeriesMetadata[]
     stored = rows[id]
@@ -371,15 +437,231 @@ function get_model_series_metadata(
 end
 
 """
-The stored series `name` of `owner` that the model reads.
+The name of the series of `key`, which `owner` has. The first key of a name reads the
+catalog. The other keys of that name do not.
 """
-function get_model_series(
+function get_series_name(
+    container::OptimizationContainer,
+    owner::IS.InfrastructureSystemsType,
+    key::IS.TimeSeriesKey,
+)::String
+    names = get_time_series_reader_cache(container).series_names
+    id = IS.get_association_id(key)
+    if !haskey(names, id)
+        name = IS.get_name(IS.get_time_series_metadata(owner, key))
+        rows = _series_rows(container, owner, name)
+        for owner_rows in values(rows), md in owner_rows
+            names[IS.get_association_id(md)] = name
+        end
+    end
+    return names[id]
+end
+
+"""
+The largest number of segments of one step of the piecewise step series `name` of `owner`
+that the model reads. It reads the metadata only, not the values.
+"""
+get_max_tranches(
+    container::OptimizationContainer,
+    owner::IS.InfrastructureSystemsType,
+    name::AbstractString,
+)::Int = IS.get_max_segments(get_model_series_metadata(container, owner, name))
+
+"""
+All windows of the series `name` of `owner` that the model reads, as (window start, values).
+A model without windows gets the stored values as one window. The windows of a static series
+are views of one array.
+
+Throws `ArgumentError` if the series has value axes: it must have one value at each step.
+"""
+function get_model_windows(
     container::OptimizationContainer,
     owner::IS.InfrastructureSystemsComponent,
     name::AbstractString,
 )
     md = get_model_series_metadata(container, owner, name)
-    return IS.get_time_series(owner, IS.get_time_series_key(md))
+    series = IS.get_time_series(owner, IS.get_time_series_key(md))
+    parameters = get_time_series_parameters(get_model_time_series(container))
+    return _model_windows(parameters, series, owner)
+end
+
+function _model_windows(
+    ::IS.StaticTimeSeriesParameters,
+    series::IS.StaticTimeSeries,
+    owner,
+)
+    values = _one_value_per_step(IS.get_time_series_values(owner, series), owner, series)
+    return [(IS.get_initial_timestamp(series), view(values, 1:length(values)))]
+end
+
+function _model_windows(
+    parameters::IS.ForecastParameters,
+    forecast::IS.AbstractDeterministic,
+    owner,
+)
+    steps = div(parameters.horizon, parameters.resolution)
+    return map(IS.get_initial_times(forecast)) do start
+        values = _one_value_per_step(
+            IS.get_time_series_values(owner, forecast; start_time = start),
+            owner,
+            forecast,
+        )
+        return (start, view(values, 1:steps))
+    end
+end
+
+function _model_windows(
+    parameters::IS.ForecastParameters,
+    series::IS.StaticTimeSeries,
+    owner,
+)
+    values = _one_value_per_step(IS.get_time_series_values(owner, series), owner, series)
+    steps = div(parameters.horizon, parameters.resolution)
+    offset = IS.get_window_row_offset(
+        parameters, IS.get_initial_timestamp(series), length(values))
+    starts = IS.get_initial_times(
+        parameters.initial_timestamp,
+        parameters.count,
+        parameters.interval,
+    )
+    return map(starts) do start
+        row = offset + IS.get_window_start_row(parameters, start)
+        return (start, view(values, row:(row + steps - 1)))
+    end
+end
+
+_one_value_per_step(values::AbstractVector, owner, series) = values
+function _one_value_per_step(::AbstractArray, owner, series)
+    throw(
+        ArgumentError(
+            "$(_series_label(owner, IS.get_name(series))) has more than one value at " *
+            "each step. `get_model_windows` reads one value at each step.",
+        ),
+    )
+end
+
+"""
+The value of the series `name` of `owner` one step before the initial time of the model, or
+`default` if the series has no value at that step. A forecast gives the value of the latest
+window that starts at or before that step. `owner` must have the series.
+
+Throws `IS.ConflictingInputsError` if the windows of a forecast do not start a whole number
+of steps apart.
+"""
+function get_value_before_window(
+    container::OptimizationContainer,
+    owner::IS.InfrastructureSystemsComponent,
+    name::AbstractString,
+    default::Float64,
+)::Float64
+    settings = get_settings(container)
+    time = get_initial_time(settings) - get_resolution(settings)
+    md = get_model_series_metadata(container, owner, name)
+    _check_window_interval(md, owner, name)
+    _has_value_at(md, time) || return default
+    return _value_at(md, owner, String(name), time)
+end
+
+_check_window_interval(::IS.TimeSeriesMetadata, owner, name) = nothing
+
+# The step before a window is a sample of the previous window only if the windows start a
+# whole number of steps apart.
+function _check_window_interval(
+    metadata::IS.TimeSeriesMetadata{<:IS.Forecast},
+    owner,
+    name,
+)
+    interval = Dates.Millisecond(IS.get_interval(metadata))
+    resolution = Dates.Millisecond(IS.get_resolution(metadata))
+    if IS.get_count(metadata) > 1 && !iszero(interval % resolution)
+        throw(
+            IS.ConflictingInputsError(
+                "$(_series_label(owner, name)) has windows starting every " *
+                "$(Dates.canonicalize(interval)) at a resolution of " *
+                "$(Dates.canonicalize(resolution)). The interval must be a whole number " *
+                "of resolution steps, so that the step before each window is a sample " *
+                "of the previous one.",
+            ),
+        )
+    end
+    return
+end
+
+# The last timestamp of a single time series.
+_last_timestamp(metadata::IS.TimeSeriesMetadata{<:IS.SingleTimeSeries}) =
+    IS.get_initial_timestamp(metadata) +
+    (IS.get_length(metadata) - 1) * IS.get_resolution(metadata)
+
+_has_value_at(
+    metadata::IS.TimeSeriesMetadata{<:IS.SingleTimeSeries},
+    time::Dates.DateTime,
+) = IS.get_initial_timestamp(metadata) <= time <= _last_timestamp(metadata)
+
+function _value_at(
+    metadata::IS.TimeSeriesMetadata{<:IS.SingleTimeSeries},
+    owner,
+    name::String,
+    time::Dates.DateTime,
+)
+    values = IS.get_time_series_values(
+        IS.SingleTimeSeries,
+        owner,
+        name;
+        start_time = time,
+        len = 1,
+        resolution = IS.get_resolution(metadata),
+    )
+    return Float64(only(values))
+end
+
+# A forecast is read from the latest window that starts at or before `time`, which is the
+# window of the previous step of a rolling simulation. Returns that window's start and the
+# position of `time` in it, counted from 0.
+function _forecast_window_position(
+    metadata::IS.TimeSeriesMetadata{<:IS.Forecast},
+    time::Dates.DateTime,
+)
+    first_time = IS.get_initial_timestamp(metadata)
+    resolution = Dates.Millisecond(IS.get_resolution(metadata))
+    interval = Dates.Millisecond(IS.get_interval(metadata))
+    count = IS.get_count(metadata)
+    elapsed = Dates.Millisecond(time - first_time)
+    # A single-window forecast has a zero interval, so its only window is the first.
+    k = 0
+    if count > 1
+        k = min(count - 1, fld(Dates.value(elapsed), Dates.value(interval)))
+    end
+    start = first_time + k * interval
+    offset = Dates.value(Dates.Millisecond(time - start)) ÷ Dates.value(resolution)
+    return start, offset
+end
+
+function _has_value_at(metadata::IS.TimeSeriesMetadata{<:IS.Forecast}, time::Dates.DateTime)
+    time < IS.get_initial_timestamp(metadata) && return false
+    _, offset = _forecast_window_position(metadata, time)
+    resolution = Dates.Millisecond(IS.get_resolution(metadata))
+    steps =
+        Dates.value(Dates.Millisecond(IS.get_horizon(metadata))) ÷ Dates.value(resolution)
+    return offset < steps
+end
+
+function _value_at(
+    metadata::IS.TimeSeriesMetadata{<:IS.Forecast},
+    owner,
+    name::String,
+    time::Dates.DateTime,
+)
+    start, offset = _forecast_window_position(metadata, time)
+    values = IS.get_time_series_values(
+        IS.get_time_series_type(metadata),
+        owner,
+        name;
+        start_time = start,
+        len = offset + 1,
+        resolution = IS.get_resolution(metadata),
+        interval = IS.get_interval(metadata),
+    )
+    return Float64(last(values))
 end
 
 """
@@ -472,7 +754,7 @@ the reader cache of `container`.
 """
 function check_series_coverage(container, owners, name::AbstractString)
     isempty(owners) && return
-    rows = _series_rows(container, IS.get_owner_category(first(owners)), String(name))
+    rows = _series_rows(container, first(owners), String(name))
     any(
         o ->
             haskey(rows, IS.get_id(o)) &&
@@ -481,5 +763,46 @@ function check_series_coverage(container, owners, name::AbstractString)
     ) || return
     reader = get_time_series_reader!(container, DecisionSeriesType, String(name))
     foreach(owner -> IS.check_forecast_owner(reader, owner), owners)
+    return
+end
+
+# True if the time series did not change after the first read of the cache. A reader of a name
+# without rows has no change count, so it is not current.
+function _is_current(cache::TimeSeriesReaderCache)
+    names = Set(last(key) for key in keys(cache.rows))
+    all(key -> key[2] in names, keys(cache.readers)) || return false
+    isempty(cache.rows) && return true
+    return IS.get_time_series_change_count(cache.manager) == cache.change_count
+end
+
+"""
+Make the time series that `model` read agree with its System. Call it at the start of a
+build. If the time series changed after the model read them (an add, a removal or a new
+owner id), this function empties the time series cache and does the checks of the
+constructor again.
+
+Throws `IS.ConflictingInputsError` if the model cannot use the new data with the settings
+that the constructor resolved.
+"""
+function refresh_time_series!(model::AbstractOptimizationModel)
+    container = get_optimization_container(model)
+    cache = get_time_series_reader_cache(container)
+    _is_current(cache) && return
+    resolved = get_model_time_series(container)
+    time_series = resolve_time_series(
+        typeof(model), get_system(model), copy(get_settings(container)))
+    if time_series != resolved
+        throw(
+            IS.ConflictingInputsError(
+                "The time series of the System changed. The model resolved " *
+                "$(get_time_series_parameters(resolved)), but the data now gives " *
+                "$(get_time_series_parameters(time_series)). You must construct a new " *
+                "model.",
+            ),
+        )
+    end
+    # The stale cache stays until here, so a second call throws again.
+    empty!(cache)
+    _check_template_coverage(model, resolved)
     return
 end

@@ -8,7 +8,9 @@ The time series readers of one optimization container, one per (series type, nam
 resolution, interval), each built on first use against the system that
 `init_optimization_container!` binds. The build reads parameter values through them, and a
 simulation refreshes parameters through the same readers at each step. It also keeps the
-catalog rows of each series name that the model asked for.
+catalog rows of each series name that the model asked for, and two answers for each series
+association id. When it reads the first rows, it keeps the change count of the time series,
+which [`refresh_time_series!`](@ref) compares with the store.
 """
 mutable struct TimeSeriesReaderCache
     system::Union{Nothing, IS.InfrastructureSystemsContainer}
@@ -17,6 +19,13 @@ mutable struct TimeSeriesReaderCache
         Union{IS.AbstractForecastReader, IS.StaticTimeSeriesReader},
     }
     rows::Dict{Tuple{IS.InfraStore.OwnerCategory, String}, SeriesRows}
+    series_names::Dict{Int64, String}
+    # True if a curve series has a nonzero step in any window.
+    nontrivial_curves::Dict{Int64, Bool}
+    # The time series manager and its change count at the first read. Both are valid only if
+    # `rows` is not empty.
+    manager::Union{Nothing, IS.TimeSeriesManager}
+    change_count::Int
 end
 
 function TimeSeriesReaderCache()
@@ -27,13 +36,19 @@ function TimeSeriesReaderCache()
             Union{IS.AbstractForecastReader, IS.StaticTimeSeriesReader},
         }(),
         Dict{Tuple{IS.InfraStore.OwnerCategory, String}, SeriesRows}(),
+        Dict{Int64, String}(),
+        Dict{Int64, Bool}(),
+        nothing,
+        0,
     )
 end
 
-# The readers and the rows are snapshots of the store, so they have one life.
+# All contents are snapshots of the store, so they have one life.
 function Base.empty!(cache::TimeSeriesReaderCache)
     empty!(cache.readers)
     empty!(cache.rows)
+    empty!(cache.series_names)
+    empty!(cache.nontrivial_curves)
     return cache
 end
 

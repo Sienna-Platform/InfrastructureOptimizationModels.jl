@@ -174,21 +174,28 @@ function _axes_container(data, t0; steps = 24)
     return container
 end
 
+# The first 24 steps of the series, through the reader of the container.
+_read(container, ::Type{T}, component, name) where {T <: IS.TimeSeriesData} =
+    IOM.read_time_series_values!(
+        IOM.get_time_series_reader!(container, T, name),
+        component,
+        IOM.get_initial_time(container),
+        24,
+    )
+
 @testset "Series with value axes read as flattened steps" begin
     data, component, t0, links, shares = _axes_fixture()
 
     @testset "a Deterministic matrix gives one vector per step" begin
         container = _axes_container(data, t0)
-        got = IOM.get_time_series_initial_values!(
-            container, IS.Deterministic, component, "shares")
+        got = _read(container, IS.Deterministic, component, "shares")
         @test length(got) == 24
         @test all(got[t] == shares[t, :] for t in 1:24)
     end
 
     @testset "a rank-3 SingleTimeSeries is flattened column-major and keeps Int64" begin
         container = _axes_container(data, t0 + Hour(24))
-        got = IOM.get_time_series_initial_values!(
-            container, IS.SingleTimeSeries, component, "links")
+        got = _read(container, IS.SingleTimeSeries, component, "links")
         @test length(got) == 24
         @test eltype(first(got)) == Int64
         @test got[1] == vec(links[25, :, :])
@@ -210,8 +217,7 @@ end
         IS.transform_single_time_series!(
             sd, IS.DeterministicSingleTimeSeries, Hour(24), Hour(24))
         container = _axes_container(sd, t0 + Hour(24))
-        got = IOM.get_time_series_initial_values!(
-            container, IS.Deterministic, owner, "links")
+        got = _read(container, IS.Deterministic, owner, "links")
         @test length(got) == 24
         @test eltype(first(got)) == Int64
         @test got[1] == vec(links[25, :, :])
@@ -220,8 +226,7 @@ end
 
     @testset "unaxed series are unchanged" begin
         container = _axes_container(data, t0)
-        got = IOM.get_time_series_initial_values!(
-            container, IS.Deterministic, component, "plain")
+        got = _read(container, IS.Deterministic, component, "plain")
         @test collect(got) == collect(1.0:24.0)
     end
 end

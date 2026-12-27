@@ -50,6 +50,32 @@ function add_time_series_parameter_container!(
 end
 
 """
+Write row `i` of `parameter`, a parameter of type `P`. `values` is one number for all time
+steps, or one value for each time step. Each value goes through `unwrap_for_param`.
+`multiplier` fills the same row of the multiplier array.
+"""
+function set_parameter_row!(
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    i::Int,
+    values,
+    multiplier::Float64,
+) where {P <: ParameterType}
+    additional_axes = Base.front(Base.tail(axes(get_parameter_array(parameter))))
+    _set_parameter_values!(
+        get_parameter_array_data(parameter),
+        get_jump_model(container),
+        P(),
+        values,
+        additional_axes,
+        i,
+    )
+    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
+    return
+end
+
+"""
 Add the time series parameter `P` of the component type `D` from the series `ts_name`.
 `owners[i]` owns the series of the parameter row `names[i]`, and `multipliers[i]` is its
 multiplier. Owners that share stored data share one row of the parameter array.
@@ -96,8 +122,10 @@ function add_time_series_parameters!(
     set_subsystem!(attributes, subsystem)
     data = get_parameter_array_data(parameter)
     jump_model = get_jump_model(container)
+    reader = get_time_series_reader!(container, ts_type, ts_name)
+    initial_time = get_initial_time(container)
     for (i, owner) in enumerate(values(rows))
-        series = get_time_series_initial_values!(container, ts_type, owner, ts_name)
+        series = read_time_series_values!(reader, owner, initial_time, length(time_steps))
         _set_parameter_values!(data, jump_model, P(), series, additional_axes, i)
     end
     get_multiplier_array_data(parameter) .= multipliers

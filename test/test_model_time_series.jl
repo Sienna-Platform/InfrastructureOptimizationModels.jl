@@ -6,6 +6,7 @@ for f in (
     :get_forecast_summary_table,
     :derive_forecast_parameters,
     :build_forecast_window_reader,
+    :build_static_time_series_reader,
     :get_static_time_series_summary_table,
 )
     @eval IS.$f(sys::DataSystem, args...; kwargs...) = IS.$f(sys.data, args...; kwargs...)
@@ -313,18 +314,234 @@ _static_container(sys) = _series_container(
     @test isempty(IOM.get_readers(IOM.get_time_series_reader_cache(container)))
 end
 
-@testset "A model reads the stored series of each owner" begin
+# A container of a decision model, with its steps and its initial time.
+function _windowed_container(sys, initial_time; steps = 24, kwargs...)
+    container = _series_container(sys; kwargs...)
+    IOM.set_time_steps!(container, 1:steps)
+    IOM.set_initial_time!(IOM.get_settings(container), initial_time)
+    return container
+end
+
+# Windows at 00:00, 12:00 and 24:00 on January 1. Window `k` holds the value `k`.
+function _add_numbered_forecast!(sys, component; name = "ts")
+    data = IS.SortedDict(
+        DateTime(2024, 1, 1) + Hour(12 * (k - 1)) => fill(Float64(k), 24) for k in 1:3
+    )
+    series = IS.Deterministic(; name = name, resolution = Hour(1), data = data)
+    return IS.add_time_series!(sys.data, component, series)
+end
+
+# The values 1, 2, ... from `start`, one for each hour.
+function _add_count!(sys, component; name = "ts", start = DateTime(2024, 1, 1), len = 48)
+    stamps = collect(range(start; step = Hour(1), length = len))
+    data = IOM.TS.TimeArray(stamps, collect(1.0:len))
+    return IS.add_time_series!(sys.data, component, IS.SingleTimeSeries(; name, data))
+end
+
+@testset "A model window holds the values from a time and names a bad read" begin
     sys = _empty_system()
     forecast = _add_component!(sys, "forecast")
-    _add_forecast!(sys, forecast)
+    _add_numbered_forecast!(sys, forecast)
     static = _add_component!(sys, "static")
-    _add_static!(sys, static)
-    container = _series_container(sys)
-    for (owner, series_type) in
-        ((forecast, IS.Deterministic), (static, IS.SingleTimeSeries))
-        series = IOM.get_model_series(container, owner, "ts")
-        @test nameof(typeof(series)) == nameof(series_type)
+    _add_count!(sys, static)
+    t0 = DateTime(2024, 1, 1)
+
+    container = _windowed_container(sys, t0)
+    read(owner, args...) = IOM.read_model_window!(container, owner, "ts", args...)
+    @test read(forecast) == fill(1.0, 24)
+    @test read(forecast, t0 + Hour(12)) == fill(2.0, 24)
+    @test read(static, t0 + Hour(12)) == 13.0:36.0
+    @test_conflict "has windows starting every" read(forecast, t0 + Hour(1))
+
+    # The reader of the forecasts rejects a horizon that is shorter than the model horizon.
+    short_sys = _empty_system()
+    short = _add_component!(short_sys, "short")
+    IS.add_time_series!(
+        short_sys.data,
+        short,
+        IS.Deterministic(;
+            name = "ts",
+            resolution = Hour(1),
+            data = IS.SortedDict(t0 + Hour(12 * k) => ones(12) for k in 0:2),
+        ),
+    )
+    @test_conflict ["short", "Deterministic forecast ts has the grid"] begin
+        IOM.read_model_window!(_windowed_container(short_sys, t0), short, "ts")
     end
+
+    emulation = _static_container(sys)
+    IOM.set_time_steps!(emulation, 1:2)
+    IOM.set_initial_time!(IOM.get_settings(emulation), t0 + Hour(47))
+    @test_conflict "covers $t0 to $(t0 + Hour(47)), but the model reads" begin
+        IOM.read_model_window!(emulation, static, "ts")
+    end
+    @test IOM.read_model_window!(emulation, static, "ts", t0) == [1.0, 2.0]
+end
+
+@testset "The value before the initial time of a model" begin
+    sys = _empty_system()
+    forecast = _add_component!(sys, "forecast")
+    _add_numbered_forecast!(sys, forecast)
+    static = _add_component!(sys, "static")
+    _add_count!(sys, static)
+    t0 = DateTime(2024, 1, 1)
+    before(owner, time) = IOM.get_value_before_window(
+        _windowed_container(sys, time), owner, "ts", -1.0)
+    @test before(static, t0) == -1.0
+    @test before(static, t0 + Hour(12)) == 12.0
+    @test before(forecast, t0) == -1.0
+    # The window at 00:00 is the last one that starts at or before 11:00.
+    @test before(forecast, t0 + Hour(12)) == 1.0
+    @test before(forecast, t0 + Hour(13)) == 2.0
+    @test before(forecast, t0 + Hour(60)) == -1.0
+end
+
+@testset "All windows that a model reads of one series" begin
+    sys = _empty_system()
+    forecast = _add_component!(sys, "forecast")
+    _add_numbered_forecast!(sys, forecast)
+    static = _add_component!(sys, "static")
+    _add_count!(sys, static)
+    t0 = DateTime(2024, 1, 1)
+    container = _series_container(sys)
+    starts = [t0, t0 + Hour(12), t0 + Hour(24)]
+    windows(owner) = IOM.get_model_windows(container, owner, "ts")
+    @test first.(windows(forecast)) == starts
+    @test last.(windows(forecast)) == [fill(1.0, 24), fill(2.0, 24), fill(3.0, 24)]
+    @test first.(windows(static)) == starts
+    @test last.(windows(static)) == [1.0:24.0, 13.0:36.0, 25.0:48.0]
+    # The windows of a static series are views of one array.
+    @test allequal(parent(values) for (_, values) in windows(static))
+
+    emulation = _static_container(sys)
+    @test IOM.get_model_windows(emulation, static, "ts") == [(t0, collect(1.0:48.0))]
+end
+
+_curve(key) = IS.CostCurve(
+    IS.TimeSeriesPiecewiseIncrementalCurve(key, nothing, nothing), IS.NaturalUnit())
+
+_bid(width, blocks = 1) =
+    IS.PiecewiseStepData([width * k for k in 0:blocks], zeros(blocks))
+
+# A curve forecast with one value for each of the three windows.
+function _add_bids!(sys, component, windows...)
+    data = IS.SortedDict(
+        DateTime(2024, 1, 1) + Hour(12 * (k - 1)) => fill(value, 24) for
+        (k, value) in enumerate(windows)
+    )
+    series = IS.Deterministic(; name = "bid", resolution = Hour(1), data = data)
+    return IS.add_time_series!(sys.data, component, series)
+end
+
+@testset "The name and the size of a curve series" begin
+    sys = _empty_system()
+    owners = [_add_component!(sys, name) for name in ("a", "b")]
+    keys_ = [
+        _add_bids!(sys, owners[1], _bid(1.0), _bid(1.0), _bid(1.0)),
+        _add_bids!(sys, owners[2], _bid(1.0), _bid(1.0), _bid(1.0, 3)),
+    ]
+    container = _windowed_container(sys, DateTime(2024, 1, 1))
+    empty!(CATALOG_QUERIES)
+    @test IOM.get_series_name(container, owners[1], keys_[1]) == "bid"
+    @test IOM.get_series_name(container, owners[2], keys_[2]) == "bid"
+    @test CATALOG_QUERIES == ["bid"]
+    @test IOM.get_max_tranches(container, owners[1], "bid") == 1
+    @test IOM.get_max_tranches(container, owners[2], "bid") == 3
+end
+
+@testset "A curve with a bid in a later window only" begin
+    sys = _empty_system()
+    later, inert = (_add_component!(sys, name) for name in ("later", "inert"))
+    later_curve = _curve(_add_bids!(sys, later, _bid(0.0), _bid(0.0), _bid(1.0)))
+    inert_curve = _curve(_add_bids!(sys, inert, _bid(0.0), _bid(0.0), _bid(0.0)))
+    container = _windowed_container(sys, DateTime(2024, 1, 1))
+    @test !IOM.is_nontrivial_curve(container, later, later_curve)
+    @test IOM.has_nontrivial_window(container, later, later_curve)
+    @test !IOM.has_nontrivial_window(container, inert, inert_curve)
+    # The answer stays without a second read.
+    IS.remove_time_series!(sys.data, IS.Deterministic, later, "bid")
+    @test IOM.has_nontrivial_window(container, later, later_curve)
+end
+
+# The model does not read the transform, so it must not judge the curve by its windows.
+@testset "The interval of a forecast and the step before the window" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    _add_forecast!(sys, owner; interval = Minute(90))
+    t0 = DateTime(2024, 1, 1)
+    container = _windowed_container(
+        sys,
+        t0 + Minute(90);
+        interval = Minute(90),
+        time_series = _decide(_forecast_system(Minute(90))),
+    )
+    # A window of the model needs no whole number of steps.
+    @test IOM.read_model_window!(container, owner, "ts") == ones(24)
+    @test_conflict ["of TestComponent", "whole number of resolution steps"] begin
+        IOM.get_value_before_window(container, owner, "ts", -1.0)
+    end
+end
+
+@testset "The windows of a series with value axes are an error" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    t0 = DateTime(2024, 1, 1)
+    IS.add_time_series!(
+        sys.data,
+        owner,
+        IS.Deterministic(
+            "ts",
+            IS.SortedDict(t0 + Hour(12 * k) => ones(24, 3) for k in 0:2),
+            Hour(1),
+            Hour(12);
+            value_axes = [IS.TimeSeriesAxis("bus", [10, 20, 30])],
+        ),
+    )
+    container = _windowed_container(sys, t0)
+    @test_throws "more than one value at each step" IOM.get_model_windows(
+        container, owner, "ts")
+end
+
+@testset "A curve keyed to a transform is judged by the series that the model reads" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    t0 = DateTime(2024, 1, 1)
+    # The two windows of the transform hold hours 1 to 48. The bid comes after them.
+    bids = [fill(_bid(0.0), 48); fill(_bid(1.0), 12)]
+    data = IOM.TS.TimeArray(collect(range(t0; step = Hour(1), length = 60)), bids)
+    IS.add_time_series!(sys.data, owner, IS.SingleTimeSeries(; name = "bid", data))
+    IS.transform_single_time_series!(
+        sys.data, IS.DeterministicSingleTimeSeries, Hour(24), Hour(24))
+    metadata = only(
+        IS.list_time_series_metadata(
+            owner; time_series_type = IS.DeterministicSingleTimeSeries),
+    )
+    curve = _curve(IS.get_time_series_key(metadata))
+    container = _windowed_container(sys, t0)
+    @test IOM.has_nontrivial_window(container, owner, curve)
+end
+
+@testset "A static curve series has to reach the first time of the model" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    t0 = DateTime(2024, 1, 1)
+    bids = [_bid(1.0), _bid(0.0), _bid(0.0)]
+    data = IOM.TS.TimeArray(collect(range(t0; step = Hour(1), length = 3)), bids)
+    curve = _curve(
+        IS.add_time_series!(
+            sys.data, owner, IS.SingleTimeSeries(; name = "bid", data)),
+    )
+    function has_bid(initial_time)
+        container = IOM.OptimizationContainer(
+            IOM.Settings(MockSystem(100.0); resolution = Hour(1)),
+            JuMP.Model(), IS.SingleTimeSeries; mock_model_kwargs(MockSystem(100.0))...)
+        IOM.set_initial_time!(IOM.get_settings(container), initial_time)
+        IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
+        return IOM.has_nontrivial_window(container, owner, curve)
+    end
+    @test has_bid(t0)
+    @test !has_bid(t0 + Hour(1))
+    @test_conflict ["bid", "covers $t0 to $(t0 + Hour(2))"] has_bid(t0 + Hour(3))
 end
 
 @testset "A series that the model cannot read is an error" begin
@@ -475,6 +692,66 @@ IOM.get_service_models(::MockInvestTemplate) = Dict{Symbol, Any}()
         @test IOM.get_horizon(settings) == IOM.UNSET_HORIZON
         @test IOM.get_initial_time(settings) == IOM.UNSET_INI_TIME
     end
+end
+
+@testset "A refresh reads the series that changed after the model read them" begin
+    sys = _empty_system()
+    a, b = (_add_component!(sys, name) for name in ("a", "b"))
+    _add_forecast!(sys, a)
+    model = IOM.DecisionModel{MockInvestProblem}(
+        build_mock_invest_template(),
+        sys,
+        IOM.Settings(nothing);
+        global_normalization_constant = 100.0,
+        system_uuid = MOCK_SYSTEM_UUID,
+    )
+    container = IOM.get_optimization_container(model)
+    IOM.set_time_steps!(container, 1:24)
+    IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
+    function refreshed(owner)
+        IOM.refresh_time_series!(model)
+        return IOM.has_model_series(container, owner, "ts")
+    end
+
+    @test !IOM.has_model_series(container, b, "ts")
+    empty!(CATALOG_QUERIES)
+    @test !refreshed(b)
+    @test isempty(CATALOG_QUERIES)
+    # Added.
+    _add_forecast!(sys, b)
+    @test refreshed(b)
+    # Removed.
+    IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
+    @test !refreshed(b)
+    # A new owner id.
+    @test refreshed(a)
+    IS.assign_new_id!(sys.data, a)
+    @test refreshed(a)
+    # Moved: the counts of the System stay the same.
+    IS.remove_time_series!(sys.data, IS.Deterministic, a, "ts")
+    _add_forecast!(sys, b)
+    @test refreshed(b)
+    @test !refreshed(a)
+    # Replaced: the series differs only in its values.
+    function replace!(value)
+        IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
+        data = IS.SortedDict(
+            DateTime(2024, 1, 1) + Hour(12 * k) => fill(value, 24) for k in 0:2
+        )
+        series = IS.Deterministic(; name = "ts", resolution = Hour(1), data = data)
+        IS.add_time_series!(sys.data, b, series)
+        IOM.refresh_time_series!(model)
+        return first(IOM.read_model_window!(container, b, "ts"))
+    end
+    @test refreshed(b)
+    @test replace!(7.0) == 7.0
+    # The refresh left no catalog row, only the reader of the read above.
+    @test replace!(8.0) == 8.0
+    @test refreshed(b)
+    # The new data has another window grid than the one the constructor resolved.
+    IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
+    _add_forecast!(sys, b; interval = Hour(6))
+    @test_conflict ["construct a new model"] IOM.refresh_time_series!(model)
 end
 
 # A library outside of IOM adds its parameters with public names only.

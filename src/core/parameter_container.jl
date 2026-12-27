@@ -471,29 +471,3 @@ function _set_parameter_values!(data, jump_model, parameter, values, additional_
     end
     return
 end
-
-"""
-Write row `i` of `parameter`, a parameter of type `P`. `values` is one number for all time
-steps, or one value for each time step. Each value goes through `unwrap_for_param`.
-`multiplier` fills the same row of the multiplier array.
-"""
-function set_parameter_row!(
-    container,
-    ::Type{P},
-    parameter::ParameterContainer,
-    i::Int,
-    values,
-    multiplier::Float64,
-) where {P <: ParameterType}
-    additional_axes = Base.front(Base.tail(axes(get_parameter_array(parameter))))
-    _set_parameter_values!(
-        get_parameter_array_data(parameter),
-        get_jump_model(container),
-        P(),
-        values,
-        additional_axes,
-        i,
-    )
-    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
-    return
-end
