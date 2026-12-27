@@ -359,6 +359,9 @@ function _keep_change_count!(cache::TimeSeriesReaderCache, owner)
     return
 end
 
+# The remedy for a forecast and a static series of one name, without a model to change.
+const _STORE_OTHER_NAME = "Store the actual data under another name."
+
 """
 The metadata rows of the series `name` of `owner` that the model reads: its series type,
 resolution and interval. Returns no rows if `owner` has no series of that name. Throws
@@ -369,7 +372,7 @@ list_model_series_metadata(
     owner::IS.InfrastructureSystemsType,
     name::AbstractString,
 )::Vector{IS.TimeSeriesMetadata} = _list_model_rows(
-    container, owner, name, "Store the actual data under another name.", Returns(true))
+    container, owner, name, _STORE_OTHER_NAME, Returns(true))
 
 # `remedy` tells the user how to separate a forecast and a static series of one name. An
 # owner with a problem that the model does not read has no rows.
@@ -437,18 +440,18 @@ end
 _can_read_windows(::IS.StaticTimeSeriesParameters, _, _, _) = true
 function _can_read_windows(::IS.ForecastParameters, container, owner, name)
     reader = get_time_series_reader!(container, DecisionSeriesType, String(name))
-    return _check_window_owner(reader, owner, Returns(false))
+    return IS.can_read_forecast_owner(reader, owner)
 end
 
 """
-Throw if `owner` has a series `name` that the model cannot read. The error is the one that
-the model constructor gives. An owner without the series is accepted.
+Throw if `owner` has a series `name` that the model cannot read, with the series checks of
+the model constructor. An owner without the series is accepted.
 """
 check_model_series(
     container::OptimizationContainer,
     owner::IS.InfrastructureSystemsType,
     name::AbstractString,
-) = _check_series_coverage(container, [owner], name, "")
+) = _check_series_coverage(container, [owner], name, _STORE_OTHER_NAME)
 
 """
 The metadata of the series `name` of `owner` that the model reads.
@@ -726,6 +729,23 @@ function get_series_owner_ids(
 end
 
 """
+The ids of the components that have a series `name` of any type. A name in the
+`time_series_names` of the settings gives the owners of the series that it maps to. One
+catalog query serves all reads of the name.
+"""
+function get_series_owner_ids(
+    container::OptimizationContainer,
+    name::AbstractString,
+)::Set{Int}
+    rows = _series_rows(
+        container,
+        IS.get_owner_category(IS.InfrastructureSystemsComponent),
+        _stored_name(container, name),
+    )
+    return Set{Int}(keys(rows))
+end
+
+"""
     get_series_owners(container, name)
     get_series_owners(sys, name)
 
@@ -735,13 +755,8 @@ that it maps to, and one catalog query serves all reads of the name. A System ne
 for `IS.get_component(sys, id)`.
 """
 function get_series_owners(container::OptimizationContainer, name::AbstractString)
-    rows = _series_rows(
-        container,
-        IS.get_owner_category(IS.InfrastructureSystemsComponent),
-        _stored_name(container, name),
-    )
     cache = get_time_series_reader_cache(container)
-    owners = _components_by_id(get_system(cache), keys(rows))
+    owners = _components_by_id(get_system(cache), get_series_owner_ids(container, name))
     isempty(owners) || _keep_change_count!(cache, first(owners))
     return owners
 end
@@ -783,11 +798,8 @@ _grid_start(container, ::IS.StaticTimeSeriesParameters) = get_initial_time(conta
 """
     fixed_series(template, sys)
 
-The series that a model reads by a name that no `DeviceModel` or `ServiceModel` gives, as
-`name => reads` pairs. `reads(owner)` is true if the model reads the series of `owner`; it
-must not throw. A [`CheckedSeries`](@ref) also rejects the owners that must not have the
-series. The model checks these series in its constructor. The setting `time_series_names`
-of the model can change each name, unless `reads` is an [`UnmappableSeries`](@ref).
+The series that a model reads by a name that no `DeviceModel` or `ServiceModel` gives, as a
+tuple of [`FixedSeries`](@ref). The model checks these series in its constructor.
 
 Extension point: a downstream package adds a method for its template type. A template
 without fixed names needs no method. The method must not call IOM build functions.
@@ -795,40 +807,31 @@ without fixed names needs no method. The method must not call IOM build function
 fixed_series(::AbstractProblemTemplate, ::IS.InfrastructureSystemsContainer) = ()
 
 """
-The `reads` function of a [`fixed_series`](@ref) name that `time_series_names` cannot change.
-"""
-struct UnmappableSeries{F}
-    reads::F
-end
-(series::UnmappableSeries)(owner) = series.reads(owner)
+    FixedSeries(name, reads; check = Returns(nothing), mappable = true)
 
+A series that a model reads by the fixed name `name`, see [`fixed_series`](@ref).
+`reads(owner)` is true if the model reads the series of `owner`; it must not throw.
+`check(owner, stored_name)` throws for an owner that must not have the series. The setting
+`time_series_names` of the model gives `stored_name`. It cannot change the name if
+`mappable` is false.
 """
-The `reads` function of a [`fixed_series`](@ref) name with a type rule. `check(owner, name)`
-throws for an owner that must not have the series. `name` is the stored name that the model
-reads, after `time_series_names`.
-"""
-struct CheckedSeries{R, C}
+struct FixedSeries{R, C}
+    name::String
     reads::R
     check::C
+    mappable::Bool
 end
-(series::CheckedSeries)(owner) = series.reads(owner)
+FixedSeries(name, reads; check = Returns(nothing), mappable = true) =
+    FixedSeries(name, reads, check, mappable)
 
-_check_owners(_, _, _) = nothing
-function _check_owners(series::CheckedSeries, owners, name::String)
-    foreach(owner -> series.check(owner, name), owners)
-    return
+function _fixed_remedy(series::FixedSeries)
+    series.mappable || return "Remove one of the two."
+    return "Store the actual data under another name and set the model keyword " *
+           "`time_series_names = Dict(\"$(series.name)\" => \"<that name>\")`."
 end
-
-_is_mappable(_) = true
-_is_mappable(::UnmappableSeries) = false
-
-_fixed_remedy(_, name) =
-    "Store the actual data under another name and set the model keyword " *
-    "`time_series_names = Dict(\"$name\" => \"<that name>\")`."
-_fixed_remedy(::UnmappableSeries, name) = "Remove one of the two."
 
 function _check_series_map(names::Dict{String, String}, series)
-    valid = String[name for (name, reads) in series if _is_mappable(reads)]
+    valid = String[fixed.name for fixed in series if fixed.mappable]
     unread = sort!(filter(!in(valid), collect(keys(names))))
     if !isempty(unread)
         throw(
@@ -844,14 +847,16 @@ end
 function _check_fixed_series(container::OptimizationContainer, series)
     names = get_time_series_names(get_settings(container))
     _check_series_map(names, series)
-    for (name, reads) in series
+    for fixed in series
+        name = fixed.name
         owners = get_series_owners(container, name)
-        _check_owners(reads, owners, _stored_name(container, name))
+        stored_name = _stored_name(container, name)
+        foreach(owner -> fixed.check(owner, stored_name), owners)
         if haskey(names, name)
-            _check_mapped_owners(container, name, names[name], owners, reads)
+            _check_mapped_owners(container, name, names[name], owners, fixed.reads)
         end
-        filter!(reads, owners)
-        _check_series_coverage(container, owners, name, _fixed_remedy(reads, name))
+        filter!(fixed.reads, owners)
+        _check_series_coverage(container, owners, name, _fixed_remedy(fixed))
     end
     return
 end
@@ -991,15 +996,11 @@ _check_windows(::IS.StaticTimeSeriesParameters, _, _, _, _) = nothing
 function _check_windows(::IS.ForecastParameters, container, owners, name, reads)
     isempty(owners) && return
     reader = get_time_series_reader!(container, DecisionSeriesType, String(name))
-    foreach(owner -> _check_window_owner(reader, owner, reads), owners)
+    for owner in owners
+        IS.can_read_forecast_owner(reader, owner) && continue
+        reads(owner) && IS.check_forecast_owner(reader, owner)
+    end
     return
-end
-
-# True if the reader can read `owner`. Throws if it cannot and the model reads it.
-function _check_window_owner(reader, owner, reads)
-    IS.can_read_forecast_owner(reader, owner) && return true
-    reads(owner) && IS.check_forecast_owner(reader, owner)
-    return false
 end
 
 # True if the checks passed and the time series did not change after the first read of the

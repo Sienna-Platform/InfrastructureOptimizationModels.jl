@@ -284,7 +284,7 @@ export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
 
 # Series that a model reads by a fixed name
-export fixed_series, UnmappableSeries, CheckedSeries, get_series_owners, reads_series
+export fixed_series, FixedSeries, get_series_owners, reads_series
 
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!

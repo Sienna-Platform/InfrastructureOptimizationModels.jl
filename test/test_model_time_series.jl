@@ -77,6 +77,17 @@ function _static_system(; resolution = Hour(1), len = 48)
     return sys
 end
 
+function _two_features!(sys, component)
+    data = IOM.TS.TimeArray(
+        collect(range(DateTime(2024, 1, 1); step = Hour(1), length = 48)), ones(48))
+    series = IS.SingleTimeSeries(; name = "ts", data = data)
+    for year in ("2030", "2040")
+        IS.add_time_series!(
+            sys.data, component, series; features = Dict("model_year" => year))
+    end
+    return
+end
+
 @testset "A decision model resolves its settings from static data" begin
     settings = IOM.Settings(nothing; horizon = Hour(24), interval = Hour(12))
     series = IOM.resolve_time_series(IOM.DecisionModel, _static_system(), settings)
@@ -300,17 +311,7 @@ _static_container(sys) = _series_container(
     end
     # Equal data does not make two rows one series.
     twins = _add_component!(sys, "twins")
-    for year in ("2030", "2040")
-        data = IOM.TS.TimeArray(
-            collect(range(DateTime(2024, 1, 1); step = Hour(1), length = 48)), ones(48),
-        )
-        IS.add_time_series!(
-            sys.data,
-            twins,
-            IS.SingleTimeSeries(; name = "ts", data = data);
-            features = Dict("model_year" => year),
-        )
-    end
+    _two_features!(sys, twins)
     empty!(IOM.get_time_series_reader_cache(container))
     @test_throws "more than one series ts" one(featured)
     @test_throws "more than one series ts" one(twins)
@@ -609,6 +610,8 @@ end
     IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
     empty!(CATALOG_QUERIES)
     @test IOM.get_series_owners(container, "ts") == [forecast, static]
+    @test IOM.get_series_owner_ids(container, "ts") ==
+          Set(IS.get_id.([forecast, static]))
     @test IOM.has_model_series(container, forecast, "ts")
     @test CATALOG_QUERIES == ["ts"]
 end
@@ -837,16 +840,6 @@ _other_interval!(sys, component) = _add_forecast!(sys, component; interval = Hou
 _other_resolution!(sys, component) =
     _add_static!(sys, component; resolution = Minute(30))
 _too_short!(sys, component) = _add_static!(sys, component; len = 30)
-function _two_features!(sys, component)
-    data = IOM.TS.TimeArray(
-        collect(range(DateTime(2024, 1, 1); step = Hour(1), length = 48)), ones(48))
-    series = IS.SingleTimeSeries(; name = "ts", data = data)
-    for year in ("2030", "2040")
-        IS.add_time_series!(
-            sys.data, component, series; features = Dict("model_year" => year))
-    end
-    return
-end
 
 @testset "A series with a problem stops only a model that reads it: $problem!" for problem! in
                                                                                    (
@@ -904,8 +897,10 @@ IOM.finalize_template!(::FixedTemplate, ::DataSystem) = nothing
 IOM.get_network_model(::FixedTemplate) = nothing
 IOM.get_device_models(template::FixedTemplate) = template.devices
 IOM.get_service_models(::FixedTemplate) = IOM.ServicesModelContainer()
-IOM.fixed_series(::FixedTemplate, ::DataSystem) =
-    ("status" => Returns(true), "zone" => IOM.UnmappableSeries(Returns(true)))
+IOM.fixed_series(::FixedTemplate, ::DataSystem) = (
+    IOM.FixedSeries("status", Returns(true)),
+    IOM.FixedSeries("zone", Returns(true); mappable = false),
+)
 
 _fixed_model(
     model_type,
@@ -975,9 +970,10 @@ IOM.get_device_models(::CheckedTemplate) = Dict{Symbol, Any}()
 IOM.get_service_models(::CheckedTemplate) = IOM.ServicesModelContainer()
 const CHECKED_NAMES = Tuple{String, String}[]
 IOM.fixed_series(::CheckedTemplate, ::DataSystem) = (
-    "status" => IOM.CheckedSeries(
-        owner -> false,
-        (owner, name) -> push!(CHECKED_NAMES, (IS.get_name(owner), name)),
+    IOM.FixedSeries(
+        "status",
+        owner -> false;
+        check = (owner, name) -> push!(CHECKED_NAMES, (IS.get_name(owner), name)),
     ),
 )
 
