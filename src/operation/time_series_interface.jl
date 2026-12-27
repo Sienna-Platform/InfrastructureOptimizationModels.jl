@@ -351,9 +351,13 @@ function _series_rows(
     end
 end
 
-# Records the change count of the time series at the first read of an owner.
+# Records the change count of the time series at the first read of an owner. Rows that the
+# cache has before that can be older than the count, so the next refresh reads them again.
 function _keep_change_count!(cache::TimeSeriesReaderCache, owner)
     isnothing(cache.manager) || return
+    if !isempty(cache.rows)
+        cache.checked = false
+    end
     cache.manager = IS.get_time_series_manager(owner)
     cache.change_count = IS.get_time_series_change_count(cache.manager)
     return
@@ -384,8 +388,8 @@ function _list_model_rows(
     reads,
 )::Vector{IS.TimeSeriesMetadata}
     stored_name = _stored_name(container, name)
-    rows = _series_rows(container, IS.get_owner_category(owner), stored_name)
     _keep_change_count!(get_time_series_reader_cache(container), owner)
+    rows = _series_rows(container, IS.get_owner_category(owner), stored_name)
     id = IS.get_id(owner)
     haskey(rows, id) || return IS.TimeSeriesMetadata[]
     stored = rows[id]
@@ -495,8 +499,8 @@ function get_series_name(
     id = IS.get_association_id(key)
     if !haskey(names, id)
         name = IS.get_name(IS.get_time_series_metadata(owner, key))
-        rows = _series_rows(container, IS.get_owner_category(owner), name)
         _keep_change_count!(get_time_series_reader_cache(container), owner)
+        rows = _series_rows(container, IS.get_owner_category(owner), name)
         for owner_rows in values(rows), md in owner_rows
             names[IS.get_association_id(md)] = name
         end

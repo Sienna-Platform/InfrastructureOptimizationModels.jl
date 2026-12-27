@@ -1050,6 +1050,20 @@ end
         container, b, "ts")
 end
 
+@testset "A refresh finds the first series of a fixed name after another read" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "x")
+    _add_count!(sys, _add_component!(sys, "y"); name = "other")
+    model = _fixed_model(IOM.EmulationModel, sys)
+    container = IOM.get_optimization_container(model)
+    @test isempty(IOM.get_series_owners(container, "status"))
+    _add_count!(sys, owner; name = "status")
+    # This read gives the cache its change count, after the series was added.
+    IOM.has_model_series(container, owner, "status")
+    IOM.refresh_time_series!(model)
+    @test IS.get_name.(IOM.get_series_owners(container, "status")) == ["x"]
+end
+
 @testset "A name that a DeviceModel reads is not a key of the map" begin
     sys = _static_system()
     owner = _add_component!(sys, "x")
