@@ -14,40 +14,33 @@ end
 
 """
 The container's reader over every `T` series named `name`, built on first use. A name in
-the `time_series_names` of the settings reads the series that it maps to. `resolution`
-and `interval` default to the model settings; pass them to read a series at another
-resolution or interval.
+the `time_series_names` of the settings reads the series that it maps to. The resolution
+and the interval are those of the model settings.
 """
 function get_time_series_reader!(
     container::OptimizationContainer,
     ::Type{T},
-    name::String;
-    resolution::Dates.Millisecond = UNSET_RESOLUTION,
-    interval::Dates.Millisecond = UNSET_INTERVAL,
+    name::String,
 ) where {T <: IS.TimeSeriesData}
     settings = get_settings(container)
-    if resolution == UNSET_RESOLUTION
-        resolution = get_resolution(settings)
-    end
+    resolution = get_resolution(settings)
     # The settings interval, not the store's: the store substitutes the resolution for a
     # single-window forecast's zero interval, which matches no stored forecast.
-    if interval == UNSET_INTERVAL
-        interval = get_interval(settings)
-    end
-    name = _stored_name(container, name)
+    interval = get_interval(settings)
+    stored_name = _stored_name(container, name)
     cache = get_time_series_reader_cache(container)
     # The dict's values are abstractly typed, but `T` fixes which reader comes back.
     # Asserting it lets callers infer the concrete reader type and specialize on it.
     time_series = get_model_time_series(container)
     return get!(
         get_readers(cache),
-        (T, name, resolution, interval),
+        (T, stored_name, resolution, interval),
     ) do
         _build_time_series_reader(
             time_series,
             get_system(cache),
             T,
-            name,
+            stored_name,
             resolution,
             interval,
         )
@@ -243,7 +236,7 @@ _window_steps(window::AbstractArray, horizon::Int) =
     (vec(selectdim(window, 1, t)) for t in 1:horizon)
 
 # A supplemental attribute can own a static series.
-# ponytail: reads the whole reader once per step for each component, so a multi-step static
+# Reads the whole reader once per step for each component, so a multi-step static
 # read is O(components × steps) reads; an emulator reads one step, which every component
 # shares. Keep each step's values for the build if a model ever reads many static steps.
 function read_time_series_values!(
@@ -868,47 +861,10 @@ function _check_series_coverage(
     remedy::String,
 )
     isempty(owners) && return
-    category = IS.get_owner_category(first(owners))
-    rows = _series_rows(container, category, _stored_name(container, name))
-    _keep_change_count!(get_time_series_reader_cache(container), first(owners))
-    readable = _readable_owners(
-        get_default_time_series_type(container), container, rows, owners, name, remedy)
+    readable = filter(owner -> _is_readable(container, owner, name, remedy), owners)
     parameters = get_time_series_parameters(get_model_time_series(container))
     _check_windows(parameters, container, readable, name)
     return
-end
-
-# The owners that have one series `name` that the model reads. An owner with one row that the
-# model reads needs no other check, so a constructor does not allocate for it. A dispatch on
-# the model series type `T` for each row is slow, so the function asks each row type one time.
-function _readable_owners(
-    ::Type{T},
-    container::OptimizationContainer,
-    rows::SeriesRows,
-    owners,
-    name::AbstractString,
-    remedy::String,
-) where {T}
-    settings = get_settings(container)
-    resolution = _to_is_resolution(get_resolution(settings))
-    interval = get_interval(settings)
-    reads = Dict{DataType, Bool}()
-    return filter(owners) do owner
-        id = IS.get_id(owner)
-        haskey(rows, id) || return false
-        stored = rows[id]
-        if length(stored) == 1
-            md = only(stored)
-            get!(() -> _is_model_type(T, md), reads, typeof(md)) &&
-                _has_model_resolution(md, resolution) &&
-                (
-                    interval == UNSET_INTERVAL || _has_model_interval(
-                        md, _to_is_interval(IS.get_time_series_type(md), interval))
-                ) &&
-                return true
-        end
-        return _is_readable(container, owner, name, remedy)
-    end
 end
 
 # A model without windows has no window to cover.

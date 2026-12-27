@@ -981,3 +981,32 @@ struct MockSourceParameter <: IOM.VariableValueParameter end
         @test IOM.get_multiplier_array(source).data == repeat([1.0, -1.0], 1, 24)
     end
 end
+
+# The number of catalog rows that `f` decodes. Each query decodes each of its rows one time.
+function _decoded_catalog_rows(f)
+    row_type = typeof(IS.InfraStore.JSON.parse("{}"))
+    count = Ref(0)
+    @eval IS.InfraStore function _decode_metadata(r::$row_type)
+        $count[] += 1
+        return invoke(_decode_metadata, Tuple{AbstractDict}, r)
+    end
+    try
+        Base.invokelatest(f)
+    finally
+        Base.delete_method(which(IS.InfraStore._decode_metadata, (row_type,)))
+    end
+    return count[]
+end
+
+@testset "A constructor reads each series name one time for the reader and for IOM" begin
+    sys = _empty_system()
+    for name in ("a", "b", "c")
+        _add_forecast!(sys, _add_component!(sys, name); name = "status")
+    end
+    empty!(CATALOG_QUERIES)
+    rows = _decoded_catalog_rows() do
+        _fixed_model(IOM.DecisionModel, sys)
+    end
+    @test CATALOG_QUERIES == ["status", "zone"]
+    @test rows == 2 * 3
+end

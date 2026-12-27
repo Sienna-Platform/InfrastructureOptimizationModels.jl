@@ -205,12 +205,13 @@ function _resolve_forecasts(
             ),
         )
     end
-    interval = model_interval
-    if interval == UNSET_INTERVAL
-        interval = only(available_intervals)
+    selected = if model_interval == UNSET_INTERVAL
+        only(available_intervals)
+    else
+        model_interval
     end
     # The store gives one grid to all forecasts of one resolution and interval.
-    stored = first(r for r in forecasts if r.interval == interval)
+    stored = first(r for r in forecasts if r.interval == selected)
     horizon = get_horizon(settings)
     if horizon == UNSET_HORIZON
         horizon = stored.horizon
@@ -229,6 +230,7 @@ function _resolve_forecasts(
             ),
         )
     end
+    interval = selected
     # A stored single window has a zero interval. Its window spans the horizon.
     if iszero(interval)
         interval = horizon
@@ -253,7 +255,7 @@ function _resolve_single_time_series(
     horizon = get_horizon(settings)
     interval = get_interval(settings)
     if horizon == UNSET_HORIZON || interval == UNSET_INTERVAL
-        # ponytail: reads stored DSTS geometry; delete with the DSTS type.
+        # Reads stored DSTS geometry; delete with the DSTS type.
         horizon, interval =
             _stored_window_geometry(forecast, resolution, horizon, interval)
     end
@@ -266,11 +268,11 @@ function _resolve_single_time_series(
     return ModelTimeSeries{DecisionSeriesType}(parameters)
 end
 
-function _stored_window_geometry(forecast, resolution, horizon, interval)
+function _stored_window_geometry(forecast, resolution, horizon, model_interval)
     rows = _forecast_rows(forecast, resolution, "DeterministicSingleTimeSeries")
-    _check_multiple_intervals(interval, Set(r.interval for r in rows))
-    if interval != UNSET_INTERVAL
-        exact = filter(r -> r.interval == interval, rows)
+    _check_multiple_intervals(model_interval, Set(r.interval for r in rows))
+    if model_interval != UNSET_INTERVAL
+        exact = filter(r -> r.interval == model_interval, rows)
         # A single-window row stores a zero interval, which matches any interval.
         if isempty(exact)
             filter!(r -> iszero(r.interval), rows)
@@ -291,6 +293,7 @@ function _stored_window_geometry(forecast, resolution, horizon, interval)
     if horizon == UNSET_HORIZON
         horizon = row.horizon
     end
+    interval = model_interval
     if interval == UNSET_INTERVAL
         interval = row.interval
         # A stored single window has a zero interval. Its window spans the horizon.

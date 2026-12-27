@@ -8,8 +8,9 @@ The time series readers of one optimization container, one per (series type, nam
 resolution, interval), each built on first use against the system of the container. The
 build reads parameter values through them, and a simulation refreshes parameters through the
 same readers at each step. It also keeps the catalog rows of each series name that the model
-asked for, and two answers for each series association id. When it reads the first rows, it keeps the change count of the time series,
-which [`refresh_time_series!`](@ref) compares with the store.
+asked for, and two answers for each series association id. When it reads the first rows, it
+keeps the change count of the time series, which [`refresh_time_series!`](@ref) compares with
+the store.
 """
 mutable struct TimeSeriesReaderCache
     system::Union{Nothing, IS.InfrastructureSystemsContainer}
