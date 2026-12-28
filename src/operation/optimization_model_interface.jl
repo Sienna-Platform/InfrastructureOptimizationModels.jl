@@ -7,6 +7,17 @@ warm_start_enabled(model::AbstractOptimizationModel) =
     get_warm_start(get_optimization_container(model).settings)
 built_for_recurrent_solves(model::AbstractOptimizationModel) =
     get_optimization_container(model).built_for_recurrent_solves
+
+"""
+    set_built_for_recurrent_solves!(model::AbstractOptimizationModel, value::Bool)
+
+Set the recurrent-solve flag on the container of `model`. The build reads the flag, so set it
+before `build!`. With `rebuild_model` the parameters and initial conditions stay constants.
+"""
+function set_built_for_recurrent_solves!(model::AbstractOptimizationModel, value::Bool)
+    set_built_for_recurrent_solves!(get_optimization_container(model), value)
+    return
+end
 get_constraints(model::AbstractOptimizationModel) =
     get_constraints(get_internal(model))
 get_execution_count(model::AbstractOptimizationModel) =
