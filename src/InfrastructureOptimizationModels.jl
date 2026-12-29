@@ -277,7 +277,7 @@ export set_rebuild_model!
 
 # Per-step component statuses
 export AbstractComponentStatuses, AllComponentsActive, ComponentStatusArray
-export get_component_statuses, get_component_status, get_on_status
+export get_component_statuses, get_component_status, get_on_status, get_on_status_row
 export get_component_status_array, scaled_by_component_status
 export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
@@ -319,8 +319,9 @@ export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraint
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
 export add_linear_cost!, add_unused_limit_cost!, ParameterRate
-export add_variable_cost_per_device!
-export add_pwl_term_lambda!, _get_sos_value
+export add_curve_cost!, CurveCost, ParameterCurve
+export AbstractDirectCostSense, DirectCostSense
+export prices_input_at_zero, prices_vom_below_minimum
 export uses_commitment_variables
 export add_cost_to_expression!, add_variant_cost_to_expression!
 # Duration constraint helpers
@@ -379,6 +380,7 @@ export get_slope_parameter,
     get_pwl_anchor_points,
     get_pwl_offset_multipliers,
     has_pwl_offset,
+    get_cost_expressions,
     add_pwl_term_to_objective!
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,
@@ -394,7 +396,7 @@ export get_initial_condition, get_expression, get_variable
 export has_container_key, get_constraints, get_constraint, get_aux_variables
 export get_optimization_container, get_internal
 # Container creation
-export add_constraints_container!, add_variable_cost!
+export add_constraints_container!
 # Initial conditions
 export add_initial_condition_container!
 export has_initial_condition_value, set_ic_quantity!, get_last_recorded_value
@@ -600,13 +602,12 @@ include("common_models/rateofchange_constraints.jl")
 include("objective_function/cost_term_helpers.jl") # generic helpers: add_cost_term_{invariant,variant}!
 include("objective_function/common.jl")
 include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit_cost!
-# add_variable_cost_to_objective! implementations and that's it (no other exported functions)
-# same 5 arguments: container, variable, component, cost_curve, formulation.
-include("objective_function/linear_curve.jl")
-include("objective_function/quadratic_curve.jl")
 
 # PWL cost types and interface (pure type definitions, no dependencies)
 include("objective_function/pwl_cost_types.jl")
+include("objective_function/curve_cost.jl")         # add_curve_cost!
+include("objective_function/linear_curve.jl")
+include("objective_function/quadratic_curve.jl")
 
 # Pure PWL formulation math (must come before cost-data-specific files)
 include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex combination PWL

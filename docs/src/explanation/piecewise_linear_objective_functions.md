@@ -154,13 +154,13 @@ include a ``P_{\min}`` offset:
 
 ### Public API
 
-| Function                                    | Role                                                        |
-|:------------------------------------------- |:----------------------------------------------------------- |
-| [`add_pwl_linking_constraint!`](@ref)       | Links power variable to weighted breakpoints                |
-| [`add_pwl_normalization_constraint!`](@ref) | Ensures ``\sum \lambda_i = u``                              |
-| [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves                   |
-| [`add_manual_sos2_constraint!`](@ref)       | Adds SOS2 adjacency with binaries, so MILP duals work       |
-| [`add_variable_cost_to_objective!`](@ref)   | Entry point — orchestrates variables, constraints, and cost |
+| Function                                    | Role                                                  |
+|:------------------------------------------- |:----------------------------------------------------- |
+| [`add_pwl_linking_constraint!`](@ref)       | Links power variable to weighted breakpoints          |
+| [`add_pwl_normalization_constraint!`](@ref) | Ensures ``\sum \lambda_i = u``                        |
+| [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves             |
+| [`add_manual_sos2_constraint!`](@ref)       | Adds SOS2 adjacency with binaries, so MILP duals work |
+| [`add_curve_cost!`](@ref)                   | Entry point — the loop over the devices and the steps |
 
 ## Delta Formulation (Incremental / Block)
 
@@ -252,8 +252,7 @@ A sense can also override two hooks. Each has a default.
 
   - [`get_pwl_block_key`](@ref) and [`get_pwl_link_key`](@ref) set the container keys
     of the block variables and of the linking rows. A sense can add a prefix to the key.
-  - [`add_pwl_term_to_objective!`](@ref) adds the cost term to the production cost
-    expression and to the invariant or variant objective.
+  - [`get_cost_expressions`](@ref) names the cost expressions that take the cost term.
 
 ### Variables and Constraints
 
@@ -395,7 +394,7 @@ flowchart TB
 
   - The concrete cost senses and their parameter, variable and constraint types
   - The curve and the units scaling multiplier of each device, and the offset hooks
-  - Device-specific cost routing (`add_variable_cost_to_objective!` overloads)
+  - The curve of each device, through the function that it passes to `add_curve_cost!`
   - Parameter population (`add_parameters!` implementations)
   - Objective sign/multiplier overrides
 

@@ -507,30 +507,30 @@ Test types defined in test_utils/test_types.jl.
             @test _var_coef(container, vars["gen1", 1]) ≈ 0.0
         end
 
-        @testset "add_proportional_cost_invariant! propagates per-time-step" begin
+        @testset "a linear curve propagates per time step" begin
             ts = 1:3
             container, vars = _setup_prop_test_container(ts)
             for E in (IOM.FuelCostExpression, IOM.ProductionCostExpression)
                 add_test_expression!(container, E, MockThermalGen, ["gen1"], ts)
             end
             device = make_mock_thermal("gen1"; base_power = 100.0)
-            cost_term = 7.0
-            multiplier = 1.0
-            # SYSTEM_BASE → no normalization; dt = 1 hour → rate = cost_term * multiplier.
-            IOM.add_proportional_cost_invariant!(
-                container, TestCostVariable, device, cost_term,
-                mock_units_scaling_multiplier(container, device, IS.SystemBaseUnit()),
-                multiplier, IOM.FuelCostExpression,
-            )
-            expected = cost_term * multiplier
+            curve = IS.CostCurve(
+                IS.InputOutputCurve(IS.LinearFunctionData(7.0, 0.0)),
+                IS.SystemBaseUnit())
+            IOM.add_curve_cost!(
+                container, TestCostVariable, [device], IOM.AbstractDeviceFormulation,
+            ) do _
+                return IOM.CurveCost(IOM.DirectCostSense(), curve, 1.0, 0.0)
+            end
+            # System base and 1 h steps: the rate is 7.
             for t in ts
                 @test _expr_coef(
                     container, IOM.FuelCostExpression,
-                    vars["gen1", t], "gen1", t) ≈ expected
+                    vars["gen1", t], "gen1", t) ≈ 7.0
                 @test _expr_coef(
                     container, IOM.ProductionCostExpression,
-                    vars["gen1", t], "gen1", t) ≈ expected
-                @test _inv_coef(container, vars["gen1", t]) ≈ expected
+                    vars["gen1", t], "gen1", t) ≈ 7.0
+                @test _inv_coef(container, vars["gen1", t]) ≈ 7.0
             end
         end
 

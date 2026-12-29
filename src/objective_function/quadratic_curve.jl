@@ -29,6 +29,24 @@ function _add_quadraticcurve_variable_term_to_model!(
     return
 end
 
+# `PowerAboveMinimumVariable` has no quadratic cost: the term would need
+# `(P_min_t * on_t + p_t)^2`.
+_check_quadratic_term(::Type{<:VariableType}, ::String, ::Float64) = nothing
+
+function _check_quadratic_term(
+    ::Type{PowerAboveMinimumVariable},
+    name::String,
+    quadratic_term::Float64,
+)
+    abs(quadratic_term) < eps() && return
+    throw(
+        IS.ConflictingInputsError(
+            "Quadratic Cost Curves are not compatible with Compact formulations: \
+            $name has a nonzero quadratic term.",
+        ),
+    )
+end
+
 # The terms are those of the device curve, which the monotonicity check reads. `multiplier`
 # gives them the objective sign.
 # Dispatch for vector proportional/quadratic terms
@@ -113,148 +131,74 @@ function _check_quadratic_monotonicity(
     return
 end
 
-@doc raw"""
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
-
-# Equation
-
-``` gen_cost = dt*sign*(sum(variable.^2)*cost_data[1] + sum(variable)*cost_data[2]) ```
-
-# LaTeX
-
-`` cost = dt\times sign (sum_{i\in I} c_1 v_i^2 + sum_{i\in I} c_2 v_i ) ``
-
-for quadratic factor large enough. If the first term of the quadratic objective is 0.0, adds a
-linear cost term `sum(variable)*cost_data[2]`
-
-# Arguments
-
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* var_key::VariableKey: The variable name
-* component_name::String: The component_name of the variable container
-* cost_component::IS.CostCurve{IS.QuadraticCurve} : container for quadratic factors
-"""
-function add_variable_cost_to_objective!(
+function _add_curve!(
+    ::AbstractDirectCostSense,
+    curve::IS.CostCurve{IS.QuadraticCurve},
     container::OptimizationContainer,
-    ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
-    cost_function::IS.CostCurve{IS.QuadraticCurve},
     ::Type{U},
-    units_scaling_multiplier::Float64,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
-    multiplier = objective_function_multiplier(T, U)
-    value_curve = get_value_curve(cost_function)
-    cost_component = get_function_data(value_curve)
-    quadratic_term = get_quadratic_term(cost_component)
-    proportional_term = get_proportional_term(cost_component)
-    proportional_term_per_unit =
-        get_proportional_cost_per_system_unit(proportional_term, units_scaling_multiplier)
-    quadratic_term_per_unit =
-        get_quadratic_cost_per_system_unit(quadratic_term, units_scaling_multiplier)
+    d,
+    ::Type{F},
+    scale::Float64,
+    multiplier::Float64,
+) where {U, F}
+    data = IS.get_function_data(IS.get_value_curve(curve))
+    _check_quadratic_term(U, get_name(d), IS.get_quadratic_term(data))
+    proportional =
+        get_proportional_cost_per_system_unit(IS.get_proportional_term(data), scale)
     _add_quadraticcurve_variable_cost!(
         container,
-        T,
         U,
-        component,
-        proportional_term_per_unit,
-        quadratic_term_per_unit;
+        F,
+        d,
+        proportional,
+        get_quadratic_cost_per_system_unit(IS.get_quadratic_term(data), scale);
         multiplier = multiplier,
     )
+    _add_below_minimum_cost!(
+        container, U, d, F,
+        proportional * multiplier * get_resolution_in_hours(container),
+        FuelCostExpression)
     return
 end
 
-function _add_fuel_quadratic_variable_cost!(
+# A fuel curve has no `multiplier`: a fuel cost is never negative.
+function _add_curve!(
+    sense::AbstractDirectCostSense,
+    curve::IS.EnergyInputCurve{IS.QuadraticCurve},
     container::OptimizationContainer,
-    ::Type{T},
     ::Type{U},
-    component::IS.InfrastructureSystemsComponent,
-    proportional_fuel_curve::Float64,
-    quadratic_fuel_curve::Float64,
-    fuel_cost::Float64,
-    ::Type{E} = FuelCostExpression,
-) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
+    d,
+    ::Type{F},
+    scale::Float64,
+    ::Float64,
+) where {U, F}
+    data = IS.get_function_data(IS.get_value_curve(curve))
+    _check_quadratic_term(U, get_name(d), IS.get_quadratic_term(data))
+    _add_input_at_zero_cost!(sense, curve, container, d, F)
+    _check_time_varying_energy_input_cost(d, curve)
+    # A time series price applies to the consumption expression, which holds both terms.
+    if IS.is_time_series_backed(curve)
+        add_linear_cost!(
+            _ -> ParameterRate(FuelCostParameter, 1.0), container,
+            FuelConsumptionExpression, [d], F, FuelCostExpression)
+        return
+    end
+    price = IS.get_energy_input_cost(curve)
+    proportional =
+        get_proportional_cost_per_system_unit(IS.get_proportional_term(data), scale) *
+        price
+    cost_expression = energy_input_cost_expression(curve)
     _add_quadraticcurve_variable_cost!(
         container,
-        T,
         U,
-        component,
-        proportional_fuel_curve * fuel_cost,
-        quadratic_fuel_curve * fuel_cost,
-        E,
+        F,
+        d,
+        proportional,
+        get_quadratic_cost_per_system_unit(IS.get_quadratic_term(data), scale) * price,
+        cost_expression,
     )
-end
-
-function _add_fuel_quadratic_variable_cost!(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{U},
-    component::IS.InfrastructureSystemsComponent,
-    proportional_fuel_curve::Float64,
-    quadratic_fuel_curve::Float64,
-    fuel_cost::IS.TimeSeriesKey,
-    ::Type{FuelCostExpression} = FuelCostExpression,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
-    add_linear_cost!(
-        _ -> ParameterRate(FuelCostParameter, 1.0), container,
-        FuelConsumptionExpression, [component], U, FuelCostExpression)
-    return
-end
-
-@doc raw"""
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
-
-# Equation
-
-``` gen_cost = dt*(sum(variable.^2)*cost_data[1]*fuel_cost + sum(variable)*cost_data[2]*fuel_cost) ```
-
-# LaTeX
-
-`` cost = dt\times  (sum_{i\in I} c_f c_1 v_i^2 + sum_{i\in I} c_f c_2 v_i ) ``
-
-for quadratic factor large enough. If the first term of the quadratic objective is 0.0, adds a
-linear cost term `sum(variable)*cost_data[2]`
-
-# Arguments
-
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* var_key::VariableKey: The variable name
-* component_name::String: The component_name of the variable container
-* cost_component::IS.EnergyInputCurve{IS.QuadraticCurve} : container for quadratic factors
-"""
-function add_variable_cost_to_objective!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component::IS.InfrastructureSystemsComponent,
-    cost_function::IS.EnergyInputCurve{IS.QuadraticCurve},
-    ::Type{U},
-    units_scaling_multiplier::Float64,
-) where {T <: VariableType, U <: AbstractDeviceFormulation}
-    _check_time_varying_energy_input_cost(component, cost_function)
-    value_curve = IS.get_value_curve(cost_function)
-    cost_component = IS.get_function_data(value_curve)
-    quadratic_term = IS.get_quadratic_term(cost_component)
-    proportional_term = IS.get_proportional_term(cost_component)
-    proportional_term_per_unit =
-        get_proportional_cost_per_system_unit(proportional_term, units_scaling_multiplier)
-    quadratic_term_per_unit =
-        get_quadratic_cost_per_system_unit(quadratic_term, units_scaling_multiplier)
-    # Exactly one of the EnergyInputCurve's fixed/time-series fuel cost fields is set.
-    fuel_cost = if IS.is_time_series_backed(cost_function)
-        IS.get_energy_input_cost_time_series(cost_function)
-    else
-        IS.get_energy_input_cost(cost_function)
-    end
-    # No objective_function_multiplier: there is no negative cost for fuel curves
-    # (matches the linear fuel path).
-    _add_fuel_quadratic_variable_cost!(
-        container,
-        T,
-        U,
-        component,
-        proportional_term_per_unit,
-        quadratic_term_per_unit,
-        fuel_cost,
-        energy_input_cost_expression(cost_function),
-    )
+    _add_below_minimum_cost!(
+        container, U, d, F, proportional * get_resolution_in_hours(container),
+        cost_expression)
     return
 end

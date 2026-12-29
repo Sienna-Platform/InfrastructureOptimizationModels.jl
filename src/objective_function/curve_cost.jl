@@ -1,0 +1,328 @@
+"""
+The sense of a curve that is the cost of the device itself and not an offer. The curve type
+selects the cost expressions: `FuelCostExpression` for a `CostCurve`, and the expressions of
+the energy input for an `EnergyInputCurve`.
+"""
+abstract type AbstractDirectCostSense end
+
+"The [`AbstractDirectCostSense`](@ref) with no special rule."
+struct DirectCostSense <: AbstractDirectCostSense end
+
+"""
+    prices_input_at_zero(sense::AbstractDirectCostSense) -> Bool
+
+Return true when the input at zero output of a linear or quadratic `EnergyInputCurve` of
+`sense` enters the model. It is true if a library does not add a method.
+"""
+prices_input_at_zero(::AbstractDirectCostSense) = true
+
+"""
+    prices_vom_below_minimum(sense) -> Bool
+
+Return true when the VOM cost of `sense` also prices the output below the minimum of a
+`PowerAboveMinimumVariable`. It is true if a library does not add a method.
+"""
+prices_vom_below_minimum(sense) = true
+
+"""
+    CurveCost(sense, curve, scale, vom_rate)
+
+The cost curve of one device. The `get_curve` function of [`add_curve_cost!`](@ref)
+returns it.
+
+  - `sense`: an [`AbstractDirectCostSense`](@ref), or an
+    [`AbstractPiecewiseLinearCostSense`](@ref) for a curve of blocks (an offer).
+  - `curve`: the `IS.CostCurve` or the `IS.EnergyInputCurve`.
+  - `scale`: the system base power in the power units of `curve`.
+  - `vom_rate`: the VOM cost of one system base unit of power for one hour.
+"""
+struct CurveCost{S, C}
+    sense::S
+    curve::C
+    scale::Float64
+    vom_rate::Float64
+end
+
+"""
+    add_curve_cost!(get_curve, container, U, devices, F; multiplier, skip_empty_curves)
+
+Add the cost curve of each device on its variable `U`: the variables, the rows, the objective
+terms and the cost expressions. `get_curve(device)` returns a [`CurveCost`](@ref).
+
+A curve can be linear, quadratic, piecewise points or piecewise blocks, constant or from a
+time series. The function also adds the VOM cost, the input at zero output of an
+`EnergyInputCurve` and, for `PowerAboveMinimumVariable`, the cost of the output below the
+minimum (see [`get_pwl_anchor_points`](@ref)).
+
+A linear or quadratic `EnergyInputCurve` with a price series prices the whole energy input.
+The caller fills the consumption expression (`FuelConsumptionExpression`) before this call.
+A curve of points fills it here.
+
+A library must define `get_variable_cost_bounds` for quadratic curves, and `has_pwl_offset`,
+`get_pwl_anchor_points` and `get_pwl_offset_multipliers` for blocks.
+
+`multiplier` is the sign of a `CostCurve`. A curve of blocks gets its sign from
+[`get_objective_sign`](@ref). With `skip_empty_curves`, a curve of blocks with no quantity
+adds no curve terms; use it for a device with two sides.
+
+# Example
+
+```julia
+add_curve_cost!(container, PumpFlow, pumps, PumpDispatch) do d
+    return CurveCost(DirectCostSense(), d.curve, 1.0, 0.0)
+end
+```
+"""
+function add_curve_cost!(
+    get_curve::G,
+    container::OptimizationContainer,
+    ::Type{U},
+    devices::Vector{D},
+    ::Type{F};
+    multiplier::Float64 = 1.0,
+    skip_empty_curves::Bool = false,
+) where {
+    G,
+    U <: VariableType,
+    D <: IS.InfrastructureSystemsComponent,
+    F <: AbstractDeviceFormulation,
+}
+    for d in devices
+        _add_device_curve!(
+            get_curve(d), container, U, d, F, multiplier, skip_empty_curves)
+    end
+    return
+end
+
+# Function barrier: the curve type is known only at run time.
+function _add_device_curve!(
+    cost::CurveCost,
+    container::OptimizationContainer,
+    ::Type{U},
+    d,
+    ::Type{F},
+    multiplier::Float64,
+    skip_empty_curves::Bool,
+) where {U, F}
+    _is_skipped(cost.sense, cost.curve, skip_empty_curves) ||
+        _add_curve!(
+            cost.sense, cost.curve, container, U, d, F, cost.scale, multiplier)
+    _add_vom_cost!(cost, container, U, d, F)
+    return
+end
+
+# Only a curve of blocks can have no quantity.
+_is_skipped(::AbstractDirectCostSense, curve, ::Bool) = false
+_is_skipped(::AbstractPiecewiseLinearCostSense, curve, skip_empty_curves::Bool) =
+    skip_empty_curves && !is_nontrivial_curve(curve)
+
+function _add_vom_cost!(
+    cost::CurveCost,
+    container::OptimizationContainer,
+    ::Type{U},
+    d,
+    ::Type{F},
+) where {U, F}
+    iszero(cost.vom_rate) && return
+    rate = cost.vom_rate * get_resolution_in_hours(container)
+    _add_variable_rate!(rate, container, U, d, VOMCostExpression)
+    if prices_vom_below_minimum(cost.sense)
+        _add_below_minimum_cost!(container, U, d, F, rate, VOMCostExpression)
+    end
+    return
+end
+
+# `rate * U[name, t]` at each step, in the invariant objective and in `E`.
+function _add_variable_rate!(
+    rate::Float64,
+    container::OptimizationContainer,
+    ::Type{U},
+    d::D,
+    ::Type{E},
+) where {U <: VariableType, D, E <: ExpressionType}
+    arrays = _CostArrays(
+        container, get_variable(container, U, D), _cost_entries(container, E, D),
+        get_time_steps(container))
+    _add_priced_cost!(arrays, rate, get_name(d))
+    return
+end
+
+# The cost of a linear term of a direct curve.
+function _add_output_rate!(
+    rate::Float64,
+    container::OptimizationContainer,
+    ::Type{U},
+    d,
+    ::Type{F},
+    ::Type{E},
+) where {U, F, E}
+    iszero(rate) && return
+    _add_variable_rate!(rate, container, U, d, E)
+    _add_below_minimum_cost!(container, U, d, F, rate, E)
+    return
+end
+
+# `PowerAboveMinimumVariable` does not hold the minimum `P_min_t * on_t` of the output.
+_add_below_minimum_cost!(
+    ::OptimizationContainer,
+    ::Type{<:VariableType},
+    d,
+    ::Type,
+    ::Float64,
+    ::Type,
+) = nothing
+
+function _add_below_minimum_cost!(
+    container::OptimizationContainer,
+    ::Type{PowerAboveMinimumVariable},
+    d::D,
+    ::Type{F},
+    rate::Float64,
+    ::Type{E},
+) where {D, F, E <: ExpressionType}
+    iszero(rate) && return
+    minimum_output = get_pwl_anchor_points(container, d, PowerAboveMinimumVariable)
+    status = get_on_status_row(container, F, d; commitment_first = true)
+    _add_status_cost!(container, status, rate .* minimum_output, E, D, get_name(d))
+    return
+end
+
+# `rates[t] * status[t]` in `E` and in the invariant objective.
+function _add_status_cost!(
+    container::OptimizationContainer,
+    status::Vector,
+    rates::Vector{Float64},
+    ::Type{E},
+    ::Type{D},
+    name::String,
+) where {E <: ExpressionType, D}
+    for (t, on, rate) in zip(get_time_steps(container), status, rates)
+        iszero(rate) && continue
+        add_cost_term_invariant!(container, on, rate, E, D, name, t)
+    end
+    return
+end
+
+# Input at zero output: `constant * dt * on_t` goes to the consumption expression. A fixed
+# price applies here; a time series price applies to the whole consumption.
+function _add_input_at_zero_cost!(
+    sense::AbstractDirectCostSense,
+    curve::IS.EnergyInputCurve,
+    container::OptimizationContainer,
+    d::D,
+    ::Type{F},
+) where {D, F}
+    prices_input_at_zero(sense) || return
+    constant = IS.get_constant_term(IS.get_function_data(IS.get_value_curve(curve)))
+    iszero(constant) && return
+    rate = constant * get_resolution_in_hours(container)
+    status = get_on_status_row(container, F, d; commitment_first = true)
+    name = get_name(d)
+    _book_status_input!(
+        container, status, rate, energy_input_consumption_expression(curve), D, name)
+    IS.is_time_series_backed(curve) && return
+    _add_status_cost!(
+        container, status,
+        fill(rate * IS.get_energy_input_cost(curve), length(status)),
+        energy_input_cost_expression(curve), D, name)
+    return
+end
+
+function _book_status_input!(
+    container::OptimizationContainer,
+    status::Vector,
+    rate::Float64,
+    ::Type{E},
+    ::Type{D},
+    name::String,
+) where {E <: ExpressionType, D}
+    for (t, on) in zip(get_time_steps(container), status)
+        add_cost_term_to_expression!(container, on, rate, E, D, name, t)
+    end
+    return
+end
+
+"""
+    ParameterCurve(breakpoints, slopes)
+
+A curve of blocks from two parameter arrays with the axes `(name, block, t)`, in the power
+units of the curve.
+"""
+struct ParameterCurve{B, S}
+    breakpoints::B
+    slopes::S
+end
+
+"""
+    add_curve_cost!(get_curve, container, U, devices, service)
+
+Add the curve of blocks of each device for `service`, on the variables `U` of
+`(service, device, t)`. `get_curve(device)` returns a [`CurveCost`](@ref) whose sense is an
+[`AbstractPiecewiseLinearCostSense`](@ref) with the keys of a service and whose curve is a
+[`ParameterCurve`](@ref). The terms change between solves, so they go to the variant
+objective. A curve has no VOM cost here.
+"""
+function add_curve_cost!(
+    get_curve::G,
+    container::OptimizationContainer,
+    ::Type{U},
+    devices::Vector{D},
+    service::S,
+) where {
+    G,
+    U <: VariableType,
+    D <: IS.InfrastructureSystemsComponent,
+    S <: IS.InfrastructureSystemsComponent,
+}
+    variable = get_variable(container, U, ComponentPairKey{D, S})
+    service_name = get_name(service)
+    for d in devices
+        _add_service_curve!(
+            get_curve(d), container, D, get_name(d), service_name, variable)
+    end
+    return
+end
+
+# Function barrier: the types of the curve and of the variables are known only at run time.
+function _add_service_curve!(
+    cost::CurveCost{<:AbstractPiecewiseLinearCostSense, <:ParameterCurve},
+    container::OptimizationContainer,
+    ::Type{D},
+    name::String,
+    service_name::String,
+    variable,
+) where {D}
+    time_steps = get_time_steps(container)
+    constraint = get_block_constraint(cost.sense)
+    links = lazy_container_addition!(
+        container, constraint, D, [service_name], [name], time_steps; sparse = true)
+    widths = lazy_container_addition!(
+        container, get_block_width_constraint(constraint), D, [service_name], [name],
+        1:1, time_steps; sparse = true)
+    for t in time_steps
+        # Padded to the block axis, so the blocks of a later window all exist.
+        breakpoints, slopes = get_piecewise_curve_per_system_unit(
+            Vector{Float64}(cost.curve.breakpoints[name, :, t].data),
+            Vector{Float64}(cost.curve.slopes[name, :, t].data),
+            cost.scale)
+        add_pwl_cost_step!(
+            cost.sense, container, D, name, t, variable[(service_name, name, t)],
+            breakpoints, slopes, 0.0, links, widths, true)
+    end
+    return
+end
+
+# A curve of blocks: an offer. Its variables and rows are those of the delta formulation.
+function _add_curve!(
+    sense::AbstractPiecewiseLinearCostSense,
+    curve::IS.CostCurve,
+    container::OptimizationContainer,
+    ::Type{U},
+    d,
+    ::Type{F},
+    scale::Float64,
+    ::Float64,
+) where {U, F}
+    add_pwl_cost_term!(sense, container, d, U, F, curve, scale)
+    return
+end

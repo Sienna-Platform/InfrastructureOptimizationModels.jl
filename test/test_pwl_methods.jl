@@ -420,7 +420,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with EnergyInputCurve{PiecewisePointCurve}" begin
+    @testset "add_curve_cost! with EnergyInputCurve{PiecewisePointCurve}" begin
         time_steps = 1:2
         # fuel_cost must match what's in the EnergyInputCurve below
         device = make_mock_thermal_pwl(
@@ -473,7 +473,7 @@ end
             IS.EnergyInputType.FUEL,
         )
 
-        IOM.add_variable_cost_to_objective!(
+        add_test_curve!(
             container,
             TestOriginalVariable,
             device,

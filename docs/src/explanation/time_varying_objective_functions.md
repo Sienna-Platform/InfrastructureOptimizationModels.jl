@@ -210,8 +210,9 @@ when [`has_pwl_offset`](@ref) is false, and calls [`add_pwl_cost_step!`](@ref):
     ``\delta_k \leq P_{k+1} - P_k`` through [`add_pwl_block_constraints!`](@ref).
  4. **Build cost:** Computes ``C = \sum m_k \cdot \delta_k \cdot \Delta t`` with the sign
     from [`get_objective_sign`](@ref).
- 5. **Add to variant objective:** [`add_pwl_term_to_objective!`](@ref) adds the cost
-    expression to the variant objective, because the slopes come from parameters.
+ 5. **Add to variant objective:** the cost goes to the expressions of
+    [`get_cost_expressions`](@ref) and to the variant objective, because the slopes come
+    from parameters.
 
 ### Step 3: Simulation Updates
 

@@ -180,27 +180,9 @@ function has_pwl_offset(
 end
 
 """
-    add_pwl_term_to_objective!(sense, container, ::Type{C}, name, t, cost_expr, variant)
+    get_cost_expressions(sense::AbstractPiecewiseLinearCostSense) -> Tuple
 
-Hook that adds `cost_expr` to the production cost expression and to the objective. A true
-`variant` selects the variant objective and a false `variant` selects the invariant objective.
+The cost expressions that take the cost of a curve of blocks. It is
+`(ProductionCostExpression,)` if a library does not add a method.
 """
-function add_pwl_term_to_objective!(
-    ::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    ::Type{C},
-    name::String,
-    t::Int,
-    cost_expr::JuMP.AffExpr,
-    variant::Bool,
-) where {C <: IS.InfrastructureSystemsComponent}
-    if variant
-        add_variant_cost_to_expression!(
-            container, ProductionCostExpression, cost_expr, C, name, t)
-        add_to_objective_variant_expression!(container, cost_expr)
-    else
-        add_cost_to_expression!(container, ProductionCostExpression, cost_expr, C, name, t)
-        add_to_objective_invariant_expression!(container, cost_expr)
-    end
-    return
-end
+get_cost_expressions(::AbstractPiecewiseLinearCostSense) = (ProductionCostExpression,)

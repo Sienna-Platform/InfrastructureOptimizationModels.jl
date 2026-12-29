@@ -57,36 +57,36 @@ function setup_container_with_variables(
 end
 
 @testset "Linear Curve Objective Functions" begin
-    @testset "add_proportional_cost_invariant! with NATURAL_UNITS" begin
+    # 25 $/MWh in natural units on a 100 MW system base: 2500 $/p.u.h.
+    @testset "linear cost in natural units" begin
         time_steps = 1:4
         device = make_mock_thermal("gen1"; base_power = 50.0)
         container =
             setup_container_with_variables(time_steps, device; resolution = Dates.Hour(1))
+        curve = IS.CostCurve(
+            IS.InputOutputCurve(IS.LinearFunctionData(25.0, 0.0)), IS.NaturalUnit())
 
-        # Cost: 25.0 $/MWh in natural units, system base = 100 MW
-        # Normalized: 25.0 * 100.0 = 2500.0 $/p.u.h
-        # With dt = 1.0 and multiplier = 1.0: coefficient = 2500.0
-        InfrastructureOptimizationModels.add_proportional_cost_invariant!(
-            container,
-            TestActivePowerVariable,
-            device,
-            25.0,
-            mock_units_scaling_multiplier(container, device, IS.NaturalUnit()),
-            1.0,
-            IOM.ProductionCostExpression,
-        )
+        IOM.add_curve_cost!(
+            container, TestActivePowerVariable, [device], TestLinearFormulation;
+            multiplier = 1.0,
+        ) do d
+            return IOM.CurveCost(
+                IOM.DirectCostSense(), curve,
+                mock_units_scaling_multiplier(container, d, IS.get_power_units(curve)),
+                0.0)
+        end
 
-        expected_coef = 25.0 * 100.0 * 1.0
         @test verify_objective_coefficients(
             container,
             TestActivePowerVariable,
             MockThermalGen,
             "gen1",
-            expected_coef,
+            2500.0,
         )
     end
 
-    @testset "add_proportional_cost_invariant! with multiplier and sub-hourly resolution" begin
+    # 20 $/p.u.h, multiplier 2, 15 min steps: 20 * 2 * 0.25.
+    @testset "linear cost with a multiplier and a step under one hour" begin
         time_steps = 1:4
         device = make_mock_thermal("gen1"; base_power = 100.0)
         container =
@@ -95,46 +95,46 @@ end
                 device;
                 resolution = Dates.Minute(15),
             )
+        curve = IS.CostCurve(
+            IS.InputOutputCurve(IS.LinearFunctionData(20.0, 0.0)), IS.SystemBaseUnit())
 
-        # Cost: 20.0 $/MWh in system base, multiplier = 2.0
-        # dt = 0.25, so coefficient = 20.0 * 2.0 * 0.25 = 10.0
-        InfrastructureOptimizationModels.add_proportional_cost_invariant!(
-            container,
-            TestActivePowerVariable,
-            device,
-            20.0,
-            mock_units_scaling_multiplier(container, device, IS.SystemBaseUnit()),
-            2.0,
-            IOM.ProductionCostExpression,
-        )
+        IOM.add_curve_cost!(
+            container, TestActivePowerVariable, [device], TestLinearFormulation;
+            multiplier = 2.0,
+        ) do d
+            return IOM.CurveCost(
+                IOM.DirectCostSense(), curve,
+                mock_units_scaling_multiplier(container, d, IS.get_power_units(curve)),
+                0.0)
+        end
 
-        expected_coef = 20.0 * 2.0 * 0.25
         @test verify_objective_coefficients(
             container,
             TestActivePowerVariable,
             MockThermalGen,
             "gen1",
-            expected_coef,
+            10.0,
         )
     end
 
-    @testset "add_proportional_cost_invariant! skips zero cost" begin
+    @testset "a zero linear cost adds no term" begin
         time_steps = 1:3
         device = make_mock_thermal("gen1"; base_power = 100.0)
         container =
             setup_container_with_variables(time_steps, device; resolution = Dates.Hour(1))
+        curve = IS.CostCurve(
+            IS.InputOutputCurve(IS.LinearFunctionData(0.0, 0.0)), IS.NaturalUnit())
 
-        InfrastructureOptimizationModels.add_proportional_cost_invariant!(
-            container,
-            TestActivePowerVariable,
-            device,
-            0.0,
-            mock_units_scaling_multiplier(container, device, IS.NaturalUnit()),
-            1.0,
-            IOM.ProductionCostExpression,
-        )
+        IOM.add_curve_cost!(
+            container, TestActivePowerVariable, [device], TestLinearFormulation;
+            multiplier = 1.0,
+        ) do d
+            return IOM.CurveCost(
+                IOM.DirectCostSense(), curve,
+                mock_units_scaling_multiplier(container, d, IS.get_power_units(curve)),
+                0.0)
+        end
 
-        # Should have zero coefficients since cost_term is zero
         @test verify_objective_coefficients(
             container,
             TestActivePowerVariable,
@@ -144,7 +144,7 @@ end
         )
     end
 
-    @testset "add_variable_cost_to_objective! with CostCurve{LinearCurve}" begin
+    @testset "add_curve_cost! with CostCurve{LinearCurve}" begin
         @testset "NATURAL_UNITS" begin
             time_steps = 1:3
             # Device with 50 MW base power, system has 100 MW base
@@ -161,7 +161,7 @@ end
                 IS.NaturalUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -202,7 +202,7 @@ end
                 IS.SystemBaseUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -244,7 +244,7 @@ end
                 IS.ComponentBaseUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -287,7 +287,7 @@ end
                 IS.NaturalUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -341,7 +341,7 @@ end
             container = setup_container_with_variables(
                 time_steps, device; resolution = Dates.Hour(1),
             )
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -367,7 +367,7 @@ end
         @test coefs[:NATURAL_UNITS] ≈ rate * system_base atol = 1e-10
     end
 
-    @testset "add_variable_cost_to_objective! with EnergyInputCurve{LinearCurve}" begin
+    @testset "add_curve_cost! with EnergyInputCurve{LinearCurve}" begin
         time_steps = 1:3
         device = make_mock_thermal("gen1"; base_power = 50.0)
         container = setup_container_with_variables(
@@ -388,7 +388,7 @@ end
             IS.EnergyInputType.FUEL,
         )
 
-        InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+        add_test_curve!(
             container,
             TestActivePowerVariable,
             device,
@@ -439,7 +439,7 @@ end
         @test IOM.energy_input_cost_expression(heat_curve) == IOM.HeatCostExpression
         @test IOM.energy_input_consumption_expression(heat_curve) ==
               IOM.HeatConsumptionExpression
-        InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+        add_test_curve!(
             container,
             TestActivePowerVariable,
             device,
@@ -476,7 +476,7 @@ end
             IS.LinearCurve(0.0),
             IS.LinearCurve(0.0),
             IS.EnergyInputType.HEAT)
-        @test_throws r"only FUEL inputs take a time series price" InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+        @test_throws r"only FUEL inputs take a time series price" add_test_curve!(
             container,
             TestActivePowerVariable,
             device,
@@ -551,7 +551,7 @@ end
             IS.EnergyInputType.FUEL,
         )
 
-        IOM.add_variable_cost_to_objective!(
+        add_test_curve!(
             container,
             TestActivePowerVariable,
             device,

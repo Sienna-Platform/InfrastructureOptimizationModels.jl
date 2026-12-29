@@ -259,7 +259,7 @@ end
         container3 = setup_quadratic_test_container(1:1, device3)
         benefit = IS.CostCurve(IS.QuadraticCurve(-1.0, 30.0, 0.0), IS.SystemBaseUnit())
         @test_logs min_level = Logging.Warn begin
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container3,
                 TestActivePowerVariable,
                 device3,
@@ -322,7 +322,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with CostCurve{QuadraticCurve}" begin
+    @testset "add_curve_cost! with CostCurve{QuadraticCurve}" begin
         @testset "NATURAL_UNITS" begin
             time_steps = 1:3
             device = make_mock_thermal(
@@ -340,7 +340,7 @@ end
                 IS.NaturalUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -387,7 +387,7 @@ end
                 IS.SystemBaseUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -431,7 +431,7 @@ end
                 IS.ComponentBaseUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -477,7 +477,7 @@ end
                 IS.NaturalUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -539,7 +539,7 @@ end
             container = setup_quadratic_test_container(
                 time_steps, device; resolution = Dates.Hour(1),
             )
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -607,7 +607,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with EnergyInputCurve{QuadraticCurve}" begin
+    @testset "add_curve_cost! with EnergyInputCurve{QuadraticCurve}" begin
         time_steps = 1:3
         device = make_mock_thermal(
             "gen1";
@@ -629,7 +629,7 @@ end
             IS.EnergyInputType.FUEL,
         )
 
-        InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+        add_test_curve!(
             container,
             TestActivePowerVariable,
             device,

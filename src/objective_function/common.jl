@@ -30,44 +30,6 @@ end
 objective_function_multiplier(::Type{<:VariableType}, ::Type{<:AbstractDeviceFormulation}) =
     1.0
 
-##################################
-#### ActivePowerVariable Cost ####
-##################################
-
-function add_variable_cost!(
-    container::OptimizationContainer,
-    ::Type{U},
-    devices::Union{Vector{T}, IS.FlattenIteratorWrapper{T}},
-    ::Type{V},
-) where {
-    T <: IS.InfrastructureSystemsComponent,
-    U <: VariableType,
-    V <: AbstractDeviceFormulation,
-}
-    for d in devices
-        add_variable_cost_per_device!(container, U, d, V)
-    end
-    return
-end
-
-"""
-Extension point: add the variable cost and the VOM cost of one device to the objective.
-A downstream package reads the operation cost of the device and adds the variable cost
-and the VOM cost terms.
-"""
-function add_variable_cost_per_device!(
-    ::OptimizationContainer,
-    ::Type{U},
-    ::C,
-    ::Type{V},
-) where {
-    C <: IS.InfrastructureSystemsComponent,
-    U <: VariableType,
-    V <: AbstractDeviceFormulation,
-}
-    error("add_variable_cost_per_device! is not implemented for $C, $U and $V")
-end
-
 ##################################################
 ################## Fuel Cost #####################
 ##################################################

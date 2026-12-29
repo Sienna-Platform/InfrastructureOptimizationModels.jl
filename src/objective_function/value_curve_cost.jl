@@ -611,6 +611,35 @@ function add_pwl_cost_step!(
     return
 end
 
+"""
+    add_pwl_term_to_objective!(sense, container, ::Type{C}, name, t, cost, variant)
+
+Add `cost` of a block curve to the expressions of [`get_cost_expressions`](@ref) and to the
+objective. A true `variant` selects the variant objective.
+"""
+function add_pwl_term_to_objective!(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    ::Type{C},
+    name::String,
+    t::Int,
+    cost::JuMP.AffExpr,
+    variant::Bool,
+) where {C <: IS.InfrastructureSystemsComponent}
+    if variant
+        for E in get_cost_expressions(sense)
+            add_variant_cost_to_expression!(container, E, cost, C, name, t)
+        end
+        add_to_objective_variant_expression!(container, cost)
+    else
+        for E in get_cost_expressions(sense)
+            add_cost_to_expression!(container, E, cost, C, name, t)
+        end
+        add_to_objective_invariant_expression!(container, cost)
+    end
+    return
+end
+
 #################################################################################
 # Section 7: Tranche-axis helpers for time-varying PWL parameters
 #
