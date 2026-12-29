@@ -187,14 +187,17 @@ end
 function _add_fuel_quadratic_variable_cost!(
     container::OptimizationContainer,
     ::Type{T},
-    ::Type{<:AbstractDeviceFormulation},
+    ::Type{U},
     component::IS.InfrastructureSystemsComponent,
     proportional_fuel_curve::Float64,
     quadratic_fuel_curve::Float64,
     fuel_cost::IS.TimeSeriesKey,
     ::Type{FuelCostExpression} = FuelCostExpression,
-) where {T <: VariableType}
-    _add_time_varying_fuel_variable_cost!(container, T, component, fuel_cost)
+) where {T <: VariableType, U <: AbstractDeviceFormulation}
+    add_linear_cost!(
+        _ -> ParameterRate(FuelCostParameter, 1.0), container,
+        FuelConsumptionExpression, [component], U, FuelCostExpression)
+    return
 end
 
 @doc raw"""

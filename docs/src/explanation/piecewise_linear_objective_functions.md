@@ -361,7 +361,7 @@ flowchart TB
         A1["Detect cost type on device"]
         A2["Validate cost data and implement\nthe offset hooks of the device"]
         A3["Populate parameter containers\n(slopes, breakpoints per time step)"]
-        A4["Define the cost senses\nand implement proportional_cost\nfor each device type"]
+        A4["Define the cost senses\nfor each device type"]
         A5["Override objective_function_multiplier\n(e.g., -1 for loads)"]
     end
 
@@ -397,7 +397,6 @@ flowchart TB
   - The curve and the units scaling multiplier of each device, and the offset hooks
   - Device-specific cost routing (`add_variable_cost_to_objective!` overloads)
   - Parameter population (`add_parameters!` implementations)
-  - Cost term extraction (`proportional_cost` implementations)
   - Objective sign/multiplier overrides
 
 ## Incremental Interpolation (General PWL Approximation)

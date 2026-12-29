@@ -23,8 +23,6 @@ get_bustype(bus)
 
 # MockOperationCost
 MockOperationCost(10.0)
-MockOperationCost(10.0, true)
-MockOperationCost(10.0, false, 5.0)
 
 # MockThermalGen
 gen = MockThermalGen("gen1", true, bus, (min = 0.0, max = 100.0))

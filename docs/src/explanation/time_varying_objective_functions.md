@@ -165,7 +165,8 @@ terms are added via [`add_cost_term_invariant!`](@ref) or
 
 **Variant expression:** Rebuilt at each simulation step when parameter values are updated.
 Contains cost terms whose coefficients come from time-varying parameters. These terms are
-added via [`add_cost_term_variant!`](@ref) or [`add_to_objective_variant_expression!`](@ref).
+added via [`add_linear_cost!`](@ref) with a [`ParameterRate`](@ref), or via
+[`add_to_objective_variant_expression!`](@ref).
 
 **Why the split?** In rolling-horizon simulations (e.g., `EmulationModel`), the model is
 solved repeatedly with updated data. Invariant terms do not need to be recomputed, saving
@@ -237,38 +238,30 @@ pattern:
 ```mermaid
 flowchart LR
     Check{"Is cost\ntime-varying?"}
-    Check -->|"No"| Static["add_cost_term_invariant!\n(rate is a constant)"]
-    Check -->|"Yes"| TV["add_cost_term_variant!\n(rate from parameter)"]
+    Check -->|"No"| Static["get_rate returns a Float64"]
+    Check -->|"Yes"| TV["get_rate returns a ParameterRate"]
     Static --> InvObj["Invariant Objective"]
     TV --> VarObj["Variant Objective"]
 ```
 
-For start-up and shut-down costs, the loops [`add_start_up_cost!`](@ref) and
-[`add_shut_down_cost!`](@ref) call a per-device hook for each device. POM implements the
-hook: it reads the operation cost of the device and selects the static function
-([`add_start_up_cost_to_objective!`](@ref), [`add_shut_down_cost_to_objective!`](@ref)) or
-the time-varying function ([`add_start_up_cost_time_series_to_objective!`](@ref),
-[`add_shut_down_cost_time_series_to_objective!`](@ref)) by dispatch on the cost type.
-
-For proportional costs (e.g., on-variable cost for thermal generators),
-[`add_proportional_cost_maybe_time_variant!`](@ref) queries POM's `proportional_cost`
-implementation at each time step and routes the result to the appropriate objective
-expression.
+[`add_linear_cost!`](@ref) has the loops over the devices and the time steps. POM passes a
+function that reads one device and returns its rate. A `Float64` goes to the invariant
+expression. A [`ParameterRate`](@ref) reads its parameter at each step and goes to the
+variant expression. Start-up, shut-down, on/off, fuel and slack costs use this function.
 
 ## The IOM-POM Extension Pattern for Parameters
 
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                            | POM                                                 |
-|:-------------------------------------- |:---------------------------------------------- |:--------------------------------------------------- |
-| Define parameter types                 | Abstract parameter types, the sense interface  | Concrete parameter types and cost senses            |
-| Orchestrate parameter creation         | —                                              | `process_cost_parameters!`                          |
-| Validate device-specific constraints   | Generic validation                             | Device-specific overloads (e.g., multi-start units) |
-| Populate parameter containers          | —                                              | `add_parameters!` implementations                   |
-| Read parameters during objective build | `add_pwl_cost_term!`, `add_cost_term_variant!` | PWL offset hooks                                    |
-| Determine if cost is time-varying      | —                                              | `is_time_variant_proportional` implementations      |
-| Extract proportional cost per step     | —                                              | `proportional_cost` implementations                 |
+| Responsibility                         | IOM                                           | POM                                                 |
+|:-------------------------------------- |:--------------------------------------------- |:--------------------------------------------------- |
+| Define parameter types                 | Abstract parameter types, the sense interface | Concrete parameter types and cost senses            |
+| Orchestrate parameter creation         | —                                             | `process_cost_parameters!`                          |
+| Validate device-specific constraints   | Generic validation                            | Device-specific overloads (e.g., multi-start units) |
+| Populate parameter containers          | —                                             | `add_parameters!` implementations                   |
+| Read parameters during objective build | `add_pwl_cost_term!`, `add_linear_cost!`      | PWL offset hooks                                    |
+| Give the rate of a linear cost         | —                                             | the `get_rate` function of `add_linear_cost!`       |
 
 ```mermaid
 sequenceDiagram

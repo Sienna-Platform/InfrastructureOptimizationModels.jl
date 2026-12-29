@@ -96,55 +96,9 @@ get_variable_warm_start_value(
 ###############################
 
 """
-Extension point: Get proportional cost term from operation cost data.
-Non-time-varying signature - returns a single cost value for all time steps.
-"""
-function proportional_cost(
-    ::O,
-    ::Type{V},
-    ::C,
-    ::Type{F},
-) where {
-    O <: IS.DeviceParameter,
-    V <: VariableType,
-    C <: IS.InfrastructureSystemsComponent,
-    F <: AbstractDeviceFormulation,
-}
-    error(
-        "proportional cost not implemented for non-time-varying case for cost type $O, variable type $V, component type $C, formulation $F.",
-    )
-end
-
-"""
-Extension point: Get proportional cost term from operation cost data.
-Time-varying signature - may return different values per time step.
-"""
-function proportional_cost(
-    ::OptimizationContainer,
-    ::O,
-    ::Type{V},
-    ::C,
-    ::Type{F},
-    ::Int,
-) where {
-    O <: IS.DeviceParameter,
-    V <: VariableType,
-    C <: IS.InfrastructureSystemsComponent,
-    F <: AbstractDeviceFormulation,
-}
-    error(
-        "proportional cost not implemented for time-varying case for cost type $O, variable type $V, component type $C, formulation $F.",
-    )
-end
-
-"""
-Extension point: Check if proportional cost term is time-variant.
-Returns true if the cost should be added to the variant objective expression.
-"""
-is_time_variant_proportional(::IS.DeviceParameter) = false
-
-"""
-Extension point: whether to skip adding proportional cost for a given device.
+Extension point: whether the proportional cost of a device is fixed, such as for a device
+that is always on. [`add_linear_cost!`](@ref) then adds it to the cost expression and not to
+the objective.
 
 For thermals, POM skips must-run units.
 """
@@ -164,43 +118,6 @@ skip_proportional_cost(
     ::IS.InfrastructureSystemsComponent,
     ::Type{<:Union{RateofChangeConstraintSlackUp, RateofChangeConstraintSlackDown}},
 ) = false
-
-"""
-Extension point: whether a variable's proportional cost is a per-hour rate, multiplied by
-the step length in hours. Return `false` for variables whose value already grows with the
-step length, so their cost applies once per step.
-"""
-cost_scales_with_resolution(::Type{<:VariableType}) = true
-
-# A ramp slack is the change over one step beyond the ramp limit (rate times step length),
-# so it already grows with the step and its penalty applies once per step.
-cost_scales_with_resolution(
-    ::Type{<:Union{RateofChangeConstraintSlackUp, RateofChangeConstraintSlackDown}},
-) = false
-
-###############################
-###### Start-up Cost ##########
-###############################
-
-"""
-Extension point: Convert raw startup cost to a scalar value.
-Device-specific implementations (e.g., for StartUpStages, MultiStartVariable) are in POM.
-"""
-function start_up_cost(
-    cost::Any, # could be NamedTuple, StartUpStages, AffExpr, or Float.
-    ::Type{T},
-    ::Type{V},
-    ::Type{F},
-) where {
-    T <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
-    F <: AbstractDeviceFormulation,
-}
-    error(
-        "start_up_cost not implemented for cost type $(typeof(cost)), device type $T, " *
-        "variable type $V, formulation $F.",
-    )
-end
 
 """
     calculate_aux_variable_value!(container, key, system, context::AbstractSolveContext)
@@ -330,32 +247,6 @@ function get_min_max_bound_values(
     n = length(get_time_steps(container))
     return (min = fill(Float64(limits.min), n), max = fill(Float64(limits.max), n))
 end
-
-"""
-Extension point: variable cost.
-
-A downstream package gives a method for its cost types. Storage devices map
-`ActivePower{In/Out}` to the charge or discharge variable cost.
-"""
-function variable_cost(
-    cost::IS.DeviceParameter,
-    ::Type{U},
-    ::Type{C},
-    ::Type{V},
-) where {
-    U <: VariableType,
-    C <: IS.InfrastructureSystemsComponent,
-    V <: AbstractDeviceFormulation,
-}
-    error("variable_cost is not implemented for $(typeof(cost)), $C, $U and $V")
-end
-
-variable_cost(
-    ::Nothing,
-    ::Type{<:VariableType},
-    ::Type{<:IS.InfrastructureSystemsComponent},
-    ::Type{<:AbstractDeviceFormulation},
-) = 0.0
 
 """
 Extension point: get the initial condition type for a given constraint, device, and formulation.

@@ -40,17 +40,18 @@ function add_variable_cost_to_objective!(
     ::Type{T},
     component::IS.InfrastructureSystemsComponent,
     cost_function::IS.EnergyInputCurve{IS.LinearCurve},
-    ::Type{<:AbstractDeviceFormulation},
+    ::Type{U},
     units_scaling_multiplier::Float64,
-) where {T <: VariableType}
+) where {T <: VariableType, U <: AbstractDeviceFormulation}
     _check_time_varying_energy_input_cost(component, cost_function)
     value_curve = IS.get_value_curve(cost_function)
     proportional_term = IS.get_proportional_term(IS.get_function_data(value_curve))
     # Multiplier is not necessary here. There is no negative cost for fuel curves.
     # Exactly one of the EnergyInputCurve's fixed/time-series fuel cost fields is set.
     if IS.is_time_series_backed(cost_function)
-        _add_time_varying_fuel_variable_cost!(
-            container, T, component, IS.get_energy_input_cost_time_series(cost_function))
+        add_linear_cost!(
+            _ -> ParameterRate(FuelCostParameter, 1.0), container,
+            FuelConsumptionExpression, [component], U, FuelCostExpression)
     else
         add_proportional_cost_invariant!(
             container, T, component, proportional_term, units_scaling_multiplier,

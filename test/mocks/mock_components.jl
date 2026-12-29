@@ -37,30 +37,11 @@ IOM.get_subsystem(c::MockNetworkModel) = c.subsystem
 struct BareNetworkModel <: IOM.AbstractNetworkModel{TestNetwork} end
 
 # Mock operation costs for testing objective function construction.
-# Mirrors the PSY pattern: separate static and time-series types.
 
-"Static mock cost — all fields are scalars."
+"Mock operation cost."
 struct MockOperationCost <: IS.DeviceParameter
-    proportional_term::Float64
-    is_time_variant::Bool
     fuel_cost::Float64
-    start_up::Float64
-    shut_down::Float64
 end
-
-MockOperationCost(proportional_term::Float64) =
-    MockOperationCost(proportional_term, false, 0.0, 0.0, 0.0)
-MockOperationCost(proportional_term::Float64, is_time_variant::Bool) =
-    MockOperationCost(proportional_term, is_time_variant, 0.0, 0.0, 0.0)
-MockOperationCost(proportional_term::Float64, is_time_variant::Bool, fuel_cost::Float64) =
-    MockOperationCost(proportional_term, is_time_variant, fuel_cost, 0.0, 0.0)
-
-"""
-Time-series mock cost, paralleling PSY.MarketBidTimeSeriesCost. Has no fields because all
-cost data (startup, shutdown, offer curves) lives in parameter containers populated
-externally — by POM in real use, or by `add_test_parameter!` in the tests.
-"""
-struct MockTimeSeriesOperationCost <: IS.DeviceParameter end
 
 # Abstract mock device type for testing rejection of abstract types in DeviceModel
 # Subtypes IS.InfrastructureSystemsComponent so they work with DeviceModel and container keys
@@ -78,8 +59,6 @@ get_name(b::MockBus) = b.name
 get_number(b::MockBus) = b.number
 get_bustype(b::MockBus) = b.bustype
 
-const MockOperationCostTypes = Union{MockOperationCost, MockTimeSeriesOperationCost}
-
 # Mock Thermal Generator
 struct MockThermalGen <: AbstractMockGenerator
     name::String
@@ -87,7 +66,7 @@ struct MockThermalGen <: AbstractMockGenerator
     bus::MockBus
     active_power_limits::NamedTuple{(:min, :max), Tuple{Float64, Float64}}
     base_power::Float64
-    operation_cost::MockOperationCostTypes
+    operation_cost::MockOperationCost
     must_run::Bool
 end
 
@@ -109,9 +88,7 @@ IOM.get_variable_cost_bounds(
 ) = g.active_power_limits
 get_base_power(g::MockThermalGen) = g.base_power
 get_operation_cost(g::MockThermalGen) = g.operation_cost
-IS.get_energy_input_cost(g::MockThermalGen) = _mock_fuel_cost(g.operation_cost)
-_mock_fuel_cost(c::MockOperationCost) = c.fuel_cost
-_mock_fuel_cost(::MockTimeSeriesOperationCost) = 0.0
+IS.get_energy_input_cost(g::MockThermalGen) = g.operation_cost.fuel_cost
 
 IOM.get_pwl_anchor_points(
     c::IOM.OptimizationContainer,
@@ -323,54 +300,3 @@ IOM.get_min_max_bounds(
     ::Type{MockPowerRangeConstraint},
     ::Type{TestDeviceFormulation},
 ) = (min = 0.0, max = 1.5)
-
-# Mock cost hooks: read the operation cost and pick the static or the time-series path
-# by dispatch on the cost type, as POM does for PSY costs.
-function IOM.add_start_up_cost_per_device!(
-    container::IOM.OptimizationContainer,
-    ::Type{U},
-    d::MockThermalGen,
-    ::Type{V},
-) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
-    _mock_add_start_up_cost!(container, U, d, get_operation_cost(d), V)
-    return
-end
-_mock_add_start_up_cost!(container, U, d, op::MockOperationCost, V) =
-    IOM.add_start_up_cost_to_objective!(container, U, d, op.start_up, V)
-_mock_add_start_up_cost!(container, U, d, ::MockTimeSeriesOperationCost, V) =
-    IOM.add_start_up_cost_time_series_to_objective!(container, U, d, V)
-
-function IOM.add_shut_down_cost_per_device!(
-    container::IOM.OptimizationContainer,
-    ::Type{U},
-    d::MockThermalGen,
-    ::Type{V},
-) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
-    _mock_add_shut_down_cost!(container, U, d, get_operation_cost(d), V)
-    return
-end
-_mock_add_shut_down_cost!(container, U, d, op::MockOperationCost, V) =
-    IOM.add_shut_down_cost_to_objective!(container, U, d, op.shut_down, V)
-_mock_add_shut_down_cost!(container, U, d, ::MockTimeSeriesOperationCost, V) =
-    IOM.add_shut_down_cost_time_series_to_objective!(container, U, d, V)
-
-function IOM.add_proportional_cost_per_device!(
-    container::IOM.OptimizationContainer,
-    ::Type{U},
-    d::MockThermalGen,
-    ::Type{V},
-) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
-    IOM.add_proportional_cost_to_objective!(container, U, d, get_operation_cost(d), V)
-    return
-end
-
-function IOM.add_proportional_cost_maybe_time_variant_per_device!(
-    container::IOM.OptimizationContainer,
-    ::Type{U},
-    d::MockThermalGen,
-    ::Type{V},
-) where {U <: IOM.VariableType, V <: IOM.AbstractDeviceFormulation}
-    IOM.add_proportional_cost_maybe_time_variant_to_objective!(
-        container, U, d, get_operation_cost(d), V)
-    return
-end

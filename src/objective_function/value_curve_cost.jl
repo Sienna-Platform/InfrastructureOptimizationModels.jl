@@ -643,8 +643,7 @@ unwrap_for_param(::ParameterType, ts_elem, expected_axs::Tuple) = ts_elem
 # Scalar-linear cost time series (shut-down / no-load and other scalar cost fields
 # of a time series cost): the resolved per-hour
 # element is an `IS.LinearFunctionData` whose proportional term carries the scalar
-# cost. This mirrors the static path's `_shutdown_cost_value(::IS.LinearCurve)`
-# extraction. Return the scalar so the parameter container is filled with a
+# cost. Return the scalar so the parameter container is filled with a
 # `Float64` (its `size` is `()`, matching the empty additional-axes of a scalar
 # parameter). Without this method the element falls through the identity above and
 # `_size_wrapper` then calls `size(::LinearFunctionData)`, which has no method.

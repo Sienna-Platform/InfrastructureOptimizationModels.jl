@@ -169,7 +169,6 @@ export add_linear_to_jump_expression!
 # Cost term helpers (generic objective function building blocks)
 export add_cost_term_to_expression!
 export add_cost_term_invariant!
-export add_cost_term_variant!
 export add_pwl_variables_delta!
 export add_pwl_linking_constraint!
 export add_pwl_normalization_constraint!
@@ -319,16 +318,9 @@ export add_reserve_bound_range_constraints!, add_commitment_bound_range_constrai
 export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraints!
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
-export add_shut_down_cost!, add_start_up_cost!
-export add_shut_down_cost_per_device!, add_start_up_cost_per_device!
-export add_shut_down_cost_to_objective!, add_shut_down_cost_time_series_to_objective!
-export add_start_up_cost_to_objective!, add_start_up_cost_time_series_to_objective!
+export add_linear_cost!, add_unused_limit_cost!, ParameterRate
 export add_variable_cost_per_device!
-export add_proportional_cost_per_device!,
-    add_proportional_cost_maybe_time_variant_per_device!
-export add_proportional_cost_to_objective!
-export add_proportional_cost_maybe_time_variant_to_objective!
-export add_pwl_term_lambda!, _get_sos_value, _onvar_cost
+export add_pwl_term_lambda!, _get_sos_value
 export uses_commitment_variables
 export add_cost_to_expression!, add_variant_cost_to_expression!
 # Duration constraint helpers
@@ -422,8 +414,6 @@ export get_proportional_cost_per_system_unit
 # Output writing/conversion
 export should_write_resulting_value, convert_output_to_natural_units
 # End bulk export
-
-export variable_cost
 
 # Standard Expression Types (abstract and concrete)
 export SystemBalanceExpressions
@@ -609,8 +599,7 @@ include("common_models/rateofchange_constraints.jl")
 # Objective function implementations
 include("objective_function/cost_term_helpers.jl") # generic helpers: add_cost_term_{invariant,variant}!
 include("objective_function/common.jl")
-include("objective_function/proportional.jl") # add_proportional_cost! and add_proportional_cost_maybe_time_variant!
-include("objective_function/start_up_shut_down.jl") # add_{start_up, shut_down}_cost!
+include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit_cost!
 # add_variable_cost_to_objective! implementations and that's it (no other exported functions)
 # same 5 arguments: container, variable, component, cost_curve, formulation.
 include("objective_function/linear_curve.jl")

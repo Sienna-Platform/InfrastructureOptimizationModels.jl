@@ -119,9 +119,9 @@ function setup_pwl_test(;
     device_fuel_cost = fuel_cost,  # The fuel cost the mock device reports
 )
     if isnothing(device_fuel_cost)
-        op_cost = MockOperationCost(0.0, false, 0.0)
+        op_cost = MockOperationCost(0.0)
     else
-        op_cost = MockOperationCost(0.0, false, device_fuel_cost)
+        op_cost = MockOperationCost(device_fuel_cost)
     end
     device = make_mock_thermal(
         device_name;
@@ -1017,7 +1017,7 @@ end
             IS.CommodityUnits.MMBtu,
             fuel_cost, IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu,
             IS.EnergyInputType.FUEL)
-        op_cost = MockOperationCost(0.0, false, fuel_cost)
+        op_cost = MockOperationCost(fuel_cost)
         device =
             make_mock_thermal("gen_fc_inc"; base_power = 100.0, operation_cost = op_cost)
         container = setup_pwl_container_with_variables(1:1, device)
