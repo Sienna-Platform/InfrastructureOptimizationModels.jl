@@ -13,9 +13,9 @@ function get_time_series_reader!(
 end
 
 """
-The container's reader over every `T` series named `name`, built on first use. A name in
-the `time_series_names` of the settings reads the series that it maps to. The resolution
-and the interval are those of the model settings.
+The container's reader over every `T` series named `name`, built on first use. `name` is the
+stored name: the reader does not apply `time_series_names`. The resolution and the interval
+are those of the model settings.
 """
 function get_time_series_reader!(
     container::OptimizationContainer,
@@ -27,20 +27,19 @@ function get_time_series_reader!(
     # The settings interval, not the store's: the store substitutes the resolution for a
     # single-window forecast's zero interval, which matches no stored forecast.
     interval = get_interval(settings)
-    stored_name = _stored_name(container, name)
     cache = get_time_series_reader_cache(container)
     # The dict's values are abstractly typed, but `T` fixes which reader comes back.
     # Asserting it lets callers infer the concrete reader type and specialize on it.
     time_series = get_model_time_series(container)
     return get!(
         get_readers(cache),
-        (T, stored_name, resolution, interval),
+        (T, name, resolution, interval),
     ) do
         _build_time_series_reader(
             time_series,
             get_system(cache),
             T,
-            stored_name,
+            name,
             resolution,
             interval,
         )
@@ -112,10 +111,10 @@ function _build_time_series_reader(
 end
 
 """
-The values of the series `name` of `owner` that the model reads from `time`: one value for
-each time step of the container. A series with value axes gives one flattened
-(column-major) vector for each step. The values can be views of the reader's buffers. They
-are valid until the next read of `name`.
+The values of a series that the model reads from `time`: one value for each time step of the
+container. A series with value axes gives one flattened (column-major) vector for each step.
+The values can be views of the reader's buffers. They are valid until the next read of the
+series name.
 
 Throws `IS.ConflictingInputsError` if a forecast has no window at `time`, or if a static
 series does not cover all the time steps. The forecast readers reject a short horizon when
@@ -123,18 +122,14 @@ they are built.
 """
 function read_model_window!(
     container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsComponent,
-    name::AbstractString,
+    series::ModelSeries,
     time::Dates.DateTime = get_initial_time(container),
 )
+    name = IS.get_name(series.metadata)
     reader = get_time_series_reader!(
-        container,
-        get_default_time_series_type(container),
-        String(name),
-    )
+        container, get_default_time_series_type(container), name)
     return _read_checked_window!(
-        reader, owner, _stored_name(container, name), time,
-        length(get_time_steps(container)))
+        reader, series.owner, name, time, length(get_time_steps(container)))
 end
 
 function _read_checked_window!(
@@ -280,17 +275,6 @@ _is_exclusive(::Type, rows) = true
 _is_exclusive(::Type{DecisionSeriesType}, rows) =
     allequal(Base.typename(IS.get_time_series_type(md)).wrapper for md in rows)
 
-function _throw_both_types(md::IS.TimeSeriesMetadata, owner, remedy)
-    throw(
-        IS.ConflictingInputsError(
-            "$(summary(owner)): series $(IS.get_name(md)) has a Deterministic " *
-            "forecast and a SingleTimeSeries at resolution " *
-            "$(Dates.canonicalize(IS.get_resolution(md))). The two are mutually " *
-            "exclusive. $remedy",
-        ),
-    )
-end
-
 _has_model_resolution(_, ::Nothing) = true
 _has_model_resolution(md, resolution::Dates.Period) = IS.get_resolution(md) == resolution
 
@@ -299,34 +283,6 @@ _has_model_interval(md, interval::Dates.Period) = IS.get_interval(md) == interva
 
 _series_type_label(::Type{T}) where {T} = nameof(T)
 _series_type_label(::Type{DecisionSeriesType}) = "Deterministic or SingleTimeSeries"
-
-# The rows of one owner that a model of type `T` reads. `T` is a type parameter: the model
-# series type is a value at run time, and a closure that captures a type value is slow.
-# `reads(owner)` is asked only for an owner with a problem.
-function _readable_rows(
-    ::Type{T},
-    stored,
-    resolution,
-    interval::Dates.Millisecond,
-    owner,
-    remedy,
-    reads,
-) where {T}
-    matched = filter(
-        md -> _is_model_type(T, md) && _has_model_resolution(md, resolution),
-        stored,
-    )
-    if !_is_exclusive(T, matched)
-        reads(owner) && _throw_both_types(first(matched), owner, remedy)
-        return empty!(matched)
-    end
-    filter!(
-        md -> _has_model_interval(
-            md, _to_is_interval(IS.get_time_series_type(md), interval)),
-        matched,
-    )
-    return matched
-end
 
 # The name of the series that the model reads for `name`.
 _stored_name(container::OptimizationContainer, name::AbstractString)::String =
@@ -351,146 +307,195 @@ function _series_rows(
     end
 end
 
-# Records the change count of the time series at the first read of an owner. Rows that the
-# cache has before that can be older than the count, so the next refresh reads them again.
-function _keep_change_count!(cache::TimeSeriesReaderCache, owner)
-    isnothing(cache.manager) || return
-    if !isempty(cache.rows)
-        cache.checked = false
-    end
-    cache.manager = IS.get_time_series_manager(owner)
-    cache.change_count = IS.get_time_series_change_count(cache.manager)
+# Adds the series `stored_name` of `owner` to `found`, if it has one. `T` is the series type
+# of the model.
+function _push_owner_series!(
+    found,
+    ::Type{T},
+    container::OptimizationContainer,
+    owner::IS.InfrastructureSystemsType,
+    stored_name::String,
+) where {T}
+    rows = _series_rows(container, IS.get_owner_category(owner), stored_name)
+    id = IS.get_id(owner)
+    haskey(rows, id) || return
+    md = _select_model_row(T, get_settings(container), owner, stored_name, rows[id])
+    push!(found, eltype(found)(owner, md))
     return
 end
 
-# The remedy for a forecast and a static series of one name, without a model to change.
-const _STORE_OTHER_NAME = "Store the actual data under another name."
-
-"""
-The metadata rows of the series `name` of `owner` that the model reads: its series type,
-resolution and interval. Returns no rows if `owner` has no series of that name. Throws
-`IS.ConflictingInputsError` if it has some, but the model reads none of them.
-"""
-list_model_series_metadata(
-    container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
-    name::AbstractString,
-)::Vector{IS.TimeSeriesMetadata} = _list_model_rows(
-    container, owner, name, _STORE_OTHER_NAME, Returns(true))
-
-# `remedy` tells the user how to separate a forecast and a static series of one name. An
-# owner with a problem that the model does not read has no rows.
-function _list_model_rows(
-    container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
-    name::AbstractString,
-    remedy::String,
-    reads,
-)::Vector{IS.TimeSeriesMetadata}
-    stored_name = _stored_name(container, name)
-    _keep_change_count!(get_time_series_reader_cache(container), owner)
-    rows = _series_rows(container, IS.get_owner_category(owner), stored_name)
-    id = IS.get_id(owner)
-    haskey(rows, id) || return IS.TimeSeriesMetadata[]
-    stored = rows[id]
-    ts_type = get_default_time_series_type(container)
-    settings = get_settings(container)
+# The one row that the model reads, of the `rows` that `owner` has for one name. `T` is a
+# type parameter because a closure that captures a type value is slow.
+function _select_model_row(
+    ::Type{T},
+    settings::Settings,
+    owner,
+    stored_name::String,
+    rows,
+)::IS.TimeSeriesMetadata where {T}
     resolution = _to_is_resolution(get_resolution(settings))
     interval = get_interval(settings)
-    matched = _readable_rows(ts_type, stored, resolution, interval, owner, remedy, reads)
-    isempty(matched) || return matched
-    reads(owner) || return matched
-    available = [
-        (
-            nameof(IS.get_time_series_type(md)),
-            IS.get_resolution(md),
-            IS.get_interval(md),
-        ) for md in stored
-    ]
+    matched = filter(
+        md -> _is_model_type(T, md) && _has_model_resolution(md, resolution),
+        rows,
+    )
+    _check_exclusive(T, matched, owner, stored_name)
+    filter!(
+        md -> _has_model_interval(
+            md, _to_is_interval(IS.get_time_series_type(md), interval)),
+        matched,
+    )
+    _check_one_row(T, settings, matched, rows, owner, stored_name)
+    return only(matched)
+end
+
+function _check_exclusive(::Type{T}, matched, owner, stored_name::String) where {T}
+    _is_exclusive(T, matched) && return
     throw(
         IS.ConflictingInputsError(
-            "$(summary(owner)): series $stored_name. The model reads " *
-            "$(_series_type_label(ts_type)) at resolution=$resolution " *
-            "interval=$(_to_is_interval(interval)). Stored " *
-            "(type, resolution, interval): $available",
+            "$(summary(owner)): series $stored_name has a Deterministic forecast and " *
+            "a SingleTimeSeries at resolution " *
+            "$(Dates.canonicalize(IS.get_resolution(first(matched)))). The two are " *
+            "mutually exclusive. Store the actual data under another name and set " *
+            "`time_series_names` of the DeviceModel, the ServiceModel or the model.",
+        ),
+    )
+end
+
+function _check_one_row(
+    ::Type{T},
+    settings::Settings,
+    matched,
+    rows,
+    owner,
+    stored_name::String,
+) where {T}
+    if isempty(matched)
+        resolution = _to_is_resolution(get_resolution(settings))
+        interval = _to_is_interval(get_interval(settings))
+        available = [
+            (
+                nameof(IS.get_time_series_type(md)),
+                IS.get_resolution(md),
+                IS.get_interval(md),
+            ) for md in rows
+        ]
+        throw(
+            IS.ConflictingInputsError(
+                "$(summary(owner)): series $stored_name. The model reads " *
+                "$(_series_type_label(T)) at resolution=$resolution " *
+                "interval=$interval. Stored " *
+                "(type, resolution, interval): $available",
+            ),
+        )
+    end
+    # A reader cannot select a series by features.
+    if length(matched) > 1
+        throw(
+            ArgumentError(
+                "$(summary(owner)): more than one series $stored_name that the model " *
+                "reads. The series differ only in features. Store one of them under " *
+                "another name.",
+            ),
+        )
+    end
+    return
+end
+
+"""
+    find_series(container, owners, name)
+
+The series `name` that the model reads of each owner, in the order of `owners`. An owner
+without the series is left out. A name in the `time_series_names` of the settings finds the
+series that it maps to.
+
+Throws as [`find_stored_series`](@ref) does, and `IS.ConflictingInputsError` if the name is
+mapped and an owner has a series `name` but no series of the mapped name.
+"""
+function find_series(
+    container::OptimizationContainer,
+    owners::AbstractVector{O},
+    name::AbstractString,
+)::Vector{ModelSeries{O}} where {O <: IS.InfrastructureSystemsType}
+    stored_name = _stored_name(container, name)
+    found = find_stored_series(container, owners, stored_name)
+    _check_no_lost_data(container, owners, name, stored_name, found)
+    return found
+end
+
+# An owner with only the default name of a mapped series would lose its data with no error.
+function _check_no_lost_data(
+    container::OptimizationContainer,
+    owners,
+    name,
+    stored_name,
+    found,
+)
+    is_mapped = haskey(get_time_series_names(get_settings(container)), name)
+    (is_mapped && !isempty(owners)) || return
+    rows = _series_rows(container, IS.get_owner_category(first(owners)), String(name))
+    found_ids = Set(IS.get_id(series.owner) for series in found)
+    lost = filter(
+        o -> haskey(rows, IS.get_id(o)) && !(IS.get_id(o) in found_ids), owners)
+    isempty(lost) && return
+    throw(
+        IS.ConflictingInputsError(
+            "time_series_names maps \"$name\" to \"$stored_name\". These components have " *
+            "a series \"$name\" and no series \"$stored_name\", so the model would not " *
+            "read their data: $(join(summary.(lost), ", ")). Add the series " *
+            "\"$stored_name\" to them, or remove the series \"$name\".",
         ),
     )
 end
 
 """
-True if the model reads a series `name` of `owner`, false if `owner` has no series of that
-name. Throws as [`list_model_series_metadata`](@ref) does.
-"""
-has_model_series(
-    container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
-    name::AbstractString,
-)::Bool = !isempty(list_model_series_metadata(container, owner, name))
+    find_stored_series(container, owners, stored_name)
 
-"""
-True if the model can read one series `name` of `owner`. Does not throw for a series with a
-problem. Use it for a component whose series the model reads only if it can.
-"""
-function can_read_series(
-    container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
-    name::AbstractString,
-)::Bool
-    _is_readable(container, owner, name, "", Returns(false)) || return false
-    parameters = get_time_series_parameters(get_model_time_series(container))
-    return _can_read_windows(parameters, container, owner, name)
-end
+The same as [`find_series`](@ref) for the name in the store: it does not apply
+`time_series_names`.
 
-_can_read_windows(::IS.StaticTimeSeriesParameters, _, _, _) = true
-function _can_read_windows(::IS.ForecastParameters, container, owner, name)
-    reader = get_time_series_reader!(container, DecisionSeriesType, String(name))
-    return IS.can_read_forecast_owner(reader, owner)
-end
-
+Throws `IS.ConflictingInputsError` for a series of a type, resolution or interval that the
+model does not read, and `ArgumentError` for two series that differ only in features. It
+reads no values: a series that does not cover the windows of the model throws when it is
+read.
 """
-Throw if `owner` has a series `name` that the model cannot read, with the series checks of
-the model constructor. An owner without the series is accepted.
-"""
-check_model_series(
+function find_stored_series(
     container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
-    name::AbstractString,
-) = _check_series_coverage(container, [owner], name, _STORE_OTHER_NAME)
-
-"""
-The metadata of the series `name` of `owner` that the model reads.
-"""
-function get_model_series_metadata(
-    container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
-    name::AbstractString,
-)::IS.TimeSeriesMetadata
-    rows = list_model_series_metadata(container, owner, name)
-    if isempty(rows)
-        throw(ArgumentError("$(summary(owner)): no series $name that the model reads."))
+    owners::AbstractVector{O},
+    stored_name::AbstractString,
+)::Vector{ModelSeries{O}} where {O <: IS.InfrastructureSystemsType}
+    found = ModelSeries{O}[]
+    T = get_default_time_series_type(container)
+    for owner in owners
+        _push_owner_series!(found, T, container, owner, String(stored_name))
     end
-    return _only_row(rows, owner, name)
+    return found
 end
 
-# A reader cannot select a series by features.
-function _only_row(rows, owner, name)
-    if length(rows) > 1
-        throw(
-            ArgumentError(
-                "$(summary(owner)): more than one series $name that the model reads. " *
-                "The series differ only in features. Store one of them under another " *
-                "name.",
-            ),
-        )
+"""
+    find_series_by_key(container, owners, keys)
+
+The series of the key `keys[i]` of `owners[i]`, such as the key that a cost holds. The name
+comes from the store, so `time_series_names` does not apply. Throws as
+[`find_stored_series`](@ref) does.
+"""
+function find_series_by_key(
+    container::OptimizationContainer,
+    owners::AbstractVector{O},
+    keys::AbstractVector{<:IS.TimeSeriesKey},
+)::Vector{ModelSeries{O}} where {O <: IS.InfrastructureSystemsType}
+    IS.@assert_op length(owners) == length(keys)
+    found = ModelSeries{O}[]
+    T = get_default_time_series_type(container)
+    for (owner, key) in zip(owners, keys)
+        _push_owner_series!(found, T, container, owner, _series_name(container, owner, key))
     end
-    return only(rows)
+    return found
 end
 
-"""
-The name of the series of `key`, which `owner` has. The first key of a name reads the
-catalog. The other keys of that name do not.
-"""
-function get_series_name(
+# The name of the series of `key`, which `owner` has. The first key of a name reads the
+# catalog. The other keys of that name do not.
+function _series_name(
     container::OptimizationContainer,
     owner::IS.InfrastructureSystemsType,
     key::IS.TimeSeriesKey,
@@ -499,7 +504,6 @@ function get_series_name(
     id = IS.get_association_id(key)
     if !haskey(names, id)
         name = IS.get_name(IS.get_time_series_metadata(owner, key))
-        _keep_change_count!(get_time_series_reader_cache(container), owner)
         rows = _series_rows(container, IS.get_owner_category(owner), name)
         for owner_rows in values(rows), md in owner_rows
             names[IS.get_association_id(md)] = name
@@ -509,31 +513,50 @@ function get_series_name(
 end
 
 """
-The largest number of segments of one step of the piecewise step series `name` of `owner`
-that the model reads. It reads the metadata only, not the values.
+    require_series(container, owners, name)
+
+The same as [`find_series`](@ref), but each owner must have the series. Throws
+`ArgumentError` that names the owners without it.
 """
-get_max_tranches(
+function require_series(
     container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsType,
+    owners::AbstractVector{O},
     name::AbstractString,
-)::Int = IS.get_max_segments(get_model_series_metadata(container, owner, name))
+)::Vector{ModelSeries{O}} where {O <: IS.InfrastructureSystemsType}
+    found = find_series(container, owners, name)
+    if length(found) < length(owners)
+        found_ids = Set(IS.get_id(series.owner) for series in found)
+        missing_owners = filter(owner -> !(IS.get_id(owner) in found_ids), owners)
+        throw(
+            ArgumentError(
+                "$(join(summary.(missing_owners), ", ")): no series $name that the " *
+                "model reads.",
+            ),
+        )
+    end
+    return found
+end
 
 """
-All windows of the series `name` of `owner` that the model reads, as (window start, values).
+The largest number of segments of one step of a piecewise step series. It reads the
+metadata only, not the values.
+"""
+get_max_tranches(series::ModelSeries)::Int = IS.get_max_segments(series.metadata)
+
+"""
+    get_model_windows(container, series::ModelSeries)
+
+All windows of a series that the model reads, as (window start, values).
 A model without windows gets the stored values as one window. The windows of a static series
 are views of one array.
 
 Throws `ArgumentError` if the series has value axes: it must have one value at each step.
+Throws `IS.ConflictingInputsError` if a static series does not cover the windows.
 """
-function get_model_windows(
-    container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsComponent,
-    name::AbstractString,
-)
-    md = get_model_series_metadata(container, owner, name)
-    series = IS.get_time_series(owner, IS.get_time_series_key(md))
+function get_model_windows(container::OptimizationContainer, series::ModelSeries)
+    data = IS.get_time_series(series.owner, IS.get_time_series_key(series.metadata))
     parameters = get_time_series_parameters(get_model_time_series(container))
-    return _model_windows(parameters, series, owner)
+    return _model_windows(parameters, data, series.owner)
 end
 
 function _model_windows(
@@ -570,6 +593,14 @@ function _model_windows(
     steps = div(parameters.horizon, parameters.resolution)
     offset = IS.get_window_row_offset(
         parameters, IS.get_initial_timestamp(series), length(values))
+    if offset < 0
+        throw(
+            IS.ConflictingInputsError(
+                "$(_series_label(owner, IS.get_name(series))) does not cover the " *
+                "windows of the model.",
+            ),
+        )
+    end
     starts = IS.get_initial_times(
         parameters.initial_timestamp,
         parameters.count,
@@ -592,43 +623,42 @@ function _one_value_per_step(::AbstractArray, owner, series)
 end
 
 """
-The value of the series `name` of `owner` one step before the initial time of the model, or
-`default` if the series has no value at that step. A forecast gives the value of the latest
-window that starts at or before that step. `owner` must have the series.
+    get_value_before_window(container, series::ModelSeries, default)
+
+The value of a series one step before the initial time of the model, or `default` if the
+series has no value at that step. A forecast gives the value of the latest window that starts
+at or before that step.
 
 Throws `IS.ConflictingInputsError` if the windows of a forecast do not start a whole number
 of steps apart.
 """
 function get_value_before_window(
     container::OptimizationContainer,
-    owner::IS.InfrastructureSystemsComponent,
-    name::AbstractString,
+    series::ModelSeries,
     default::Float64,
 )::Float64
     settings = get_settings(container)
     time = get_initial_time(settings) - get_resolution(settings)
-    md = get_model_series_metadata(container, owner, name)
-    stored_name = IS.get_name(md)
-    _check_window_interval(md, owner, stored_name)
+    owner, md = series.owner, series.metadata
+    _check_window_interval(md, owner)
     _has_value_at(md, time) || return default
-    return _value_at(md, owner, stored_name, time)
+    return _value_at(md, owner, time)
 end
 
-_check_window_interval(::IS.TimeSeriesMetadata, owner, name) = nothing
+_check_window_interval(::IS.TimeSeriesMetadata, owner) = nothing
 
 # The step before a window is a sample of the previous window only if the windows start a
 # whole number of steps apart.
 function _check_window_interval(
     metadata::IS.TimeSeriesMetadata{<:IS.Forecast},
     owner,
-    name,
 )
     interval = Dates.Millisecond(IS.get_interval(metadata))
     resolution = Dates.Millisecond(IS.get_resolution(metadata))
     if IS.get_count(metadata) > 1 && !iszero(interval % resolution)
         throw(
             IS.ConflictingInputsError(
-                "$(_series_label(owner, name)) has windows starting every " *
+                "$(_series_label(owner, IS.get_name(metadata))) has windows starting every " *
                 "$(Dates.canonicalize(interval)) at a resolution of " *
                 "$(Dates.canonicalize(resolution)). The interval must be a whole number " *
                 "of resolution steps, so that the step before each window is a sample " *
@@ -652,13 +682,12 @@ _has_value_at(
 function _value_at(
     metadata::IS.TimeSeriesMetadata{<:IS.SingleTimeSeries},
     owner,
-    name::String,
     time::Dates.DateTime,
 )
     values = IS.get_time_series_values(
         IS.SingleTimeSeries,
         owner,
-        name;
+        IS.get_name(metadata);
         start_time = time,
         len = 1,
         resolution = IS.get_resolution(metadata),
@@ -700,14 +729,13 @@ end
 function _value_at(
     metadata::IS.TimeSeriesMetadata{<:IS.Forecast},
     owner,
-    name::String,
     time::Dates.DateTime,
 )
     start, offset = _forecast_window_position(metadata, time)
     values = IS.get_time_series_values(
         IS.get_time_series_type(metadata),
         owner,
-        name;
+        IS.get_name(metadata);
         start_time = start,
         len = offset + 1,
         resolution = IS.get_resolution(metadata),
@@ -733,44 +761,24 @@ function get_series_owner_ids(
 end
 
 """
-The ids of the components that have a series `name` of any type. A name in the
-`time_series_names` of the settings gives the owners of the series that it maps to. One
-catalog query serves all reads of the name.
+    get_series_owners(container, name)
+
+The components that have a series `name` of any type, in the order of their ids. A name in
+the `time_series_names` of the settings gives the owners of the series that it maps to. One
+catalog query serves all reads of the name. A System needs a method for
+`IS.get_component(sys, id)`.
 """
-function get_series_owner_ids(
-    container::OptimizationContainer,
-    name::AbstractString,
-)::Set{Int}
+function get_series_owners(container::OptimizationContainer, name::AbstractString)
+    sys = get_system(get_time_series_reader_cache(container))
     rows = _series_rows(
         container,
         IS.get_owner_category(IS.InfrastructureSystemsComponent),
         _stored_name(container, name),
     )
-    return Set{Int}(keys(rows))
+    return IS.InfrastructureSystemsComponent[
+        IS.get_component(sys, id) for id in sort!(collect(keys(rows)))
+    ]
 end
-
-"""
-    get_series_owners(container, name)
-    get_series_owners(sys, name)
-
-The components that have a series `name` of any type, in the order of their ids. With a
-container, a name in the `time_series_names` of the settings gives the owners of the series
-that it maps to, and one catalog query serves all reads of the name. A System needs a method
-for `IS.get_component(sys, id)`.
-"""
-function get_series_owners(container::OptimizationContainer, name::AbstractString)
-    cache = get_time_series_reader_cache(container)
-    owners = _components_by_id(get_system(cache), get_series_owner_ids(container, name))
-    isempty(owners) || _keep_change_count!(cache, first(owners))
-    return owners
-end
-
-get_series_owners(sys::IS.InfrastructureSystemsContainer, name::AbstractString) =
-    _components_by_id(sys, get_series_owner_ids(sys, name))
-
-_components_by_id(sys, ids) = IS.InfrastructureSystemsComponent[
-    IS.get_component(sys, id) for id in sort!(collect(ids))
-]
 
 """
 The parameter row key of the series of the metadata row `md`. Two series have one key only
@@ -800,42 +808,45 @@ _grid_start(_, parameters::IS.ForecastParameters) = parameters.initial_timestamp
 _grid_start(container, ::IS.StaticTimeSeriesParameters) = get_initial_time(container)
 
 """
-    fixed_series(template, sys)
+    get_mappable_series_names(template)
 
-The series that a model reads by a name that no `DeviceModel` or `ServiceModel` gives, as a
-tuple of [`FixedSeries`](@ref). The model checks these series in its constructor.
+The series names that a build of `template` reads and that no `DeviceModel` or
+`ServiceModel` gives. Only these names can be keys of the `time_series_names` of a model.
 
-Extension point: a downstream package adds a method for its template type. A template
-without fixed names needs no method. The method must not call IOM build functions.
+Extension point: a downstream package adds a method for its template type. The default is
+`()`.
 """
-fixed_series(::AbstractProblemTemplate, ::IS.InfrastructureSystemsContainer) = ()
+get_mappable_series_names(::AbstractProblemTemplate) = ()
 
-"""
-    FixedSeries(name, reads; check = Returns(nothing), mappable = true)
+_model_label(::DeviceModel) = "DeviceModel"
+_model_label(::ServiceModel) = "ServiceModel"
 
-A series that a model reads by the fixed name `name`, see [`fixed_series`](@ref).
-`reads(owner)` is true if the model reads the series of `owner`; it must not throw.
-`check(owner, stored_name)` throws for an owner that must not have the series. The setting
-`time_series_names` of the model gives `stored_name`. It cannot change the name if
-`mappable` is false.
-"""
-struct FixedSeries{R, C}
-    name::String
-    reads::R
-    check::C
-    mappable::Bool
-end
-FixedSeries(name, reads; check = Returns(nothing), mappable = true) =
-    FixedSeries(name, reads, check, mappable)
-
-function _fixed_remedy(series::FixedSeries)
-    series.mappable || return "Remove one of the two."
-    return "Store the actual data under another name and set the model keyword " *
-           "`time_series_names = Dict(\"$(series.name)\" => \"<that name>\")`."
-end
-
-function _check_series_map(names::Dict{String, String}, series)
-    valid = String[fixed.name for fixed in series if fixed.mappable]
+# `names` is the map of the model. `find_series` would also apply it to the names of a
+# component model, so such a key is an error.
+function _check_time_series_names(
+    template::AbstractProblemTemplate,
+    names::Dict{String, String},
+)
+    for models in (
+            get_device_models(template),
+            get_branch_models(template),
+            get_service_models(template),
+        ), component_model in values(models)
+        # In name order, so that two bad keys give the same error in each session.
+        for name in sort!(collect(values(get_time_series_names(component_model))))
+            haskey(names, name) || continue
+            throw(
+                IS.ConflictingInputsError(
+                    "time_series_names has the key \"$name\", which the " *
+                    "$(_model_label(component_model)) of " *
+                    "$(nameof(get_component_type(component_model))) also reads. Set the " *
+                    "name in the `time_series_names` of that " *
+                    "$(_model_label(component_model)).",
+                ),
+            )
+        end
+    end
+    valid = collect(String, get_mappable_series_names(template))
     unread = sort!(filter(!in(valid), collect(keys(names))))
     if !isempty(unread)
         throw(
@@ -848,27 +859,30 @@ function _check_series_map(names::Dict{String, String}, series)
     return
 end
 
-function _check_fixed_series(container::OptimizationContainer, series)
-    names = get_time_series_names(get_settings(container))
-    _check_series_map(names, series)
-    for fixed in series
-        name = fixed.name
-        owners = get_series_owners(container, name)
-        stored_name = _stored_name(container, name)
-        foreach(owner -> fixed.check(owner, stored_name), owners)
-        if haskey(names, name)
-            _check_mapped_owners(container, name, names[name], owners, fixed.reads)
-        end
-        filter!(fixed.reads, owners)
-        _check_series_coverage(container, owners, name, _fixed_remedy(fixed))
-    end
+"""
+Prepare the time series reads of a build of `model`. Call it at the start of a build, before
+any read. It empties the time series cache, so the build reads the data that the System has
+now, and it gives the cache the System of `model`. A copy of a model has no System until this
+function or `build!` gives it one. It does not resolve the window grid again: the model keeps
+the settings that the constructor resolved.
+
+Throws `IS.ConflictingInputsError` if `time_series_names` maps a name to a series that no
+component has.
+"""
+function refresh_time_series!(model::AbstractOptimizationModel)
+    container = get_optimization_container(model)
+    cache = get_time_series_reader_cache(container)
+    empty!(cache)
+    set_system!(cache, get_system(model))
+    _check_mapped_series_exist(container)
     return
 end
 
-# A wrong name in the map, or a component without the mapped name, would give a model without
-# the data, with no error.
-function _check_mapped_owners(container, name, mapped_name, owners, reads)
-    if isempty(owners)
+function _check_mapped_series_exist(container::OptimizationContainer)
+    names = get_time_series_names(get_settings(container))
+    # In name order, so that two bad names give the same error in each session.
+    for (name, mapped_name) in sort!(collect(names); by = first)
+        isempty(get_series_owners(container, name)) || continue
         throw(
             IS.ConflictingInputsError(
                 "time_series_names maps \"$name\" to \"$mapped_name\", but no " *
@@ -876,166 +890,5 @@ function _check_mapped_owners(container, name, mapped_name, owners, reads)
             ),
         )
     end
-    category = IS.get_owner_category(IS.InfrastructureSystemsComponent)
-    unmapped = setdiff(
-        keys(_series_rows(container, category, name)),
-        keys(_series_rows(container, category, mapped_name)),
-    )
-    sys = get_system(get_time_series_reader_cache(container))
-    lost = filter!(reads, _components_by_id(sys, unmapped))
-    isempty(lost) && return
-    throw(
-        IS.ConflictingInputsError(
-            "time_series_names maps \"$name\" to \"$mapped_name\". These components have " *
-            "a series \"$name\" and no series \"$mapped_name\", so the model would not " *
-            "read their data: $(join(summary.(lost), ", ")). Add the series " *
-            "\"$mapped_name\" to them, or remove the series \"$name\".",
-        ),
-    )
-end
-
-_model_label(::DeviceModel) = "DeviceModel"
-_model_label(::ServiceModel) = "ServiceModel"
-
-# The map is for the fixed names only. A model reads its own names as they are.
-function _check_unmapped_name(names::Dict{String, String}, component_model, name)
-    haskey(names, name) || return
-    throw(
-        IS.ConflictingInputsError(
-            "time_series_names has the key \"$name\", which the " *
-            "$(_model_label(component_model)) of " *
-            "$(nameof(get_component_type(component_model))) also reads. Set the name in " *
-            "the `time_series_names` of that $(_model_label(component_model)).",
-        ),
-    )
-end
-
-"""
-    reads_series(template, P, component, component_model)
-
-True if the model reads the series of `component` for the parameter type `P`, which
-`component_model` names. The default is `true`.
-
-IOM calls this function only for a component whose series the model cannot read, before it
-throws. A method that returns `false` accepts the component. The build must then not read
-the series of that component.
-
-Extension point: a downstream package adds methods for its template type.
-"""
-reads_series(
-    ::AbstractProblemTemplate,
-    ::Type{<:ParameterType},
-    ::IS.InfrastructureSystemsType,
-    component_model,
-) = true
-
-# The model must be able to read each series that its template names, for each component.
-# A model with windows also checks that the series covers them.
-function _check_template_coverage(model::AbstractOptimizationModel)
-    template = get_template(model)
-    sys = get_system(model)
-    container = get_optimization_container(model)
-    mapped_names = get_time_series_names(get_settings(container))
-    for models in (
-            get_device_models(template),
-            get_branch_models(template),
-            get_service_models(template),
-        ), component_model in values(models)
-        series_names = get_time_series_names(component_model)
-        isempty(series_names) && continue
-        components = get_available_components(component_model, sys)
-        # In name order, so that two bad series give the same error in each session.
-        for (P, name) in sort!(collect(series_names); by = last)
-            _check_unmapped_name(mapped_names, component_model, name)
-            _check_series_coverage(
-                container,
-                components,
-                name,
-                "Store the actual data under another name and set `time_series_names` in " *
-                "the DeviceModel or ServiceModel.",
-                owner -> reads_series(template, P, owner, component_model),
-            )
-        end
-    end
-    _check_fixed_series(container, fixed_series(template, sys))
-    get_time_series_reader_cache(container).checked = true
-    return
-end
-
-# True if the model can read one series `name` of `owner`. Throws if it cannot and reads it.
-function _is_readable(container, owner, name, remedy, reads)
-    rows = _list_model_rows(container, owner, name, remedy, reads)
-    isempty(rows) && return false
-    length(rows) > 1 && !reads(owner) && return false
-    _only_row(rows, owner, name)
-    return true
-end
-
-# Throws if the model reads the series `name` of one of `owners` and cannot. An owner without
-# the series is accepted. `reads(owner)` is asked only for an owner with a problem.
-function _check_series_coverage(
-    container::OptimizationContainer,
-    owners,
-    name::AbstractString,
-    remedy::String,
-    reads = Returns(true),
-)
-    isempty(owners) && return
-    readable = collect(
-        Iterators.filter(
-            owner -> _is_readable(container, owner, name, remedy, reads),
-            owners,
-        ),
-    )
-    parameters = get_time_series_parameters(get_model_time_series(container))
-    _check_windows(parameters, container, readable, name, reads)
-    return
-end
-
-# A model without windows has no window to cover.
-_check_windows(::IS.StaticTimeSeriesParameters, _, _, _, _) = nothing
-
-# If no owner has the series, this function builds no reader, so that the data of other
-# components cannot stop the model. The reader that it builds is the reader of the build.
-function _check_windows(::IS.ForecastParameters, container, owners, name, reads)
-    isempty(owners) && return
-    reader = get_time_series_reader!(container, DecisionSeriesType, String(name))
-    for owner in owners
-        IS.can_read_forecast_owner(reader, owner) && continue
-        reads(owner) && IS.check_forecast_owner(reader, owner)
-    end
-    return
-end
-
-# True if the checks passed and the time series did not change after the first read of the
-# cache. A reader of a name without rows has no change count, so it is not current.
-function _is_current(cache::TimeSeriesReaderCache)
-    cache.checked || return false
-    names = Set(last(key) for key in keys(cache.rows))
-    all(key -> key[2] in names, keys(cache.readers)) || return false
-    isempty(cache.rows) && return true
-    isnothing(cache.manager) && return false
-    return IS.get_time_series_change_count(cache.manager) == cache.change_count
-end
-
-"""
-Make the time series that `model` read agree with its System. Call it at the start of a
-build, before any read. If the time series changed after the model read them (an add, a
-removal or a new owner id), or the last checks did not pass, this function empties the time
-series cache and does the series checks of the constructor again. It does not resolve the
-window grid again: the model keeps the settings that the constructor resolved. A copy of a
-model has no System until this function or `build!` gives it one.
-
-Throws `IS.ConflictingInputsError` if the model cannot read a series that it needs with
-those settings.
-"""
-function refresh_time_series!(model::AbstractOptimizationModel)
-    container = get_optimization_container(model)
-    cache = get_time_series_reader_cache(container)
-    _is_current(cache) && return
-    empty!(cache)
-    # A copy of a model has a cache with no system.
-    set_system!(cache, get_system(model))
-    _check_template_coverage(model)
     return
 end

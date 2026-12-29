@@ -52,6 +52,7 @@ function DecisionModel{M}(
 
     template_ = copy_template(template)
     finalize_template!(template_, sys)
+    _check_time_series_names(template_, get_time_series_names(settings))
     model = DecisionModel{M}(
         name,
         template_,
@@ -61,7 +62,6 @@ function DecisionModel{M}(
         DecisionModelStore(),
         Dict{String, Any}(),
     )
-    _check_template_coverage(model)
     return model
 end
 
@@ -76,7 +76,7 @@ Kwargs constructor — accepts horizon/resolution/interval and all the standard
 solver/model settings, builds a `Settings`, and delegates to the
 settings-taking constructor.
 
-`time_series_names` maps a fixed name of [`fixed_series`](@ref) to the name that this model
+`time_series_names` maps a name of [`get_mappable_series_names`](@ref) to the name that this model
 reads, for example `Dict("available" => "available_actual")`.
 """
 function DecisionModel{M}(

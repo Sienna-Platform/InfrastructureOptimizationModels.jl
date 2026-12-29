@@ -1280,7 +1280,8 @@ end
 
 Extension point called by [`should_add_parameter`](@ref) when a rebuild reuses the parameter
 container `key` instead of adding it. A method recomputes what a build derives from the
-parameter, such as its multipliers, for `devices` under `model`. Default: no-op.
+parameter, such as its multipliers, for `devices` under `model`. For a time series
+parameter, `devices` are the components that have the series. Default: no-op.
 """
 on_parameter_reused!(::OptimizationContainer, ::ParameterKey, devices, model) = nothing
 
@@ -1368,6 +1369,20 @@ get_parameter(
 
 function get_parameter_array(container::OptimizationContainer, key)
     return get_parameter_array(get_parameter(container, key))
+end
+
+"""
+The names that have a row of the time series parameter `P` of the component type `D`. Empty
+if the container has no such parameter.
+"""
+function get_parameter_component_names(
+    container::OptimizationContainer,
+    ::Type{P},
+    ::Type{D},
+) where {P <: TimeSeriesParameter, D <: InfrastructureSystemsType}
+    # An empty key set, so that both returns have the same type.
+    has_container_key(container, P, D) || return keys(Dict{String, String}())
+    return get_component_names(get_attributes(get_parameter(container, P, D)))
 end
 
 function get_parameter_array(

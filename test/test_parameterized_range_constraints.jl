@@ -4,8 +4,9 @@ Unit tests for the parameterized range constraints
 `add_parameterized_upper_bound_range_constraints`).
 
 The real branching is the parameter family: generic, `EventParameter`, and
-`TimeSeriesParameter` dispatch to different `_bound_range_with_parameter!` methods, and the
-time series one additionally filters devices, so those carry the bulk of the coverage.
+`TimeSeriesParameter` dispatch to different `_bound_range_with_parameter!` methods. The time
+series one constrains only the devices with a parameter row, so those carry the bulk of the
+coverage.
 """
 
 struct TestValueParameter <: IOM.VariableValueParameter end
@@ -136,15 +137,10 @@ end
         end
     end
 
-    @testset "Time series parameter constrains only devices owning the time series" begin
-        mock_clear_time_series!()
+    @testset "Time series parameter constrains only devices with a parameter row" begin
         ts_devices =
             [make_mock_thermal("A"), make_mock_thermal("B"), make_mock_thermal("C")]
-        ts_names = ["A", "C"]  # B has no time series
-        for device in ts_devices
-            get_name(device) in ts_names &&
-                mock_add_time_series!(device, PARAM_RANGE_TS_NAME)
-        end
+        ts_names = ["A", "C"]  # B has no parameter row
         uuids = Dict(name => "uuid-$name" for name in ts_names)
         container = _make_parameterized_range_container(ts_devices, time_steps)
         param_container = IOM.add_time_series_parameter_container!(
@@ -185,7 +181,24 @@ end
             @test JuMP.normalized_rhs(con[name, t]) ≈
                   PARAM_RANGE_MULTIPLIER * param_range_value(name, t)
         end
-        mock_clear_time_series!()
+    end
+
+    @testset "A time series bound without its parameter throws" begin
+        for f in (
+            add_parameterized_lower_bound_range_constraints,
+            add_parameterized_upper_bound_range_constraints,
+        )
+            container = _make_parameterized_range_container(devices, time_steps)
+            @test_throws IS.InvalidValue f(
+                container,
+                TestConstraintType,
+                TestVariableType,
+                TestTimeSeriesParameter,
+                devices,
+                model,
+                TestNetwork,
+            )
+        end
     end
 
     @testset "Event bound reads get_min_max_bounds" begin
@@ -270,10 +283,6 @@ end
     end
 
     @testset "time series parameter" begin
-        mock_clear_time_series!()
-        for device in devices
-            mock_add_time_series!(device, PARAM_RANGE_TS_NAME)
-        end
         container = _make_parameterized_range_container(devices, time_steps)
         param_container = IOM.add_time_series_parameter_container!(
             container, TestTimeSeriesParameter, MockThermalGen, MockDeterministic,
@@ -297,7 +306,6 @@ end
             @test JuMP.normalized_rhs(con[name, t]) ≈
                   PARAM_RANGE_MULTIPLIER * param_range_value(name, t) * statuses[i, t]
         end
-        mock_clear_time_series!()
     end
 
     @testset "a variable that stays free while inactive keeps its bound" begin

@@ -100,9 +100,9 @@ function is_nontrivial_curve(
     curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
 )
     is_nontrivial_curve(curve) || return false
-    name = get_series_name(container, component, IS.get_time_series_key(curve))
-    has_model_series(container, component, name) || return false
-    return _has_nonzero_step(read_model_window!(container, component, name))
+    found = find_series_by_key(container, [component], [IS.get_time_series_key(curve)])
+    isempty(found) && return false
+    return _has_nonzero_step(read_model_window!(container, only(found)))
 end
 
 """
@@ -131,8 +131,10 @@ function has_nontrivial_window(
     return get!(answers, IS.get_association_id(key)) do
         # The model can read another series than the one of the key: an old transform has
         # windows that the parameters do not read.
-        name = get_series_name(container, component, key)
-        md = get_model_series_metadata(container, component, name)
+        found = find_series_by_key(container, [component], [key])
+        # Empty only if the key is of another component. This lookup then throws the error.
+        isempty(found) && IS.get_time_series_metadata(component, key)
+        md = get_metadata(only(found))
         series = IS.get_time_series(component, IS.get_time_series_key(md))
         start = get_time_series_start(container)
         return any(_has_nonzero_step, _values_from(component, series, start))

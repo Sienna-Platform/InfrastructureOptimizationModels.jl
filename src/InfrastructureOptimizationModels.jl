@@ -283,17 +283,18 @@ export get_component_status_array, scaled_by_component_status
 export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
 
-# Series that a model reads by a fixed name
-export fixed_series, FixedSeries, get_series_owners, reads_series
+# Series names that no DeviceModel or ServiceModel gives
+export get_mappable_series_names, get_series_owners
 
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
 export reset_optimization_model!, rebuild_model!, update_model_parameters!
 export set_parameter_row!, add_time_series_parameters!
 export read_model_window!, get_value_before_window, get_model_windows
-export get_series_name, has_nontrivial_window, refresh_time_series!
-export has_model_series, list_model_series_metadata, get_model_series_metadata
-export can_read_series, check_model_series
+export ModelSeries, get_owner, get_metadata, get_max_tranches
+export find_series, find_stored_series, find_series_by_key, require_series
+export get_parameter_component_names
+export has_nontrivial_window, refresh_time_series!
 export get_time_series_reader!, resolve_time_series
 export add_time_series_parameter_container!,
     add_cost_function_parameter_container!,

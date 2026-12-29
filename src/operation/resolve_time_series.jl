@@ -11,9 +11,9 @@ changes `sys`. A downstream package adds a method for
 For a decision model, the stored `Deterministic` forecasts define the window grid. Without
 them, `horizon` and `interval` make the grid from the `SingleTimeSeries`.
 
-The model constructor resolves the grid one time. A later build keeps that grid, also after
-a change of the time series in `sys` (see [`refresh_time_series!`](@ref)). To get a new
-grid, construct a new model.
+The model constructor resolves the grid one time. Each build reads the time series that
+`sys` has at that time (see [`refresh_time_series!`](@ref)), but it keeps that grid. To get
+a new grid, construct a new model.
 """
 function resolve_time_series(
     ::Type{<:DecisionModel},

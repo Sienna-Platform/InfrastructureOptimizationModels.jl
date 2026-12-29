@@ -22,7 +22,8 @@ struct Settings
     system_to_file::Bool
     check_numerical_bounds::Bool
     ext::Dict{String, Any}
-    # The name of the series that the model reads for a fixed name (see `fixed_series`).
+    # The name of the series that the model reads for a mappable name (see
+    # `get_mappable_series_names`).
     time_series_names::Dict{String, String}
 end
 

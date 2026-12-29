@@ -447,7 +447,7 @@ depends on the parameter family:
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
   - `P <: EventParameter`: `get_min_max_bounds(device, T, W).max * parameter[name, t]`
   - `P <: TimeSeriesParameter`: `multiplier[name, t] * parameter_column[t]`, and only devices
-    that own the time series named in `get_time_series_names(model)[P]` are constrained.
+    with a row of `P` are constrained.
 
 Each right-hand side is scaled by the component status of [`get_component_statuses`](@ref),
 except for a variable `U` that is not [`fixed_when_inactive`](@ref).
@@ -491,7 +491,7 @@ depends on the parameter family:
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
   - `P <: EventParameter`: `get_min_max_bounds(device, T, W).max * parameter[name, t]`
   - `P <: TimeSeriesParameter`: `multiplier[name, t] * parameter_column[t]`, and only devices
-    that own the time series named in `get_time_series_names(model)[P]` are constrained.
+    with a row of `P` are constrained.
 
 Each right-hand side is scaled by the component status of [`get_component_statuses`](@ref),
 except for a variable `U` that is not [`fixed_when_inactive`](@ref).
@@ -548,19 +548,22 @@ function _add_parameterized_bound_range_constraints_impl!(
     W <: AbstractDeviceFormulation,
 }
     time_steps = get_time_steps(container)
-    ts_name = get_time_series_names(model)[P]
+    # `get_parameter` throws for an absent `P`. A skip here would drop the limits silently.
+    names_with_row = get_component_names(get_attributes(get_parameter(container, P, V)))
     # PERF: compilation hotspot. Switch to TSC.
-    names = [IS.get_name(d) for d in devices if has_model_series(container, d, ts_name)]
-    if isempty(names)
-        @debug "There are no $V devices with time series $ts_name"
+    devices_with_row = V[d for d in devices if IS.get_name(d) in names_with_row]
+    if isempty(devices_with_row)
+        @debug "There are no $V devices with a row of $P"
         return
     end
 
     constraint = add_constraints_container!(
-        container, T, V, names, time_steps; meta = constraint_meta(dir))
+        container, T, V, IS.get_name.(devices_with_row), time_steps;
+        meta = constraint_meta(dir))
 
     _bound_range_with_parameter!(
-        container, T, dir, constraint, array, P, devices, model; statuses = statuses)
+        container, T, dir, constraint, array, P, devices_with_row, model;
+        statuses = statuses)
     return
 end
 
@@ -656,7 +659,7 @@ function _bound_range_with_parameter!(
     return
 end
 
-# TimeSeriesParameter variant - handles time series lookup
+# TimeSeriesParameter variant - each device must have a parameter row
 function _bound_range_with_parameter!(
     container::OptimizationContainer,
     ::Type{T},
@@ -677,12 +680,8 @@ function _bound_range_with_parameter!(
     mult = get_multiplier_array(param_container)
     jump_model = get_jump_model(container)
     time_steps = axes(constraint_container)[2]
-    ts_name = get_time_series_names(model)[P]
     for device in devices
         name = IS.get_name(device)
-        if !has_model_series(container, device, ts_name)
-            continue
-        end
         param_col = get_parameter_column_refs(param_container, name)
         for t in time_steps
             rhs = (mult[name, t] * get_component_status(statuses, name, t)) * param_col[t]

@@ -76,33 +76,41 @@ function set_parameter_row!(
 end
 
 """
-Add the time series parameter `P` of the component type `D` from the series `ts_name`.
-`owners[i]` owns the series of the parameter row `names[i]`, and `multipliers[i]` is its
-multiplier. Owners that share stored data share one row of the parameter array.
-`additional_axes` are the axes between the names and the time steps.
+    add_time_series_parameters!(container, P, D, series, multipliers; ...)
 
-Each owner must have a series that the model reads: select the owners with
-[`has_model_series`](@ref).
+Add the time series parameter `P` of the component type `D` from `series`, a vector of
+[`ModelSeries`](@ref) of one stored name. `series[i]` gives the values of the parameter row
+`names[i]`, and `multipliers[i]` is its multiplier. Series that share stored data share one
+row of the parameter array. `additional_axes` are the axes between the names and the time
+steps. Empty `series` adds nothing.
 """
 function add_time_series_parameters!(
     container::OptimizationContainer,
     ::Type{P},
     ::Type{D},
-    ts_name::String,
-    owners::Vector{<:IS.InfrastructureSystemsComponent},
+    series::Vector{<:ModelSeries},
     multipliers::Vector{Float64};
-    names::Vector{String} = IS.get_name.(owners),
+    names::Vector{String} = String[IS.get_name(get_owner(s)) for s in series],
     additional_axes::Tuple = (),
     subsystem = nothing,
 ) where {P <: TimeSeriesParameter, D <: IS.InfrastructureSystemsComponent}
-    IS.@assert_op length(owners) == length(multipliers)
-    IS.@assert_op length(owners) == length(names)
-    # The first owner of each stored array, in the order of the parameter rows.
-    rows = OrderedDict{String, eltype(owners)}()
-    keys_by_name = map(owners) do owner
-        md = get_model_series_metadata(container, owner, ts_name)
-        key = get_model_series_key(container, md)
-        get!(rows, key, owner)
+    IS.@assert_op length(series) == length(multipliers)
+    IS.@assert_op length(series) == length(names)
+    isempty(series) && return
+    ts_name = IS.get_name(get_metadata(first(series)))
+    if any(s -> IS.get_name(get_metadata(s)) != ts_name, series)
+        ts_names = unique(IS.get_name(get_metadata(s)) for s in series)
+        throw(
+            ArgumentError(
+                "The series of $P for $D have more than one stored name: $ts_names",
+            ),
+        )
+    end
+    # The first series of each stored array, in the order of the parameter rows.
+    rows = OrderedDict{String, eltype(series)}()
+    keys_by_name = map(series) do s
+        key = get_model_series_key(container, get_metadata(s))
+        get!(rows, key, s)
         return key
     end
     ts_type = get_default_time_series_type(container)
@@ -124,9 +132,10 @@ function add_time_series_parameters!(
     jump_model = get_jump_model(container)
     reader = get_time_series_reader!(container, ts_type, ts_name)
     initial_time = get_initial_time(container)
-    for (i, owner) in enumerate(values(rows))
-        series = read_time_series_values!(reader, owner, initial_time, length(time_steps))
-        _set_parameter_values!(data, jump_model, P(), series, additional_axes, i)
+    for (i, s) in enumerate(values(rows))
+        row_values = read_time_series_values!(
+            reader, get_owner(s), initial_time, length(time_steps))
+        _set_parameter_values!(data, jump_model, P(), row_values, additional_axes, i)
     end
     get_multiplier_array_data(parameter) .= multipliers
     for (name, key) in zip(names, keys_by_name)

@@ -1,3 +1,18 @@
+"""
+    ModelSeries(owner, metadata)
+
+One time series that the model reads: its owner and its metadata row. The find functions,
+such as [`find_series`](@ref), return these values. The functions that take one do not look
+the series up again.
+"""
+struct ModelSeries{O <: IS.InfrastructureSystemsType}
+    owner::O
+    metadata::IS.TimeSeriesMetadata
+end
+
+get_owner(series::ModelSeries) = series.owner
+get_metadata(series::ModelSeries) = series.metadata
+
 const TimeSeriesReaderKey = Tuple{Type, String, Dates.Millisecond, Dates.Millisecond}
 
 # The catalog rows of one series name by owner id, for one owner category.
@@ -8,9 +23,7 @@ The time series readers of one optimization container, one per (series type, nam
 resolution, interval), each built on first use against the system of the container. The
 build reads parameter values through them, and a simulation refreshes parameters through the
 same readers at each step. It also keeps the catalog rows of each series name that the model
-asked for, and two answers for each series association id. When it reads the first rows, it
-keeps the change count of the time series, which [`refresh_time_series!`](@ref) compares with
-the store.
+asked for. By association id, it keeps the name of a series and whether a curve is nontrivial.
 """
 mutable struct TimeSeriesReaderCache
     system::Union{Nothing, IS.InfrastructureSystemsContainer}
@@ -22,12 +35,6 @@ mutable struct TimeSeriesReaderCache
     series_names::Dict{Int64, String}
     # True if a curve series has a nonzero step in any window.
     nontrivial_curves::Dict{Int64, Bool}
-    # The time series manager and its change count at the first read of an owner. The
-    # manager is `nothing` before that read.
-    manager::Union{Nothing, IS.TimeSeriesManager}
-    change_count::Int
-    # True if the checks of the template passed for the contents.
-    checked::Bool
 end
 
 function TimeSeriesReaderCache(system = nothing)
@@ -40,9 +47,6 @@ function TimeSeriesReaderCache(system = nothing)
         Dict{Tuple{IS.InfraStore.OwnerCategory, String}, SeriesRows}(),
         Dict{Int64, String}(),
         Dict{Int64, Bool}(),
-        nothing,
-        0,
-        false,
     )
 end
 
@@ -52,8 +56,6 @@ function Base.empty!(cache::TimeSeriesReaderCache)
     empty!(cache.rows)
     empty!(cache.series_names)
     empty!(cache.nontrivial_curves)
-    cache.manager = nothing
-    cache.checked = false
     return cache
 end
 

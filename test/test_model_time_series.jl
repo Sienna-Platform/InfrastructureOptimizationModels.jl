@@ -222,15 +222,25 @@ end
     @test (parameters.horizon, parameters.count) == (_ms(Hour(12)), 4)
 end
 
+_find(container, owner, name = "ts") = IOM.find_series(container, [owner], name)
+_one(container, owner, name = "ts") =
+    only(IOM.require_series(container, [owner], name))
+
 # A container of a decision model that reads `sys`.
 function _series_container(
     sys;
     resolution = Hour(1),
     interval = Hour(12),
     time_series = _decide(_forecast_system(Hour(12))),
+    names = Dict{String, String}(),
 )
     mock = MockSystem(100.0)
-    settings = IOM.Settings(mock; resolution = resolution, interval = interval)
+    settings = IOM.Settings(
+        mock;
+        resolution = resolution,
+        interval = interval,
+        time_series_names = names,
+    )
     container = IOM.OptimizationContainer(
         settings, JuMP.Model(), time_series; mock_model_kwargs(mock)...)
     IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
@@ -257,8 +267,8 @@ _static_container(sys) = _series_container(
     _add_static!(sys, mixed; resolution = Minute(30))
     absent = _add_component!(sys, "absent")
     container = _series_container(sys)
-    has(owner) = IOM.has_model_series(container, owner, "ts")
-    one(owner) = IOM.get_model_series_metadata(container, owner, "ts")
+    has(owner) = !isempty(_find(container, owner))
+    one(owner) = IOM.get_metadata(_one(container, owner))
     type_of(owner) = nameof(IS.get_time_series_type(one(owner)))
     key_of(owner) = IOM.get_model_series_key(container, one(owner))
 
@@ -269,7 +279,7 @@ _static_container(sys) = _series_container(
     @test !has(absent)
     @test_throws ArgumentError one(absent)
     @test_throws r"mutually exclusive" has(both)
-    @test !IOM.has_model_series(container, forecast, "no_series")
+    @test isempty(_find(container, forecast, "no_series"))
     @test CATALOG_QUERIES == ["ts", "no_series"]
     empty!(IOM.get_time_series_reader_cache(container))
     @test has(forecast)
@@ -278,11 +288,11 @@ _static_container(sys) = _series_container(
     # An emulation model reads the static series of each owner.
     emulation = _static_container(sys)
     for owner in (static, both)
-        md = IOM.get_model_series_metadata(emulation, owner, "ts")
+        md = IOM.get_metadata(_one(emulation, owner))
         @test nameof(IS.get_time_series_type(md)) == :SingleTimeSeries
     end
-    @test_throws ["forecast", "SingleTimeSeries", "Stored", "Deterministic"] IOM.has_model_series(
-        emulation, forecast, "ts")
+    @test_throws ["forecast", "SingleTimeSeries", "Stored", "Deterministic"] _find(
+        emulation, forecast)
 
     # Two owners that share data have one row key.
     twin = _add_component!(sys, "twin")
@@ -315,22 +325,6 @@ _static_container(sys) = _series_container(
     empty!(IOM.get_time_series_reader_cache(container))
     @test_throws "more than one series ts" one(featured)
     @test_throws "more than one series ts" one(twins)
-    @test_throws "more than one series ts" IOM._check_series_coverage(
-        container, [static, twins], "ts", "")
-
-    short = _add_component!(sys, "short")
-    _add_static!(sys, short; len = 30)
-    empty!(IOM.get_time_series_reader_cache(container))
-    check(owners, name) = IOM._check_series_coverage(container, owners, name, "")
-    @test isnothing(check([static, absent], "ts"))
-    @test isnothing(check([static], "no_series"))
-    @test_throws r"does not cover" check([static, short], "ts")
-
-    # A name that only other components have builds no reader.
-    empty!(IOM.get_time_series_reader_cache(container))
-    _add_static!(sys, _add_component!(sys, "outsider"); name = "outside", len = 30)
-    @test isnothing(check([static, absent], "outside"))
-    @test isempty(IOM.get_readers(IOM.get_time_series_reader_cache(container)))
 end
 
 # A container of a decision model, with its steps and its initial time.
@@ -366,7 +360,8 @@ end
     t0 = DateTime(2024, 1, 1)
 
     container = _windowed_container(sys, t0)
-    read(owner, args...) = IOM.read_model_window!(container, owner, "ts", args...)
+    read(owner, args...) =
+        IOM.read_model_window!(container, _one(container, owner), args...)
     @test read(forecast) == fill(1.0, 24)
     @test read(forecast, t0 + Hour(12)) == fill(2.0, 24)
     @test read(static, t0 + Hour(12)) == 13.0:36.0
@@ -385,16 +380,17 @@ end
         ),
     )
     @test_conflict ["short", "Deterministic forecast ts has the grid"] begin
-        IOM.read_model_window!(_windowed_container(short_sys, t0), short, "ts")
+        short_container = _windowed_container(short_sys, t0)
+        IOM.read_model_window!(short_container, _one(short_container, short))
     end
 
     emulation = _static_container(sys)
     IOM.set_time_steps!(emulation, 1:2)
     IOM.set_initial_time!(IOM.get_settings(emulation), t0 + Hour(47))
     @test_conflict "covers $t0 to $(t0 + Hour(47)), but the model reads" begin
-        IOM.read_model_window!(emulation, static, "ts")
+        IOM.read_model_window!(emulation, _one(emulation, static))
     end
-    @test IOM.read_model_window!(emulation, static, "ts", t0) == [1.0, 2.0]
+    @test IOM.read_model_window!(emulation, _one(emulation, static), t0) == [1.0, 2.0]
 end
 
 @testset "The value before the initial time of a model" begin
@@ -404,8 +400,10 @@ end
     static = _add_component!(sys, "static")
     _add_count!(sys, static)
     t0 = DateTime(2024, 1, 1)
-    before(owner, time) = IOM.get_value_before_window(
-        _windowed_container(sys, time), owner, "ts", -1.0)
+    function before(owner, time)
+        container = _windowed_container(sys, time)
+        return IOM.get_value_before_window(container, _one(container, owner), -1.0)
+    end
     @test before(static, t0) == -1.0
     @test before(static, t0 + Hour(12)) == 12.0
     @test before(forecast, t0) == -1.0
@@ -424,7 +422,7 @@ end
     t0 = DateTime(2024, 1, 1)
     container = _series_container(sys)
     starts = [t0, t0 + Hour(12), t0 + Hour(24)]
-    windows(owner) = IOM.get_model_windows(container, owner, "ts")
+    windows(owner) = IOM.get_model_windows(container, _one(container, owner))
     @test first.(windows(forecast)) == starts
     @test last.(windows(forecast)) == [fill(1.0, 24), fill(2.0, 24), fill(3.0, 24)]
     @test first.(windows(static)) == starts
@@ -433,7 +431,8 @@ end
     @test allequal(parent(values) for (_, values) in windows(static))
 
     emulation = _static_container(sys)
-    @test IOM.get_model_windows(emulation, static, "ts") == [(t0, collect(1.0:48.0))]
+    @test IOM.get_model_windows(emulation, _one(emulation, static)) ==
+          [(t0, collect(1.0:48.0))]
 end
 
 _curve(key) = IS.CostCurve(
@@ -461,11 +460,11 @@ end
     ]
     container = _windowed_container(sys, DateTime(2024, 1, 1))
     empty!(CATALOG_QUERIES)
-    @test IOM.get_series_name(container, owners[1], keys_[1]) == "bid"
-    @test IOM.get_series_name(container, owners[2], keys_[2]) == "bid"
+    @test IOM._series_name(container, owners[1], keys_[1]) == "bid"
+    @test IOM._series_name(container, owners[2], keys_[2]) == "bid"
     @test CATALOG_QUERIES == ["bid"]
-    @test IOM.get_max_tranches(container, owners[1], "bid") == 1
-    @test IOM.get_max_tranches(container, owners[2], "bid") == 3
+    @test IOM.get_max_tranches(_one(container, owners[1], "bid")) == 1
+    @test IOM.get_max_tranches(_one(container, owners[2], "bid")) == 3
 end
 
 @testset "A curve with a bid in a later window only" begin
@@ -495,9 +494,10 @@ end
         time_series = _decide(_forecast_system(Minute(90))),
     )
     # A window of the model needs no whole number of steps.
-    @test IOM.read_model_window!(container, owner, "ts") == ones(24)
+    series = _one(container, owner)
+    @test IOM.read_model_window!(container, series) == ones(24)
     @test_conflict ["of TestComponent", "whole number of resolution steps"] begin
-        IOM.get_value_before_window(container, owner, "ts", -1.0)
+        IOM.get_value_before_window(container, series, -1.0)
     end
 end
 
@@ -518,7 +518,7 @@ end
     )
     container = _windowed_container(sys, t0)
     @test_throws "more than one value at each step" IOM.get_model_windows(
-        container, owner, "ts")
+        container, _one(container, owner))
 end
 
 @testset "A curve keyed to a transform is judged by the series that the model reads" begin
@@ -571,13 +571,11 @@ end
         (_series_container(sys), "interval"),
         (_series_container(sys; resolution = Minute(5), interval = Hour(6)), "resolution"),
     )
-        @test_conflict ["load", "ts", "Stored", "Deterministic", stored] IOM.has_model_series(
-            container, owner, "ts")
-        @test !IOM.has_model_series(container, owner, "absent")
+        @test_conflict ["load", "ts", "Stored", "Deterministic", stored] _find(
+            container, owner)
+        @test isempty(_find(container, owner, "absent"))
     end
-    @test IOM.has_model_series(_series_container(sys; interval = Hour(6)), owner, "ts")
-    @test_conflict ["load", "ts", "Stored", "Deterministic"] IOM._check_series_coverage(
-        _series_container(sys), [owner], "ts", "")
+    @test !isempty(_find(_series_container(sys; interval = Hour(6)), owner))
 end
 
 # A Probabilistic at the model resolution does not hide that no readable series has it.
@@ -590,8 +588,7 @@ end
         name = "ts", resolution = Minute(5), data = data, percentiles = [0.1, 0.9])
     IS.add_time_series!(sys.data, owner, probabilistic)
     container = _series_container(sys; resolution = Minute(5))
-    @test_conflict ["load", "ts", "Stored", "Probabilistic"] IOM.has_model_series(
-        container, owner, "ts")
+    @test_conflict ["load", "ts", "Stored", "Probabilistic"] _find(container, owner)
 end
 
 @testset "The owners of a series name" begin
@@ -605,14 +602,11 @@ end
     @test IOM.get_series_owner_ids(sys, "ts") == Set(IS.get_id.([forecast, static]))
     @test isempty(IOM.get_series_owner_ids(sys, "other"))
     @test CATALOG_QUERIES == ["ts", "other"]
-    @test IOM.get_series_owners(sys, "ts") == [forecast, static]
     container = _series_container(sys)
     IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
     empty!(CATALOG_QUERIES)
     @test IOM.get_series_owners(container, "ts") == [forecast, static]
-    @test IOM.get_series_owner_ids(container, "ts") ==
-          Set(IS.get_id.([forecast, static]))
-    @test IOM.has_model_series(container, forecast, "ts")
+    @test !isempty(_find(container, forecast))
     @test CATALOG_QUERIES == ["ts"]
 end
 
@@ -763,20 +757,6 @@ const _NAMED_KWARGS = Dict(
     IOM.EmulationModel => (; resolution = Hour(1)),
 )
 
-@testset "A model of either type checks the names of its template" begin
-    sys = _static_system()
-    component = _add_component!(sys, "other")
-    _add_static!(sys, component; resolution = Minute(30))
-    for model_type in (IOM.DecisionModel, IOM.EmulationModel)
-        kwargs = _NAMED_KWARGS[model_type]
-        @test_conflict ["other", "ts", "Stored"] _named_model(model_type, sys; kwargs...)
-        # The model reads no series of this name.
-        model = _named_model(model_type, sys, "absent"; kwargs...)
-        @test !IOM.has_model_series(
-            IOM.get_optimization_container(model), component, "absent")
-    end
-end
-
 @testset "A model with a single window has the horizon as its interval" begin
     stored = _empty_system()
     data = IS.SortedDict(DateTime(2024, 1, 1) => collect(1.0:24.0))
@@ -807,7 +787,7 @@ end
         container = IOM.get_optimization_container(model)
         IOM.set_time_steps!(container, 1:12)
         component = IS.get_component(IS.TestComponent, sys.data, "c")
-        @test length(IOM.read_model_window!(container, component, "ts")) == 12
+        @test length(IOM.read_model_window!(container, _one(container, component))) == 12
     end
 end
 
@@ -822,91 +802,22 @@ end
     @test IOM.get_system(cache) !== sys
 end
 
-# The model does not read the series of an owner with a name that starts with "unread".
-const ASKED_OWNERS = String[]
-function IOM.reads_series(
-    ::NamedTemplate,
-    ::Type{MockSeriesParameter},
-    component::IS.TestComponent,
-    ::IOM.DeviceModel,
-)
-    push!(ASKED_OWNERS, IS.get_name(component))
-    return !startswith(IS.get_name(component), "unread")
-end
-
-_two_types!(sys, component) =
-    (_add_forecast!(sys, component); _add_static!(sys, component))
-_other_interval!(sys, component) = _add_forecast!(sys, component; interval = Hour(6))
-_other_resolution!(sys, component) =
-    _add_static!(sys, component; resolution = Minute(30))
-_too_short!(sys, component) = _add_static!(sys, component; len = 30)
-
-@testset "A series with a problem stops only a model that reads it: $problem!" for problem! in
-                                                                                   (
-    _two_types!,
-    _other_interval!,
-    _other_resolution!,
-    _too_short!,
-    _two_features!,
-)
-    function system(name)
-        sys = _empty_system()
-        _add_forecast!(sys, _add_component!(sys, "good"))
-        problem!(sys, _add_component!(sys, name))
-        return sys
-    end
-    model(sys) = _named_model(
-        IOM.DecisionModel, sys; resolution = Hour(1), horizon = Hour(24),
-        interval = Hour(12))
-
-    @test_throws ["read_me", "ts"] model(system("read_me"))
-    sys = system("unread_owner")
-    empty!(ASKED_OWNERS)
-    unread = model(sys)
-    @test !isempty(ASKED_OWNERS)
-    @test all(==("unread_owner"), ASKED_OWNERS)
-    good = IS.get_component(IS.TestComponent, sys.data, "good")
-    container = IOM.get_optimization_container(unread)
-    IOM.set_time_steps!(container, 1:24)
-    @test length(IOM.read_model_window!(container, good, "ts")) == 24
-    @test IOM.can_read_series(container, good, "ts")
-    bad = IS.get_component(IS.TestComponent, sys.data, "unread_owner")
-    @test !IOM.can_read_series(container, bad, "ts")
-    @test !IOM.can_read_series(container, good, "no_series")
-    @test isnothing(IOM.check_model_series(container, good, "ts"))
-    @test isnothing(IOM.check_model_series(container, good, "no_series"))
-    @test_throws ["unread_owner", "ts"] IOM.check_model_series(container, bad, "ts")
-end
-
-@testset "Good data does not ask if the model reads it" begin
-    sys = _empty_system()
-    _add_forecast!(sys, _add_component!(sys, "unread_good"))
-    empty!(ASKED_OWNERS)
-    _named_model(
-        IOM.DecisionModel, sys; resolution = Hour(1), horizon = Hour(24),
-        interval = Hour(12))
-    @test isempty(ASKED_OWNERS)
-end
-
-# A library template with fixed names: the model reads them from each owner.
-struct FixedTemplate <: IOM.AbstractProblemTemplate
+# A library template with mappable names, which no component model gives.
+struct MappedTemplate <: IOM.AbstractProblemTemplate
     devices::Dict{Symbol, Any}
 end
-FixedTemplate() = FixedTemplate(Dict{Symbol, Any}())
-IOM.finalize_template!(::FixedTemplate, ::DataSystem) = nothing
-IOM.get_network_model(::FixedTemplate) = nothing
-IOM.get_device_models(template::FixedTemplate) = template.devices
-IOM.get_service_models(::FixedTemplate) = IOM.ServicesModelContainer()
-IOM.fixed_series(::FixedTemplate, ::DataSystem) = (
-    IOM.FixedSeries("status", Returns(true)),
-    IOM.FixedSeries("zone", Returns(true); mappable = false),
-)
+MappedTemplate() = MappedTemplate(Dict{Symbol, Any}())
+IOM.finalize_template!(::MappedTemplate, ::DataSystem) = nothing
+IOM.get_network_model(::MappedTemplate) = nothing
+IOM.get_device_models(template::MappedTemplate) = template.devices
+IOM.get_service_models(::MappedTemplate) = IOM.ServicesModelContainer()
+IOM.get_mappable_series_names(::MappedTemplate) = ("status",)
 
-_fixed_model(
+_mapped_model(
     model_type,
     sys;
     names = Dict{String, String}(),
-    template = FixedTemplate(),
+    template = MappedTemplate(),
 ) =
     model_type{MockInvestProblem}(
         template,
@@ -916,79 +827,60 @@ _fixed_model(
         system_uuid = MOCK_SYSTEM_UUID,
     )
 
-@testset "The fixed names of a template and their map" begin
+# A model with a container that has its steps, as after `refresh_time_series!`.
+function _refreshed_container(model)
+    IOM.refresh_time_series!(model)
+    container = IOM.get_optimization_container(model)
+    IOM.set_time_steps!(container, 1:1)
+    return container
+end
+
+@testset "The keys of the map of a model" begin
+    sys = _static_system()
+    _add_count!(sys, _add_component!(sys, "x"); name = "status")
+    for model_type in (IOM.DecisionModel, IOM.EmulationModel)
+        @test_conflict ["stat", "does not read", "The valid keys are", "status"] _mapped_model(
+            model_type, sys; names = Dict("stat" => "status_actual"))
+        @test_conflict ["status", "DeviceModel", "also reads"] _mapped_model(
+            model_type,
+            sys;
+            names = Dict("status" => "status_actual"),
+            template = MappedTemplate(_named_template("status").devices),
+        )
+        # The constructor does not read the catalog: a lost series stops the build.
+        model = _mapped_model(model_type, sys; names = Dict("status" => "nothing"))
+        @test_conflict ["no component has a series", "nothing"] IOM.refresh_time_series!(
+            model,
+        )
+    end
+end
+
+@testset "A mapped name gives each model the series that it reads" begin
     sys = _static_system()
     owner = _add_component!(sys, "x")
     _add_forecast!(sys, owner; name = "status")
     _add_count!(sys, owner; name = "status_actual")
     names = Dict("status" => "status_actual")
 
-    decision = IOM.get_optimization_container(_fixed_model(IOM.DecisionModel, sys))
-    @test IOM.get_series_owners(decision, "status") == [owner]
-    md = IOM.get_model_series_metadata(decision, owner, "status")
+    decision = _refreshed_container(_mapped_model(IOM.DecisionModel, sys))
+    md = IOM.get_metadata(_one(decision, owner, "status"))
     @test nameof(IS.get_time_series_type(md)) == :Deterministic
-    # The same map gives each model the series that it can read.
-    @test_conflict ["x", "status", "Stored"] _fixed_model(IOM.EmulationModel, sys)
-    emulation = IOM.get_optimization_container(
-        _fixed_model(IOM.EmulationModel, sys; names = names))
-    IOM.set_time_steps!(emulation, 1:1)
-    @test IOM.get_series_owners(emulation, "status") == [owner]
-    @test IOM.get_series_name(
-        emulation,
-        owner,
-        IS.get_time_series_key(
-            IOM.get_model_series_metadata(emulation, owner, "status")),
-    ) == "status_actual"
-    @test only(IOM.read_model_window!(emulation, owner, "status")) == 1.0
-
-    for (bad, words) in (
-        Dict("stat" => "status_actual") => ["stat", "does not read", "status"],
-        Dict("zone" => "status_actual") => ["zone", "does not read"],
-        Dict("status" => "nothing") => ["no component has a series", "nothing"],
-    )
-        @test_conflict words _fixed_model(IOM.DecisionModel, sys; names = bad)
-    end
-
-    # A series that changed after the constructor is checked at the refresh. The check
-    # fails again at the next refresh: `test_conflict` evaluates the refresh two times.
-    late = _fixed_model(IOM.DecisionModel, sys)
-    _add_forecast!(sys, _add_component!(sys, "late"); name = "status", interval = Hour(6))
-    @test_conflict ["late", "status", "Stored"] IOM.refresh_time_series!(late)
-    IS.remove_time_series!(
-        sys.data, IS.Deterministic, IS.get_component(IS.TestComponent, sys.data, "late"),
-        "status")
+    emulation = _refreshed_container(_mapped_model(IOM.EmulationModel, sys))
+    @test_conflict ["x", "status", "Stored"] _find(emulation, owner, "status")
+    mapped = _refreshed_container(
+        _mapped_model(IOM.EmulationModel, sys; names = names))
+    @test IOM.get_series_owners(mapped, "status") == [owner]
+    series = _one(mapped, owner, "status")
+    @test IS.get_name(IOM.get_metadata(series)) == "status_actual"
+    @test only(IOM.read_model_window!(mapped, series)) == 1.0
 
     _add_forecast!(sys, owner; name = "status_actual")
-    @test_conflict ["mutually exclusive", "set the model keyword", "Dict("] _fixed_model(
-        IOM.DecisionModel, sys; names = names)
+    both = _refreshed_container(_mapped_model(IOM.DecisionModel, sys; names = names))
+    @test_conflict ["mutually exclusive", "set `time_series_names`"] _find(
+        both, owner, "status")
 end
 
-struct CheckedTemplate <: IOM.AbstractProblemTemplate end
-IOM.finalize_template!(::CheckedTemplate, ::DataSystem) = nothing
-IOM.get_network_model(::CheckedTemplate) = nothing
-IOM.get_device_models(::CheckedTemplate) = Dict{Symbol, Any}()
-IOM.get_service_models(::CheckedTemplate) = IOM.ServicesModelContainer()
-const CHECKED_NAMES = Tuple{String, String}[]
-IOM.fixed_series(::CheckedTemplate, ::DataSystem) = (
-    IOM.FixedSeries(
-        "status",
-        owner -> false;
-        check = (owner, name) -> push!(CHECKED_NAMES, (IS.get_name(owner), name)),
-    ),
-)
-
-@testset "A type rule gets each owner of the stored name" begin
-    sys = _static_system()
-    _add_count!(sys, _add_component!(sys, "x"); name = "status_actual")
-    empty!(CHECKED_NAMES)
-    # The model does not read the series, and the rule still sees the owner.
-    _fixed_model(
-        IOM.EmulationModel, sys;
-        names = Dict("status" => "status_actual"), template = CheckedTemplate())
-    @test CHECKED_NAMES == [("x", "status_actual")]
-end
-
-@testset "A refresh reads the series that changed after the model read them" begin
+@testset "Each build reads the series that the System has" begin
     sys = _empty_system()
     a, b = (_add_component!(sys, name) for name in ("a", "b"))
     _add_forecast!(sys, a)
@@ -1001,95 +893,40 @@ end
     )
     container = IOM.get_optimization_container(model)
     IOM.set_time_steps!(container, 1:24)
-    IOM.set_system!(IOM.get_time_series_reader_cache(container), sys)
     function refreshed(owner)
         IOM.refresh_time_series!(model)
-        return IOM.has_model_series(container, owner, "ts")
+        return !isempty(_find(container, owner))
     end
 
-    @test !IOM.has_model_series(container, b, "ts")
-    empty!(CATALOG_QUERIES)
     @test !refreshed(b)
-    @test isempty(CATALOG_QUERIES)
-    # Added.
+    # Added after the constructor.
     _add_forecast!(sys, b)
     @test refreshed(b)
-    # Removed.
+    # Removed between two builds.
     IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
     @test !refreshed(b)
     # A new owner id.
-    @test refreshed(a)
     IS.assign_new_id!(sys.data, a)
     @test refreshed(a)
-    # Moved: the counts of the System stay the same.
-    IS.remove_time_series!(sys.data, IS.Deterministic, a, "ts")
-    _add_forecast!(sys, b)
-    @test refreshed(b)
-    @test !refreshed(a)
     # Replaced: the series differs only in its values.
     function replace!(value)
-        IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
+        IS.remove_time_series!(sys.data, IS.Deterministic, a, "ts")
         data = IS.SortedDict(
             DateTime(2024, 1, 1) + Hour(12 * k) => fill(value, 24) for k in 0:2
         )
         series = IS.Deterministic(; name = "ts", resolution = Hour(1), data = data)
-        IS.add_time_series!(sys.data, b, series)
+        IS.add_time_series!(sys.data, a, series)
         IOM.refresh_time_series!(model)
-        return first(IOM.read_model_window!(container, b, "ts"))
+        return first(IOM.read_model_window!(container, _one(container, a)))
     end
-    @test refreshed(b)
     @test replace!(7.0) == 7.0
-    # The refresh left no catalog row, only the reader of the read above.
     @test replace!(8.0) == 8.0
-    @test refreshed(b)
     # The model keeps its settings, so it cannot read a series of another interval.
-    IS.remove_time_series!(sys.data, IS.Deterministic, b, "ts")
-    _add_forecast!(sys, b; interval = Hour(6))
-    IOM.refresh_time_series!(model)
-    @test_conflict ["b: the Deterministic forecast ts has the grid"] IOM.read_model_window!(
-        container, b, "ts")
-end
-
-@testset "A refresh finds the first series of a fixed name after another read" begin
-    sys = _empty_system()
-    owner = _add_component!(sys, "x")
-    _add_count!(sys, _add_component!(sys, "y"); name = "other")
-    model = _fixed_model(IOM.EmulationModel, sys)
-    container = IOM.get_optimization_container(model)
-    @test isempty(IOM.get_series_owners(container, "status"))
-    _add_count!(sys, owner; name = "status")
-    # This read gives the cache its change count, after the series was added.
-    IOM.has_model_series(container, owner, "status")
-    IOM.refresh_time_series!(model)
-    @test IS.get_name.(IOM.get_series_owners(container, "status")) == ["x"]
-end
-
-@testset "A name that a DeviceModel reads is not a key of the map" begin
-    sys = _static_system()
-    owner = _add_component!(sys, "x")
-    _add_forecast!(sys, owner; name = "status")
-    _add_forecast!(sys, owner; name = "status_actual")
-    template = FixedTemplate(_named_template("status").devices)
-    @test_conflict ["status", "DeviceModel", "also reads"] _fixed_model(
-        IOM.DecisionModel, sys; names = Dict("status" => "status_actual"),
-        template = template)
-end
-
-@testset "A component without the mapped name does not lose its data" begin
-    sys = _static_system()
-    both = _add_component!(sys, "both")
-    _add_forecast!(sys, both; name = "status")
-    _add_forecast!(sys, both; name = "status_actual")
-    _add_forecast!(sys, _add_component!(sys, "lost"); name = "status")
-    names = Dict("status" => "status_actual")
-    @test_conflict ["lost", "status_actual"] _fixed_model(
-        IOM.DecisionModel, sys; names = names)
-    _add_forecast!(
-        sys, IS.get_component(IS.TestComponent, sys.data, "lost");
-        name = "status_actual")
-    model = _fixed_model(IOM.DecisionModel, sys; names = names)
-    container = IOM.get_optimization_container(model)
-    @test length(IOM.get_series_owners(container, "status")) == 2
+    IS.remove_time_series!(sys.data, IS.Deterministic, a, "ts")
+    _add_forecast!(sys, a; interval = Hour(6))
+    @test refreshed(a)
+    @test_conflict ["a: the Deterministic forecast ts has the grid"] IOM.read_model_window!(
+        container, _one(container, a))
 end
 
 # A library outside of IOM adds its parameters with public names only.
@@ -1106,8 +943,8 @@ struct MockSourceParameter <: IOM.VariableValueParameter end
         IOM.set_time_steps!(container, 1:24)
         IOM.set_initial_time!(IOM.get_settings(container), DateTime(2024, 1, 1))
         IOM.add_time_series_parameters!(
-            container, MockSeriesParameter, IS.TestComponent, "ts", owners, [2.0, 3.0];
-            names = ["x", "y"])
+            container, MockSeriesParameter, IS.TestComponent,
+            IOM.find_series(container, owners, "ts"), [2.0, 3.0]; names = ["x", "y"])
         series = IOM.get_parameter(container, MockSeriesParameter, IS.TestComponent)
         values = IOM.get_parameter_array(series)
         @test length(axes(values, 1)) == 1
@@ -1144,15 +981,233 @@ function _decoded_catalog_rows(f)
     return count[]
 end
 
-@testset "A constructor reads each series name one time for the reader and for IOM" begin
+@testset "A constructor makes no catalog query for a series name" begin
     sys = _empty_system()
     for name in ("a", "b", "c")
         _add_forecast!(sys, _add_component!(sys, name); name = "status")
     end
     empty!(CATALOG_QUERIES)
     rows = _decoded_catalog_rows() do
-        _fixed_model(IOM.DecisionModel, sys)
+        _mapped_model(IOM.DecisionModel, sys; names = Dict("status" => "status"))
+        _named_model(IOM.DecisionModel, sys; _NAMED_KWARGS[IOM.DecisionModel]...)
     end
-    @test CATALOG_QUERIES == ["status", "zone"]
-    @test rows == 2 * 3
+    @test isempty(CATALOG_QUERIES)
+    @test iszero(rows)
+end
+
+_two_types!(sys, component) =
+    (_add_forecast!(sys, component); _add_static!(sys, component))
+_other_interval!(sys, component) = _add_forecast!(sys, component; interval = Hour(6))
+_other_resolution!(sys, component) =
+    _add_static!(sys, component; resolution = Minute(30))
+_too_short!(sys, component) = _add_static!(sys, component; len = 30)
+
+function _wrong_type!(sys, component)
+    data = IS.SortedDict(DateTime(2024, 1, 1) + Hour(12 * k) => ones(24, 2) for k in 0:2)
+    series = IS.Probabilistic(;
+        name = "ts", resolution = Hour(1), data = data, percentiles = [0.1, 0.9])
+    IS.add_time_series!(sys.data, component, series)
+    return
+end
+
+_series_names(found) = [IS.get_name(IOM.get_metadata(series)) for series in found]
+
+@testset "The found series keep the order of the owners" begin
+    sys = _empty_system()
+    forecast, absent, static =
+        (_add_component!(sys, n) for n in ("forecast", "absent", "static"))
+    _add_forecast!(sys, forecast)
+    _add_static!(sys, static)
+    container = _windowed_container(sys, DateTime(2024, 1, 1))
+
+    empty!(CATALOG_QUERIES)
+    none = IOM.find_series(container, typeof(forecast)[], "ts")
+    @test isempty(none) && eltype(none) == IOM.ModelSeries{IS.TestComponent}
+    @test isempty(IOM.find_stored_series(container, typeof(forecast)[], "ts"))
+    @test isempty(IOM.find_series_by_key(container, typeof(forecast)[], IS.TimeSeriesKey[]))
+    @test isempty(CATALOG_QUERIES)
+    @test isempty(IOM.find_series(container, [forecast, static], "no_series"))
+    @test isempty(IOM.get_readers(IOM.get_time_series_reader_cache(container)))
+
+    empty!(CATALOG_QUERIES)
+    found = IOM.find_series(container, [static, absent, forecast], "ts")
+    @test found isa Vector{IOM.ModelSeries{IS.TestComponent}}
+    @test isconcretetype(eltype(found))
+    @test IOM.get_owner.(found) == [static, forecast]
+    @test [nameof(IS.get_time_series_type(IOM.get_metadata(s))) for s in found] ==
+          [:SingleTimeSeries, :Deterministic]
+    @test CATALOG_QUERIES == ["ts"]
+
+    @test IOM.get_owner.(IOM.require_series(container, [static, forecast], "ts")) ==
+          [static, forecast]
+    @test_throws ArgumentError IOM.require_series(container, [static, absent], "ts")
+    @test_throws ["absent", "no series ts"] IOM.require_series(
+        container, [static, absent], "ts")
+end
+
+@testset "A found series that the model cannot read is an error: $problem!" for (
+    problem!, error_type, words) in (
+    (_two_types!, IS.ConflictingInputsError, ["mutually exclusive", "time_series_names"]),
+    (_other_interval!, IS.ConflictingInputsError, ["Stored", "interval"]),
+    (_other_resolution!, IS.ConflictingInputsError, ["Stored", "resolution"]),
+    (_two_features!, ArgumentError, ["more than one series ts"]),
+    (_wrong_type!, IS.ConflictingInputsError, ["Stored", "Probabilistic"]),
+)
+    sys = _empty_system()
+    owner = _add_component!(sys, "bad")
+    problem!(sys, owner)
+    container = _windowed_container(sys, DateTime(2024, 1, 1))
+    for find in (IOM.find_series, IOM.find_stored_series)
+        @test_throws error_type find(container, [owner], "ts")
+        @test_throws words find(container, [owner], "ts")
+    end
+end
+
+@testset "A series that does not cover the windows throws when it is read" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "short")
+    _too_short!(sys, owner)
+    container = _windowed_container(sys, DateTime(2024, 1, 1))
+    cache = IOM.get_time_series_reader_cache(container)
+    key = IS.get_time_series_key(
+        only(IS.list_time_series_metadata(owner; name = "ts")))
+    series = only(IOM.find_series(container, [owner], "ts"))
+    for found in (
+        IOM.find_stored_series(container, [owner], "ts"),
+        IOM.find_series_by_key(container, [owner], [key]),
+        IOM.require_series(container, [owner], "ts"),
+    )
+        @test IOM.get_owner.(found) == [owner]
+    end
+    @test isempty(IOM.get_readers(cache))
+    @test_conflict ["short", "ts", "cover"] IOM.read_model_window!(container, series)
+    # One call only: the container stays after the error.
+    @test_throws IS.ConflictingInputsError IOM.add_time_series_parameters!(
+        container, MockSeriesParameter, IS.TestComponent, [series], [1.0])
+    @test_conflict ["short", "ts", "does not cover the windows of the model"] begin
+        IOM.get_model_windows(container, series)
+    end
+end
+
+@testset "A mapped name is translated one time" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "x")
+    for (name, value) in (("a", 1.0), ("b", 2.0))
+        data = IS.SortedDict(
+            DateTime(2024, 1, 1) + Hour(12 * k) => fill(value, 24) for k in 0:2
+        )
+        series = IS.Deterministic(; name = name, resolution = Hour(1), data = data)
+        IS.add_time_series!(sys.data, owner, series)
+    end
+    swap = Dict("a" => "b", "b" => "a")
+    container = _windowed_container(sys, DateTime(2024, 1, 1); names = swap)
+    for (name, stored, value) in (("a", "b", 2.0), ("b", "a", 1.0))
+        series = only(IOM.find_series(container, [owner], name))
+        @test IS.get_name(IOM.get_metadata(series)) == stored
+        @test IOM.read_model_window!(container, series) == fill(value, 24)
+        @test IS.get_name(
+            IOM.get_metadata(only(IOM.find_stored_series(container, [owner], stored))),
+        ) == stored
+    end
+
+    series = IOM.find_series(container, [owner], "a")
+    IOM.add_time_series_parameters!(
+        container, MockSeriesParameter, IS.TestComponent, series, [1.0])
+    parameter =
+        IOM.get_parameter(container, MockSeriesParameter, IS.TestComponent)
+    attributes = IOM.get_attributes(parameter)
+    @test IOM.get_time_series_name(attributes) == "b"
+    @test IOM.jump_value.(IOM.get_parameter_array(parameter).data) == fill(2.0, 1, 24)
+    reader = IOM.get_time_series_reader!(
+        container, IOM.DecisionSeriesType, IOM.get_time_series_name(attributes))
+    @test IOM.read_time_series_values!(
+        reader, owner, DateTime(2024, 1, 1), 24) == fill(2.0, 24)
+end
+
+@testset "An owner with only the default name of a mapped series is an error" begin
+    sys = _empty_system()
+    mapped, lost, absent = (_add_component!(sys, n) for n in ("mapped", "lost", "absent"))
+    _add_forecast!(sys, mapped; name = "status")
+    _add_forecast!(sys, mapped; name = "status_actual")
+    _add_forecast!(sys, lost; name = "status")
+    names = Dict("status" => "status_actual")
+    container = _windowed_container(sys, DateTime(2024, 1, 1); names = names)
+    @test _series_names(IOM.find_series(container, [absent, mapped], "status")) ==
+          ["status_actual"]
+    @test_conflict ["lost", "would not read their data"] IOM.find_series(
+        container, [mapped, lost], "status")
+    # The stored name is not translated.
+    @test IOM.get_owner.(IOM.find_stored_series(container, [mapped, lost], "status")) ==
+          [mapped, lost]
+end
+
+@testset "The series of cost keys keep the order of the keys" begin
+    sys = _empty_system()
+    owners = [_add_component!(sys, name) for name in ("a", "b")]
+    keys_ = map(zip(owners, ("first", "second"))) do (owner, name)
+        data = IS.SortedDict(
+            DateTime(2024, 1, 1) + Hour(12 * k) => fill(_bid(1.0, 2), 24) for k in 0:2
+        )
+        series = IS.Deterministic(; name = name, resolution = Hour(1), data = data)
+        return IS.add_time_series!(sys.data, owner, series)
+    end
+    # A map does not translate the name of a key.
+    container = _windowed_container(
+        sys, DateTime(2024, 1, 1); names = Dict("first" => "second"))
+    found = IOM.find_series_by_key(container, reverse(owners), reverse(keys_))
+    @test IOM.get_owner.(found) == reverse(owners)
+    @test _series_names(found) == ["second", "first"]
+    @test IOM.get_max_tranches.(found) == [2, 2]
+    # One parameter holds the series of one name.
+    mixed() = IOM.add_time_series_parameters!(
+        container, MockSeriesParameter, IS.TestComponent, found, [1.0, 1.0])
+    @test_throws ArgumentError mixed()
+    @test_throws ["second", "first"] mixed()
+end
+
+@testset "The windows and the value before them of a found series" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    _add_count!(sys, owner)
+    t0 = DateTime(2024, 1, 1, 12)
+    container = _windowed_container(sys, t0)
+    series = only(IOM.find_series(container, [owner], "ts"))
+    @test IOM.read_model_window!(container, series) == 13.0:36.0
+    @test IOM.read_model_window!(container, series, t0 + Hour(12)) == 25.0:48.0
+    @test IOM.get_value_before_window(container, series, -1.0) == 12.0
+    @test length(IOM.get_model_windows(container, series)) == 3
+end
+
+@testset "The parameter is the record of the found series" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    _add_forecast!(sys, owner)
+    container = _windowed_container(sys, DateTime(2024, 1, 1))
+    P = MockSeriesParameter
+    D = IS.TestComponent
+    @test "c" ∉ IOM.get_parameter_component_names(container, P, D)
+    @test isempty(IOM.get_parameter_component_names(container, P, D))
+    none = IOM.find_series(container, D[], "ts")
+    IOM.add_time_series_parameters!(container, P, D, none, Float64[])
+    @test "c" ∉ IOM.get_parameter_component_names(container, P, D)
+    series = IOM.find_series(container, [owner], "ts")
+    IOM.add_time_series_parameters!(container, P, D, series, [1.0]; names = ["x"])
+    @test "x" in IOM.get_parameter_component_names(container, P, D)
+    @test "c" ∉ IOM.get_parameter_component_names(container, P, D)
+    @test collect(IOM.get_parameter_component_names(container, P, D)) == ["x"]
+end
+
+IOM.build_problem!(::IOM.OptimizationContainer, ::NamedTemplate, ::DataSystem) = nothing
+
+# A simulation rebuilds a model at each step, and it keeps the readers.
+@testset "rebuild_model! keeps the time series readers" begin
+    sys = _static_system()
+    model = _named_model(
+        IOM.EmulationModel, sys; resolution = Hour(1), rebuild_model = true)
+    IOM.refresh_time_series!(model)
+    reader = IOM.get_time_series_reader!(model, IS.SingleTimeSeries, "ts")
+    IOM.rebuild_model!(model; initial_time = IOM.get_initial_time(model))
+    @test IOM.get_time_series_reader!(model, IS.SingleTimeSeries, "ts") === reader
+    IOM.refresh_time_series!(model)
+    @test IOM.get_time_series_reader!(model, IS.SingleTimeSeries, "ts") !== reader
 end
