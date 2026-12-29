@@ -12,8 +12,6 @@ get_name(g::MockCurveGen) = g.name
 struct TestCurveCommitment <: IOM.AbstractDeviceFormulation end
 struct MockNoInputAtZero <: IOM.AbstractDirectCostSense end
 IOM.prices_input_at_zero(::MockNoInputAtZero) = false
-struct MockNoMinimumVom <: IOM.AbstractDirectCostSense end
-IOM.prices_vom_below_minimum(::MockNoMinimumVom) = false
 
 IOM.uses_commitment_variables(::Type{MockCurveGen}) = true
 IOM.uses_commitment_formulation(::Type{TestCurveCommitment}) = true
@@ -108,22 +106,19 @@ end
 
 @testset "add_curve_cost!: the output below the minimum is priced on the status" begin
     device = MockCurveGen("g")
-    for (sense, vom_on_minimum) in
-        ((IOM.DirectCostSense(), 0.2 * 3.0), (MockNoMinimumVom(), 0.0))
-        container = setup_curve_container(
-            device, IOM.PowerAboveMinimumVariable;
-            expressions = (IOM.FuelCostExpression, IOM.VOMCostExpression),
-        )
-        add_mock_curve!(
-            container, IOM.PowerAboveMinimumVariable, device, linear_curve(10.0), sense,
-            3.0)
-        for t in 1:2
-            on = var_of(container, IOM.OnVariable, t)
-            # 10 $/p.u.h * 0.2 p.u. and, for the VOM, 3 * 0.2.
-            @test coefficient_in(container, IOM.FuelCostExpression, on, t) == 2.0
-            @test coefficient_in(container, IOM.VOMCostExpression, on, t) ≈ vom_on_minimum
-            @test objective_coefficient(container, on) ≈ 2.0 + vom_on_minimum
-        end
+    container = setup_curve_container(
+        device, IOM.PowerAboveMinimumVariable;
+        expressions = (IOM.FuelCostExpression, IOM.VOMCostExpression),
+    )
+    add_mock_curve!(
+        container, IOM.PowerAboveMinimumVariable, device, linear_curve(10.0),
+        IOM.DirectCostSense(), 3.0)
+    for t in 1:2
+        on = var_of(container, IOM.OnVariable, t)
+        # 10 $/p.u.h * 0.2 p.u. and, for the VOM, 3 * 0.2.
+        @test coefficient_in(container, IOM.FuelCostExpression, on, t) == 2.0
+        @test coefficient_in(container, IOM.VOMCostExpression, on, t) ≈ 0.6
+        @test objective_coefficient(container, on) ≈ 2.6
     end
 end
 

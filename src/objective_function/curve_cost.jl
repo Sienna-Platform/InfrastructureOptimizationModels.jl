@@ -17,14 +17,6 @@ Return true when the input at zero output of a linear or quadratic `EnergyInputC
 prices_input_at_zero(::AbstractDirectCostSense) = true
 
 """
-    prices_vom_below_minimum(sense) -> Bool
-
-Return true when the VOM cost of `sense` also prices the output below the minimum of a
-`PowerAboveMinimumVariable`. It is true if a library does not add a method.
-"""
-prices_vom_below_minimum(sense) = true
-
-"""
     CurveCost(sense, curve, scale, vom_rate)
 
 The cost curve of one device. The `get_curve` function of [`add_curve_cost!`](@ref)
@@ -123,12 +115,8 @@ function _add_vom_cost!(
     d,
     ::Type{F},
 ) where {U, F}
-    iszero(cost.vom_rate) && return
     rate = cost.vom_rate * get_resolution_in_hours(container)
-    _add_variable_rate!(rate, container, U, d, VOMCostExpression)
-    if prices_vom_below_minimum(cost.sense)
-        _add_below_minimum_cost!(container, U, d, F, rate, VOMCostExpression)
-    end
+    _add_output_rate!(rate, container, U, d, F, VOMCostExpression)
     return
 end
 
@@ -147,7 +135,7 @@ function _add_variable_rate!(
     return
 end
 
-# The cost of a linear term of a direct curve.
+# A constant rate on the output: a linear term or the VOM cost.
 function _add_output_rate!(
     rate::Float64,
     container::OptimizationContainer,

@@ -321,7 +321,7 @@ export add_slacked_range_constraints!, fill_slacked_range_constraints!
 export add_linear_cost!, add_unused_limit_cost!, ParameterRate
 export add_curve_cost!, CurveCost, ParameterCurve
 export AbstractDirectCostSense, DirectCostSense
-export prices_input_at_zero, prices_vom_below_minimum
+export prices_input_at_zero
 export uses_commitment_variables
 export add_cost_to_expression!, add_variant_cost_to_expression!
 # Duration constraint helpers
