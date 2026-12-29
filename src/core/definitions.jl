@@ -111,7 +111,9 @@ const SERVICES_SLACK_COST = 1e5
 
 """
 Throw an `ArgumentError` when a slack penalty is negative or not finite. A negative penalty
-makes the slack profitable and the model unbounded.
+makes the slack profitable and the model unbounded. The [`DeviceModel`](@ref) and
+[`ServiceModel`](@ref) constructors call it on their `slack_penalty` (see
+[`get_slack_penalty`](@ref)).
 """
 function check_slack_penalty(slack_penalty::Real)
     if !isfinite(slack_penalty) || slack_penalty < 0

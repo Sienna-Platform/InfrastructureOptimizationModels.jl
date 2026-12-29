@@ -14,8 +14,10 @@ built_for_recurrent_solves(model::AbstractOptimizationModel) =
 """
     set_built_for_recurrent_solves!(model::AbstractOptimizationModel, value::Bool)
 
-Set the recurrent-solve flag on the container of `model`. The build reads the flag, so set it
-before `build!`. With `rebuild_model` the parameters and initial conditions stay constants.
+Set the recurrent-solve flag (see [`built_for_recurrent_solves`](@ref)) on the
+[`OptimizationContainer`](@ref) of the [`AbstractOptimizationModel`](@ref) `model`. The build
+reads the flag, so set it before `build!`. With `rebuild_model` (see
+[`get_rebuild_model`](@ref)) the parameters and initial conditions stay constants.
 """
 function set_built_for_recurrent_solves!(model::AbstractOptimizationModel, value::Bool)
     set_built_for_recurrent_solves!(get_optimization_container(model), value)
@@ -454,7 +456,8 @@ function serialize_optimization_model(model::AbstractOptimizationModel)
 end
 
 """
-Instantiate the template's [`NetworkModel`](@ref) from the template's branch and service models.
+Instantiate the template's [`AbstractNetworkModel`](@ref) from the template's branch and
+service models.
 
 Downstream packages implement
 `instantiate_network_model!(network_model, branch_models, service_models, number_of_steps, sys)`

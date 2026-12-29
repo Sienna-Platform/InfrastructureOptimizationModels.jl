@@ -29,7 +29,8 @@ messages.
 """
 const LOG_GROUP_BUILD_INITIAL_CONDITIONS = :InitialConditionsBuild
 """
-Log group (`:NetworkConstructor`) for [`NetworkModel`](@ref) construction log messages.
+Log group (`:NetworkConstructor`) for [`AbstractNetworkModel`](@ref) construction log
+messages.
 """
 const LOG_GROUP_NETWORK_CONSTRUCTION = :NetworkConstructor
 const LOG_GROUP_MODEL_STORE = :ModelStore
