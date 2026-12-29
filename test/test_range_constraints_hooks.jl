@@ -41,7 +41,7 @@ end
         container = _make_hook_container(devices, time_steps)
         IOM.add_range_constraints!(
             container, TestConstraintType, TestVariableType,
-            devices, step_model, TestPowerModel)
+            devices, step_model, TestNetwork)
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         con_ub = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for t in time_steps
@@ -54,7 +54,7 @@ end
         container = _make_hook_container(devices, time_steps)
         IOM.add_semicontinuous_range_constraints!(
             container, TestConstraintType, TestVariableType,
-            devices, step_model, TestPowerModel)
+            devices, step_model, TestNetwork)
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         con_ub = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         on = IOM.get_variable(container, IOM.OnVariable, MockThermalGen)
@@ -87,7 +87,7 @@ end
         container = _make_hook_container(devices, time_steps)
         IOM.add_range_constraints!(
             container, TestConstraintType, TestVariableType,
-            devices, default_model, TestPowerModel)
+            devices, default_model, TestNetwork)
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         con_ub = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for t in time_steps
@@ -120,7 +120,7 @@ IOM.skip_variable(
         set_test_statuses!(container, MockThermalGen, ["A", "B"], statuses)
         IOM.add_range_constraints!(
             container, TestConstraintType, TestVariableType,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         con_ub = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for (i, name) in enumerate(["A", "B"]), t in time_steps
@@ -141,7 +141,7 @@ IOM.skip_variable(
         set_test_statuses!(container, MockThermalGen, ["A", "B"], statuses)
         IOM.add_semicontinuous_range_constraints!(
             container, TestConstraintType, TestVariableType,
-            must_run_devices, model, TestPowerModel)
+            must_run_devices, model, TestNetwork)
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         con_ub = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for t in time_steps
@@ -184,7 +184,7 @@ IOM.skip_variable(
         @test !IOM.skip_variable(IOM.OnVariable, devices[2], TestDefaultLimitsFormulation)
         @test_throws IS.ConflictingInputsError IOM.add_semicontinuous_range_constraints!(
             container, TestConstraintType, TestVariableType,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
     end
 
     @testset "bounds on a variable that stays free while inactive keep their value" begin
@@ -199,7 +199,7 @@ IOM.skip_variable(
         @test !IOM.fixed_when_inactive(TestVariableType2)
         IOM.add_range_constraints!(
             container, TestConstraintType, TestVariableType2,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         con_ub = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for name in ["A", "B"], t in time_steps
@@ -216,10 +216,10 @@ IOM.skip_variable(
             end
             IOM.add_range_constraints!(
                 container, TestConstraintType, TestVariableType,
-                devices, model, TestPowerModel)
+                devices, model, TestNetwork)
             IOM.add_semicontinuous_range_constraints!(
                 container, TestCostConstraint, TestVariableType,
-                devices, model, TestPowerModel)
+                devices, model, TestNetwork)
             return lp_text(container)
         end
         @test build(true) == build(false)

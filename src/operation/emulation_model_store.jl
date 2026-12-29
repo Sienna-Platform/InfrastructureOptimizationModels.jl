@@ -114,7 +114,7 @@ function _check_output_labels(
     return
 end
 
-# Integer axes (e.g. bus numbers) are allocated as their string labels.
+# Integer axes are allocated as their string labels.
 _axis_labels(axis::AbstractVector{<:AbstractString}) = axis
 _axis_labels(axis::AbstractVector) = string.(axis)
 

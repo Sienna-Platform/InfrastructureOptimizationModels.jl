@@ -187,7 +187,12 @@ function make_container(optimizer)
         mock_model_kwargs(system)...,
     )
     IOM.set_time_steps!(container, 1:1)
-    IOM.init_optimization_container!(container, NetworkModel(TestPowerModel), system, 1)
+    IOM.init_optimization_container!(
+        container,
+        MockNetworkModel(TestNetwork),
+        system,
+        1,
+    )
     return container, system
 end
 
@@ -350,7 +355,7 @@ function build_mip_model(
         ActivePowerVariable,
         gen_devices,
         dm,
-        TestPowerModel,
+        TestNetwork,
     )
 
     V_container = IOM.get_variable(container, MockVoltageVariable, MockNetworkNode)

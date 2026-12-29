@@ -237,6 +237,19 @@ built_for_recurrent_solves(container::OptimizationContainer) =
     container.built_for_recurrent_solves
 
 """
+    set_built_for_recurrent_solves!(container::OptimizationContainer, value::Bool)
+
+Set whether the [`OptimizationContainer`](@ref) is built for recurrent solves (see
+[`built_for_recurrent_solves`](@ref)). The build reads the flag, so set it before `build!`.
+With `rebuild_model` (see [`get_rebuild_model`](@ref)) the parameters and initial conditions
+stay constants.
+"""
+function set_built_for_recurrent_solves!(container::OptimizationContainer, value::Bool)
+    container.built_for_recurrent_solves = value
+    return
+end
+
+"""
 Return the dictionary of auxiliary variable containers stored in `container`, keyed by
 [`AuxVarKey`](@ref).
 """
@@ -615,10 +628,10 @@ optimizer statistics directly.
 """
 function init_optimization_container!(
     container::OptimizationContainer,
-    network_model::NetworkModel{T},
+    network_model::AbstractNetworkModel,
     sys::IS.InfrastructureSystemsContainer,
     device_count::Int,
-) where {T <: AbstractNetworkModel}
+)
     # The order of operations matter
     # stateful unit system is being phased out; POM should no longer need this.
     # temp_set_units_base_system!(sys, "SYSTEM_BASE")
@@ -1951,23 +1964,6 @@ function calculate_aux_variables!(
     end
     return RunStatus.SUCCESSFULLY_FINALIZED
 end
-
-# NOTE: Commented out because it references CopperPlateBalanceConstraint concrete type
-# This should be defined in PowerSimulations if needed
-# function _calculate_dual_variable_value!(
-#     container::OptimizationContainer,
-#     key::ConstraintKey{CopperPlateBalanceConstraint, IS.InfrastructureSystemsContainer},
-#     ::IS.InfrastructureSystemsContainer,
-# )
-#     constraint_container = get_constraint(container, key)
-#     dual_variable_container = get_duals(container)[key]
-#
-#     for subnet in axes(constraint_container)[1], t in axes(constraint_container)[2]
-#         # See https://jump.dev/JuMP.jl/stable/manual/solutions/#Dual-solution-values
-#         dual_variable_container[subnet, t] = jump_value(constraint_container[subnet, t])
-#     end
-#     return
-# end
 
 function _calculate_dual_variable_value!(
     container::OptimizationContainer,

@@ -35,7 +35,7 @@ function add_range_constraints!(
     U <: VariableType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_variable(container, U, V)
     statuses = _bound_statuses(container, U, V)
@@ -58,7 +58,7 @@ function add_range_constraints!(
     U <: RangeConstraintLBExpressions,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_expression(container, U, V)
     _add_bound_range_constraints_impl!(container, T, LowerBound(), array, devices, model)
@@ -77,7 +77,7 @@ function add_range_constraints!(
     U <: RangeConstraintUBExpressions,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_expression(container, U, V)
     _add_bound_range_constraints_impl!(container, T, UpperBound(), array, devices, model)
@@ -243,7 +243,7 @@ function add_semicontinuous_range_constraints!(
     U <: VariableType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_variable(container, U, V)
     _add_semicontinuous_bound_range_constraints_impl!(
@@ -265,7 +265,7 @@ function add_semicontinuous_range_constraints!(
     U <: RangeConstraintLBExpressions,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_expression(container, U, V)
     _add_semicontinuous_bound_range_constraints_impl!(
@@ -285,7 +285,7 @@ function add_semicontinuous_range_constraints!(
     U <: RangeConstraintUBExpressions,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_expression(container, U, V)
     _add_semicontinuous_bound_range_constraints_impl!(
@@ -427,7 +427,7 @@ function add_parameterized_bound_range_constraints(
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_expression(container, U, V)
     _add_parameterized_bound_range_constraints_impl!(
@@ -450,7 +450,7 @@ function add_parameterized_bound_range_constraints(
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     array = get_variable(container, U, V)
     _add_parameterized_bound_range_constraints_impl!(
@@ -489,7 +489,7 @@ function add_parameterized_lower_bound_range_constraints(
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     add_parameterized_bound_range_constraints(
         container,
@@ -533,7 +533,7 @@ function add_parameterized_upper_bound_range_constraints(
     P <: ParameterType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkModel,
+    X <: AbstractNetworkFormulation,
 }
     add_parameterized_bound_range_constraints(
         container,

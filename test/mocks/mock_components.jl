@@ -14,7 +14,27 @@ const IS = InfrastructureSystems
 
 # Mock formulation type for testing DeviceModel
 struct TestDeviceFormulation <: IOM.AbstractDeviceFormulation end
-struct TestPowerModel <: AbstractNetworkModel end
+struct TestNetwork <: AbstractNetworkFormulation end
+
+# Mock network model: the fields behind IOM's network model contract.
+struct MockNetworkModel{T <: AbstractNetworkFormulation} <: IOM.AbstractNetworkModel{T}
+    duals::Vector{DataType}
+    subsystem::Union{Nothing, String}
+end
+
+function MockNetworkModel(
+    ::Type{T};
+    duals = DataType[],
+    subsystem = nothing,
+) where {T <: AbstractNetworkFormulation}
+    return MockNetworkModel{T}(duals, subsystem)
+end
+
+IOM.get_duals(c::MockNetworkModel) = c.duals
+IOM.get_subsystem(c::MockNetworkModel) = c.subsystem
+
+# Implements none of the contract, to exercise the error defaults.
+struct BareNetworkModel <: IOM.AbstractNetworkModel{TestNetwork} end
 
 # Mock operation costs for testing objective function construction.
 # Mirrors the PSY pattern: separate static and time-series types.

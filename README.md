@@ -29,19 +29,8 @@ julia> ] add InfrastructureOptimizationModels#main
 
 ## Quick Start
 
-```julia
-using InfrastructureOptimizationModels
-using PowerSystems
-
-# Create a decision model
-template = ProblemTemplate(CopperPlatePowerModel)
-sys = System("path/to/system.json")
-model = DecisionModel(template, sys)
-
-# Build and solve
-build!(model; output_dir = "output")
-solve!(model)
-```
+IOM is a library for model packages: it holds no concrete device, service or network formulation.
+To build and solve power system operations models, use [PowerOperationsModels.jl](https://github.com/Sienna-Platform/PowerOperationsModels.jl), which defines its problem templates and formulations on these types.
 
 ## Development
 

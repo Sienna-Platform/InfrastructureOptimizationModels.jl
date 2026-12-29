@@ -1,62 +1,65 @@
 """
-Unit tests for NetworkModel's neutral network anchors. IOM holds the network source,
-the derived network data, and the branch-reduction tracker behind abstract types with
-no PowerNetworkMatrices dependency; these mocks stand in for the implementing package
-(POM/PNM).
+Unit tests for the network model contract. IOM holds only the abstract anchor;
+`MockNetworkModel` stands in for the network model of an implementing package.
 """
 
-struct MockNetworkSource <: IOM.AbstractNetworkSource end
+@testset "Network model contract" begin
+    network_model = MockNetworkModel(TestNetwork)
+    @test IOM.get_network_formulation(network_model) === TestNetwork
+    @test isempty(IOM.get_duals(network_model))
+    @test isnothing(IOM.get_subsystem(network_model))
 
-struct MockNetworkData <: IOM.AbstractNetworkData end
-
-struct MockReductionTracker <: IOM.AbstractBranchReductionTracker end
-
-@testset "NetworkModel with abstract network source and data" begin
-    source = MockNetworkSource()
-    selector = IS.make_selector(IS.TestComponent, "component_1")
-    nw = IOM.NetworkModel(
-        TestPowerModel;
-        network_source = source,
-        irreducible_components = selector,
-    )
-    @test IOM.get_network_source(nw) === source
-    @test IOM.get_irreducible_components(nw) == selector
-    # Network data and tracker are populated by the matrix-aware downstream package.
-    @test IOM.get_network_data(nw) === nothing
-    @test IOM.get_reduced_branch_tracker(nw) === nothing
-
-    data = MockNetworkData()
-    IOM.set_network_data!(nw, data)
-    @test IOM.get_network_data(nw) === data
-
-    tracker = MockReductionTracker()
-    IOM.set_reduced_branch_tracker!(nw, tracker)
-    @test IOM.get_reduced_branch_tracker(nw) === tracker
+    bare = BareNetworkModel()
+    @test IOM.get_network_formulation(bare) === TestNetwork
+    @test_throws ArgumentError IOM.get_duals(bare)
+    @test_throws ArgumentError IOM.get_subsystem(bare)
 end
 
-@testset "NetworkModel slack penalty" begin
-    @test IOM.get_slack_penalty(IOM.NetworkModel(TestPowerModel)) ==
-          IOM.BALANCE_SLACK_COST
-    nw = IOM.NetworkModel(TestPowerModel; use_slacks = true, slack_penalty = 5.0e4)
-    @test IOM.get_slack_penalty(nw) == 5.0e4
-    @test_throws TypeError IOM.NetworkModel(TestPowerModel; slack_penalty = "1e4")
-    int_nw = IOM.NetworkModel(TestPowerModel; slack_penalty = 5000)
-    @test IOM.get_slack_penalty(int_nw) === 5000.0
-    for bad in (-1.0, Inf, NaN)
-        @test_throws ArgumentError IOM.NetworkModel(TestPowerModel; slack_penalty = bad)
+@testset "Network model printing uses the contract" begin
+    network_model = MockNetworkModel(TestNetwork; duals = [TestConstraintType])
+    text = sprint(show, MIME"text/plain"(), network_model)
+    @test occursin("TestNetwork", text)
+    @test occursin("Duals", text)
+    @test_throws ArgumentError sprint(show, MIME"text/plain"(), BareNetworkModel())
+end
+
+@testset "Network duals cover every component type of a constraint" begin
+    time_steps = 1:2
+    sys = MockSystem(100.0)
+    container = _make_dual_container(sys, time_steps)
+    for (component, names) in ((MockThermalGen, ["A"]), (MockBusType, ["bus1", "bus2"]))
+        _fill_constraints!(container, TestConstraintType, names, time_steps; component)
     end
+    network = MockNetworkModel(TestNetwork; duals = [TestConstraintType])
+    IOM.add_constraint_dual!(container, sys, network)
+    duals = IOM.get_duals(container)
+    @test length(duals) == 2
+    for component in (MockThermalGen, MockBusType)
+        key = IOM.ConstraintKey(TestConstraintType, component)
+        @test axes(duals[key]) == axes(IOM.get_constraint(container, key))
+    end
+
+    missing_rows = MockNetworkModel(TestNetwork; duals = [LaterDualConstraint])
+    @test_throws IS.InvalidValue IOM.add_constraint_dual!(container, sys, missing_rows)
+
+    no_duals = _make_dual_container(sys, time_steps)
+    IOM.add_constraint_dual!(no_duals, sys, MockNetworkModel(TestNetwork))
+    @test isempty(IOM.get_duals(no_duals))
 end
 
-@testset "NetworkModel defaults to the neutral source" begin
-    nw = IOM.NetworkModel(TestPowerModel)
-    @test IOM.get_network_source(nw) === IOM.DefaultNetworkSource()
-    @test IOM.get_irreducible_components(nw) == IS.make_selector()
-    @test isempty(IOM.get_subnetworks(nw))
-end
-
-@testset "NetworkModel attributes" begin
-    @test isempty(IOM.get_attributes(IOM.NetworkModel(TestPowerModel)))
-    nw = IOM.NetworkModel(TestPowerModel; attributes = Dict{String, Any}("key" => 1))
-    @test IOM.get_attribute(nw, "key") == 1
-    @test IOM.get_attribute(nw, "missing") === nothing
+@testset "Unimplemented add_to_expression! names the component type" begin
+    sys = MockSystem(100.0)
+    container = _make_dual_container(sys, 1:2)
+    model = IOM.DeviceModel(MockThermalGen, TestDeviceFormulation)
+    gen = MockThermalGen("A", true, MockBus("bus1", 1, :PV), (min = 0.0, max = 1.0))
+    for devices in (MockThermalGen[], [gen])
+        @test_throws r"add_to_expression! not implemented .*MockThermalGen" IOM.add_to_expression!(
+            container,
+            TestExpressionType,
+            TestVariableType,
+            devices,
+            model,
+            MockNetworkModel(TestNetwork),
+        )
+    end
 end

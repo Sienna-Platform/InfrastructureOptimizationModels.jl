@@ -198,7 +198,7 @@ function add_linear_ramp_constraints!(
     U::Type{S},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
-    ::Type{<:AbstractNetworkModel},
+    ::Type{<:AbstractNetworkFormulation},
 ) where {
     S <: Union{PowerAboveMinimumVariable, ActivePowerVariable},
     V <: IS.InfrastructureSystemsComponent,
@@ -303,7 +303,7 @@ function add_linear_ramp_constraints!(
     U::Type{<:VariableType},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
-    X::Type{<:AbstractNetworkModel},
+    X::Type{<:AbstractNetworkFormulation},
 ) where {V <: IS.InfrastructureSystemsComponent, W <: AbstractDeviceFormulation}
     return _add_linear_ramp_constraints_impl!(container, T, U, devices, model)
 end
@@ -322,7 +322,7 @@ function add_commitment_gated_linear_ramp_constraints!(
     U::Type{ActivePowerVariable},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
-    X::Type{<:AbstractNetworkModel},
+    X::Type{<:AbstractNetworkFormulation},
     status_ic::InitialConditionType,
 ) where {V <: IS.InfrastructureSystemsComponent, W <: AbstractDeviceFormulation}
     if !has_container_key(container, OnStatusParameter, V)
@@ -496,7 +496,7 @@ function add_semicontinuous_ramp_constraints!(
     U::Type{S},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
-    ::Type{<:AbstractNetworkModel},
+    ::Type{<:AbstractNetworkFormulation},
 ) where {
     S <: Union{PowerAboveMinimumVariable, ActivePowerVariable},
     V <: IS.InfrastructureSystemsComponent,

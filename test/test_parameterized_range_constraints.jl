@@ -99,7 +99,7 @@ end
                 TestValueParameter,
                 devices,
                 model,
-                TestPowerModel,
+                TestNetwork,
             )
         end
         con_lb = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
@@ -127,7 +127,7 @@ end
             TestValueParameter,
             devices,
             model,
-            TestPowerModel,
+            TestNetwork,
         )
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         var = IOM.get_variable(container, TestVariableType, MockThermalGen)
@@ -177,7 +177,7 @@ end
             TestTimeSeriesParameter,
             ts_devices,
             model,
-            TestPowerModel,
+            TestNetwork,
         )
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         @test axes(con)[1] == ts_names
@@ -210,7 +210,7 @@ end
             TestEventParameter,
             devices,
             model,
-            TestPowerModel,
+            TestNetwork,
         )
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "lb")
         for (device, name) in zip(devices, names), t in time_steps
@@ -241,7 +241,7 @@ end
         set_test_statuses!(container, MockThermalGen, names, statuses)
         add_parameterized_upper_bound_range_constraints(
             container, TestConstraintType, TestVariableType, TestValueParameter,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for (i, name) in enumerate(names), t in time_steps
             @test JuMP.normalized_rhs(con[name, t]) ≈
@@ -261,7 +261,7 @@ end
         set_test_statuses!(container, MockThermalGen, names, statuses)
         add_parameterized_upper_bound_range_constraints(
             container, TestConstraintType, TestVariableType, TestEventParameter,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for (i, name) in enumerate(names), t in time_steps
             @test JuMP.normalized_rhs(con[name, t]) ≈
@@ -292,7 +292,7 @@ end
         set_test_statuses!(container, MockThermalGen, names, statuses)
         add_parameterized_upper_bound_range_constraints(
             container, TestConstraintType, TestVariableType, TestTimeSeriesParameter,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for (i, name) in enumerate(names), t in time_steps
             @test JuMP.normalized_rhs(con[name, t]) ≈
@@ -313,7 +313,7 @@ end
         set_test_statuses!(container, MockThermalGen, names, statuses)
         add_parameterized_upper_bound_range_constraints(
             container, TestConstraintType, TestVariableType2, TestValueParameter,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for name in names, t in time_steps
             @test JuMP.normalized_rhs(con[name, t]) ≈
@@ -337,7 +337,7 @@ end
         set_test_statuses!(container, MockThermalGen, names, statuses)
         add_parameterized_upper_bound_range_constraints(
             container, TestConstraintType, TestVariableType, TestValueParameter,
-            devices, model, TestPowerModel)
+            devices, model, TestNetwork)
         con = IOM.get_constraint(container, TestConstraintType, MockThermalGen, "ub")
         for (i, name) in enumerate(names), t in time_steps
             @test JuMP.normalized_coefficient(con[name, t], param_array[name, t]) ≈

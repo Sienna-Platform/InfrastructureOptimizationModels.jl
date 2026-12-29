@@ -106,12 +106,14 @@ const UNSET_FORECAST_INI_TIME = Dates.DateTime(1970)
 # Tolerance of comparisons
 # MIP gap tolerances in most solvers are set to 1e-4
 const ABSOLUTE_TOLERANCE = 1.0e-3
-const BALANCE_SLACK_COST = 1e6
 const CONSTRAINT_VIOLATION_SLACK_COST = 2e5
 const SERVICES_SLACK_COST = 1e5
 
-# A negative penalty makes the slack profitable and the model unbounded.
-function _check_slack_penalty(slack_penalty::Real)
+"""
+Throw an `ArgumentError` when a slack penalty is negative or not finite. A negative penalty
+makes the slack profitable and the model unbounded.
+"""
+function check_slack_penalty(slack_penalty::Real)
     if !isfinite(slack_penalty) || slack_penalty < 0
         throw(
             ArgumentError(
@@ -127,7 +129,6 @@ Minimum non-zero cost threshold (`1e-3`) below which objective cost coefficients
 as negligible.
 """
 const COST_EPSILON = 1e-3
-const PTDF_ZERO_TOL = 1e-9
 # Absolute tolerance for `round_to_zero_or_one!`: a summed affine-expression coefficient
 # within this distance of 0, 1, or -1 is floating-point residue.
 const EXPRESSION_ROUNDING_TOL = 1e-9

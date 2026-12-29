@@ -288,3 +288,15 @@ struct RefreshTestModel <: IOM.AbstractOptimizationModel end
         @test Base.isexported(IOM, name)
     end
 end
+
+@testset "set_built_for_recurrent_solves!" begin
+    container = _rebuild_container(; recurrent = false)
+    model = MockOutputModel(container)
+    @test !IOM.built_for_recurrent_solves(container)
+    IOM.set_built_for_recurrent_solves!(container, true)
+    @test IOM.built_for_recurrent_solves(container)
+    @test IOM.built_for_recurrent_solves(model)
+    IOM.set_built_for_recurrent_solves!(model, false)
+    @test !IOM.built_for_recurrent_solves(container)
+    @test !IOM.built_for_recurrent_solves(model)
+end

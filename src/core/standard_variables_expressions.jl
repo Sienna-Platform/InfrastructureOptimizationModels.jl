@@ -91,13 +91,6 @@ Stored in the variables dictionary of an [`OptimizationContainer`](@ref) under a
 """
 struct RateofChangeConstraintSlackDown <: VariableType end
 
-# HVDC Variables (used in add_pwl_methods)
-"""
-DC bus voltage magnitude variable for HVDC network formulations, in per-unit (p.u.).
-Stored in the variables dictionary of an [`OptimizationContainer`](@ref) under a [`VariableKey`](@ref).
-"""
-struct DCVoltage <: VariableType end
-
 #################################################################################
 # Standard Expression Types
 # These are the base expression types for aggregating terms
@@ -300,26 +293,12 @@ system per-unit (p.u.). Stored in an [`OptimizationContainer`](@ref) under an
 """
 struct NetActivePower <: ExpressionType end
 
-"""
-Nodal DC current balance expression at DC buses for voltage-dispatch HVDC network
-formulations, in system per-unit (p.u.). Stored in an [`OptimizationContainer`](@ref) under
-an [`ExpressionKey`](@ref).
-"""
-struct DCCurrentBalance <: ExpressionType end
-
-"""
-HVDC power balance expression for HVDC links or converter formulations, in system per-unit
-(p.u.). Stored in an [`OptimizationContainer`](@ref) under an [`ExpressionKey`](@ref).
-"""
-struct HVDCPowerBalance <: ExpressionType end
-
 # Output writing configuration for expression types
 should_write_resulting_value(::Type{<:CostExpressions}) = true
 should_write_resulting_value(::Type{<:EnergyInputConsumptionExpression}) = true
 should_write_resulting_value(::Type{RawACE}) = true
 should_write_resulting_value(::Type{ActivePowerBalance}) = true
 should_write_resulting_value(::Type{ReactivePowerBalance}) = true
-should_write_resulting_value(::Type{DCCurrentBalance}) = true
 should_write_resulting_value(::Type{PostContingencyBranchFlow}) = true
 
 # CostExpressions container method (moved here from optimization_container.jl
@@ -366,13 +345,13 @@ end
         variable_type::Type{<:VariableType},
         devices,
         model::DeviceModel,
-        network_model::NetworkModel,
+        network_model::AbstractNetworkModel,
     )
 
 Add contributions of `variable_type` (a [`VariableType`](@ref)) for `devices` to the
 `expression_type` (an [`ExpressionType`](@ref)) stored in `container` (an
 [`OptimizationContainer`](@ref)), given `model` (a [`DeviceModel`](@ref)) and
-`network_model` (a [`NetworkModel`](@ref)).
+`network_model` (an [`AbstractNetworkModel`](@ref)).
 
 This is a generic fallback that throws an error; downstream formulations should implement
 specific methods.
@@ -383,9 +362,9 @@ function add_to_expression!(
     variable_type::Type{<:VariableType},
     devices,
     model::DeviceModel,
-    network_model::NetworkModel,
+    network_model::AbstractNetworkModel,
 )
     error(
-        "add_to_expression! not implemented for expression_type=$expression_type, variable_type=$variable_type, device_type=$(typeof(devices.values[1]))",
+        "add_to_expression! not implemented for expression_type=$expression_type, variable_type=$variable_type, device_type=$(get_component_type(model))",
     )
 end
