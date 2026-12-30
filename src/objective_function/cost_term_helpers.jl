@@ -5,7 +5,7 @@
 # - Separate quantity computation from cost conversion
 # - Explicit function names (invariant/variant) instead of multiple dispatch
 # - No concrete expression or parameter types - caller passes them
-# - Single timestep only - looping stays in PSI/POM
+# - One time step for each call
 
 #######################################
 ###### Constituent Propagation ########

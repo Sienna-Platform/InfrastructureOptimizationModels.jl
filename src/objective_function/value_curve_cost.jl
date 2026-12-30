@@ -3,7 +3,6 @@
 #
 # Objective function formulations for ValueCurve-based cost curves using the
 # delta (block) PWL method. IOM owns the generic pieces:
-#   * `_consider_parameter` generics
 #   * IS-only PWL predicates (`is_nontrivial_curve`)
 #   * The delta PWL driver `add_pwl_cost_term!` for static and time series curves. It
 #     reads the offset hooks once for each component.
@@ -14,50 +13,7 @@
 #################################################################################
 
 #################################################################################
-# Section 1: Time-series cost predicate. POM adds methods for its cost types.
-#################################################################################
-
-"Predicate: is this op_cost time-series-backed? POM extends for TS types."
-_is_time_series_cost(::Any) = false
-
-#################################################################################
-# Section 2: _consider_parameter (generic versions)
-# Whether a parameter should be added based on what's in the container.
-# POM overrides for ThermalMultiStart startup (MULTI_START_VARIABLES).
-#################################################################################
-
-_consider_parameter(
-    ::Type{<:StartupCostParameter},
-    container::OptimizationContainer,
-    ::DeviceModel{T, D},
-) where {T, D} = has_container_key(container, StartVariable, T)
-
-_consider_parameter(
-    ::Type{<:ShutdownCostParameter},
-    container::OptimizationContainer,
-    ::DeviceModel{T, D},
-) where {T, D} = has_container_key(container, StopVariable, T)
-
-_consider_parameter(
-    ::Type{<:AbstractCostAtMinParameter},
-    container::OptimizationContainer,
-    ::DeviceModel{T, D},
-) where {T, D} = has_container_key(container, OnVariable, T)
-
-_consider_parameter(
-    ::Type{<:AbstractPiecewiseLinearSlopeParameter},
-    ::OptimizationContainer,
-    ::DeviceModel{T, D},
-) where {T, D} = true
-
-_consider_parameter(
-    ::Type{<:AbstractPiecewiseLinearBreakpointParameter},
-    ::OptimizationContainer,
-    ::DeviceModel{T, D},
-) where {T, D} = true
-
-#################################################################################
-# Section 3: IS-only predicates
+# Section 1: IS-only predicates
 #################################################################################
 
 """
@@ -176,7 +132,7 @@ end
 _curve_step_span(::Any) = Inf
 
 #################################################################################
-# Section 4: PWL data retrieval (static and time series curves)
+# Section 2: PWL data retrieval (static and time series curves)
 #################################################################################
 
 # Where the blocks of `curve` are: a constant curve holds them, and a time series curve has
@@ -325,7 +281,7 @@ function get_pwl_data(
 end
 
 #################################################################################
-# Section 5: Curvature validation
+# Section 3: Curvature validation
 #################################################################################
 
 _has_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}, data::IS.PiecewiseStepData) =
@@ -348,7 +304,7 @@ function validate_pwl_cost_data(
 end
 
 #################################################################################
-# Section 6: Delta PWL driver
+# Section 4: Delta PWL driver
 #################################################################################
 
 """
@@ -540,7 +496,7 @@ function _add_block_costs!(
 end
 
 #################################################################################
-# Section 7: Tranche-axis helpers for time-varying PWL parameters
+# Section 5: Tranche-axis helpers for time-varying PWL parameters
 #
 # Time-varying piecewise-linear cost curves are stored in 3-D parameter arrays
 # `(component, tranche, time)`. These helpers size the tranche axis to the global

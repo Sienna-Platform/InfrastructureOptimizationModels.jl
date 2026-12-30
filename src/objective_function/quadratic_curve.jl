@@ -49,40 +49,6 @@ end
 
 # The terms are those of the device curve, which the monotonicity check reads. `multiplier`
 # gives them the objective sign.
-# Dispatch for vector proportional/quadratic terms
-function _add_quadraticcurve_variable_cost!(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{U},
-    component::IS.InfrastructureSystemsComponent,
-    proportional_term_per_unit::Vector{Float64},
-    quadratic_term_per_unit::Vector{Float64},
-    ::Type{E} = FuelCostExpression;
-    multiplier::Float64 = 1.0,
-) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
-    bounds = get_variable_cost_bounds(T, component, U)
-    for t in get_time_steps(container)
-        _check_quadratic_monotonicity(
-            get_name(component),
-            quadratic_term_per_unit[t],
-            proportional_term_per_unit[t],
-            bounds.min,
-            bounds.max,
-        )
-        _add_quadraticcurve_variable_term_to_model!(
-            container,
-            T,
-            component,
-            multiplier * proportional_term_per_unit[t],
-            multiplier * quadratic_term_per_unit[t],
-            t,
-            E,
-        )
-    end
-    return
-end
-
-# Dispatch for scalar proportional/quadratic terms
 function _add_quadraticcurve_variable_cost!(
     container::OptimizationContainer,
     ::Type{T},

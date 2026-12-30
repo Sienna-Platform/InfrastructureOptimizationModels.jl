@@ -602,7 +602,7 @@ include("common_models/duration_constraints.jl")
 include("common_models/rateofchange_constraints.jl")
 
 # Objective function implementations
-include("objective_function/cost_term_helpers.jl") # generic helpers: add_cost_term_{invariant,variant}!
+include("objective_function/cost_term_helpers.jl") # add_cost_term_invariant!, add_variant_cost_to_expression!
 include("objective_function/common.jl")
 include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit_cost!
 

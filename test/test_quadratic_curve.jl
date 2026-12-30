@@ -181,7 +181,7 @@ end
         @test lin_coef ≈ linear_term * 0.5
     end
 
-    @testset "_add_quadraticcurve_variable_cost! scalar - same cost all time steps" begin
+    @testset "_add_quadraticcurve_variable_cost! - same cost all time steps" begin
         time_steps = 1:4
         # Use limits that pass monotonicity check
         device =
@@ -275,8 +275,8 @@ end
                 TestActivePowerVariable,
                 TestQuadraticBenefitFormulation,
                 device3,
-                [30.0],
-                [-1.0];
+                30.0,
+                -1.0;
                 multiplier = -1.0,
             )
         end
@@ -285,40 +285,6 @@ end
                 c, TestActivePowerVariable, MockThermalGen, "gen3", 1) ≈ 1.0
             @test get_objective_coefficient(
                 c, TestActivePowerVariable, MockThermalGen, "gen3", 1) ≈ -30.0
-        end
-    end
-
-    @testset "_add_quadraticcurve_variable_cost! vector - different costs per time step" begin
-        time_steps = 1:3
-        device =
-            make_mock_thermal("gen1"; base_power = 100.0, limits = (min = 0.0, max = 100.0))
-        container = setup_quadratic_test_container(
-            time_steps, device; resolution = Dates.Hour(1),
-        )
-
-        # Time-varying costs
-        proportional_terms = [5.0, 10.0, 15.0]
-        quadratic_terms = [1.0, 2.0, 3.0]
-
-        InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
-            container,
-            TestActivePowerVariable,
-            TestQuadraticFormulation,
-            device,
-            proportional_terms,
-            quadratic_terms,
-        )
-
-        # Verify each time step has correct coefficients (with dt=1.0)
-        for t in time_steps
-            quad_coef = get_objective_quadratic_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            )
-            lin_coef = get_objective_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            )
-            @test quad_coef ≈ quadratic_terms[t] * 1.0
-            @test lin_coef ≈ proportional_terms[t] * 1.0
         end
     end
 

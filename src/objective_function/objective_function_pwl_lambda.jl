@@ -81,12 +81,6 @@ function _get_sos_value(
     end
 end
 
-_get_sos_value(
-    ::OptimizationContainer,
-    ::Type{<:IS.InfrastructureSystemsComponent},
-    ::Type{<:AbstractServiceFormulation},
-) = SOSStatusVariable.NO_VARIABLE
-
 ##################################################
 ################# PWL Variables ##################
 ##################################################
