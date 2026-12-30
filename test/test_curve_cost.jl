@@ -123,14 +123,23 @@ end
 
 @testset "add_curve_cost!: a quadratic term is not possible above the minimum" begin
     device = MockCurveGen("g")
-    container = setup_curve_container(
-        device, IOM.PowerAboveMinimumVariable; expressions = ())
-    curve = IS.CostCurve(
-        IS.InputOutputCurve(IS.QuadraticFunctionData(1.0, 2.0, 0.0)),
-        IS.SystemBaseUnit())
-    @test_throws IS.ConflictingInputsError add_mock_curve!(
-        container, IOM.PowerAboveMinimumVariable, device, curve, IOM.DirectCostSense(),
-        0.0)
+    data = IS.QuadraticFunctionData(1.0, 2.0, 3.0)
+    with_series = IS.EnergyInputCurve(
+        IS.InputOutputCurve(data), IS.SystemBaseUnit(), IS.CommodityUnits.MMBtu,
+        IS.TimeSeriesKey{IS.Deterministic{Float64}}(1),
+        IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu, IS.EnergyInputType.FUEL)
+    money = IS.CostCurve(IS.InputOutputCurve(data), IS.SystemBaseUnit())
+    for curve in (money, fuel_curve(data), with_series)
+        container = setup_curve_container(
+            device, IOM.PowerAboveMinimumVariable;
+            expressions = (IOM.FuelConsumptionExpression,))
+        @test_throws IS.ConflictingInputsError add_mock_curve!(
+            container, IOM.PowerAboveMinimumVariable, device, curve,
+            IOM.DirectCostSense(), 0.0)
+        # The check runs before the first write.
+        on = var_of(container, IOM.OnVariable, 1)
+        @test iszero(coefficient_in(container, IOM.FuelConsumptionExpression, on, 1))
+    end
 end
 
 @testset "add_curve_cost!: the input at zero output" begin

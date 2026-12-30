@@ -9,6 +9,7 @@ function _add_curve!(
     multiplier::Float64,
 ) where {U, F}
     data = IS.get_function_data(IS.get_value_curve(curve))
+    _check_quadratic_term(U, get_name(d), data)
     _add_power_cost!(data, container, U, d, F, scale, multiplier, FuelCostExpression)
     return
 end
@@ -24,6 +25,8 @@ function _add_curve!(
     scale::Float64,
     ::Float64,
 ) where {U, F}
+    data = IS.get_function_data(IS.get_value_curve(curve))
+    _check_quadratic_term(U, get_name(d), data)
     _add_input_at_zero_cost!(sense, curve, container, d, F)
     _check_time_varying_energy_input_cost(d, curve)
     # A time series price applies to the consumption expression, which holds all terms.
@@ -34,7 +37,6 @@ function _add_curve!(
             FuelConsumptionExpression, [d], F, FuelCostExpression)
         return
     end
-    data = IS.get_function_data(IS.get_value_curve(curve))
     _add_power_cost!(
         data, container, U, d, F, scale, IS.get_energy_input_cost(curve),
         energy_input_cost_expression(curve))

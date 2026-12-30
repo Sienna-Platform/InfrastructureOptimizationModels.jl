@@ -1,13 +1,13 @@
 # `PowerAboveMinimumVariable` has no quadratic cost: the term would need
 # `(P_min_t * on_t + p_t)^2`.
-_check_quadratic_term(::Type{<:VariableType}, ::String, ::Float64) = nothing
+_check_quadratic_term(::Type{<:VariableType}, ::String, function_data) = nothing
 
 function _check_quadratic_term(
     ::Type{PowerAboveMinimumVariable},
     name::String,
-    quadratic_term::Float64,
+    data::IS.QuadraticFunctionData,
 )
-    abs(quadratic_term) < eps() && return
+    abs(IS.get_quadratic_term(data)) < eps() && return
     throw(
         IS.ConflictingInputsError(
             "Quadratic Cost Curves are not compatible with Compact formulations: \
@@ -84,15 +84,13 @@ function _add_power_cost!(
     price::Float64,
     ::Type{E},
 ) where {U, F, E}
-    quadratic_term = IS.get_quadratic_term(data)
-    _check_quadratic_term(U, get_name(d), quadratic_term)
     _add_quadraticcurve_variable_cost!(
         container,
         U,
         F,
         d,
         get_proportional_cost_per_system_unit(IS.get_proportional_term(data), scale),
-        get_quadratic_cost_per_system_unit(quadratic_term, scale),
+        get_quadratic_cost_per_system_unit(IS.get_quadratic_term(data), scale),
         E;
         multiplier = price,
     )
