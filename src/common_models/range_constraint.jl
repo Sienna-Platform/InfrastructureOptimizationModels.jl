@@ -46,41 +46,33 @@ function add_range_constraints!(
     return
 end
 
-function add_range_constraints!(
-    container::OptimizationContainer,
-    ::Type{T},
-    ::Type{U},
-    devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
-    model::DeviceModel{V, W},
-    ::Type{X},
-) where {
-    T <: ConstraintType,
-    U <: RangeConstraintLBExpressions,
-    V <: IS.InfrastructureSystemsComponent,
-    W <: AbstractDeviceFormulation,
-    X <: AbstractNetworkFormulation,
-}
-    array = get_expression(container, U, V)
-    _add_bound_range_constraints_impl!(container, T, LowerBound(), array, devices, model)
-    return
-end
+"""
+The same for a range expression, which has one bound: the lower or the upper one.
 
+`get_limits(device)` gives the `(min, max)` vectors over the time steps. A caller that has
+data of all the devices gives its own function. The default is
+[`get_min_max_bound_values`](@ref).
+"""
 function add_range_constraints!(
     container::OptimizationContainer,
     ::Type{T},
     ::Type{U},
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W},
-    ::Type{X},
+    ::Type{X};
+    get_limits::F = device -> get_min_max_bound_values(container, T, device, model),
 ) where {
     T <: ConstraintType,
-    U <: RangeConstraintUBExpressions,
+    U <: Union{RangeConstraintLBExpressions, RangeConstraintUBExpressions},
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
     X <: AbstractNetworkFormulation,
+    F <: Function,
 }
     array = get_expression(container, U, V)
-    _add_bound_range_constraints_impl!(container, T, UpperBound(), array, devices, model)
+    _add_bound_range_constraints_impl!(
+        container, T, get_bound_direction(U()), array, devices, model;
+        get_limits = get_limits)
     return
 end
 
@@ -92,10 +84,12 @@ function _add_bound_range_constraints_impl!(
     devices::Union{Vector{V}, IS.FlattenIteratorWrapper{V}},
     model::DeviceModel{V, W};
     statuses::AbstractComponentStatuses = get_component_statuses(container, V),
+    get_limits::F = device -> get_min_max_bound_values(container, T, device, model),
 ) where {
     T <: ConstraintType,
     V <: IS.InfrastructureSystemsComponent,
     W <: AbstractDeviceFormulation,
+    F <: Function,
 }
     time_steps = get_time_steps(container)
     device_names = IS.get_name.(devices)
@@ -106,7 +100,7 @@ function _add_bound_range_constraints_impl!(
 
     for device in devices
         ci_name = IS.get_name(device)
-        limit_values = get_min_max_bound_values(container, T, device, model)
+        limit_values = get_limits(device)
         for t in time_steps
             add_range_bound_constraint!(
                 dir, jump_model, con, ci_name, t,
@@ -468,7 +462,7 @@ depends on the parameter family:
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
   - `P <: `[`EventParameter`](@ref): [`get_min_max_bounds`](@ref)`(device, T, W).max * parameter[name, t]`
   - `P <: `[`TimeSeriesParameter`](@ref): `multiplier[name, t] * parameter_column[t]`, and only devices
-    that own the time series named in `get_time_series_names(model)[P]` are constrained.
+    with a row of `P` are constrained.
 
 Each right-hand side is scaled by the component status of [`get_component_statuses`](@ref),
 except for a variable `U` that is not [`fixed_when_inactive`](@ref).
@@ -512,7 +506,7 @@ depends on the parameter family:
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
   - `P <: `[`EventParameter`](@ref): [`get_min_max_bounds`](@ref)`(device, T, W).max * parameter[name, t]`
   - `P <: `[`TimeSeriesParameter`](@ref): `multiplier[name, t] * parameter_column[t]`, and only devices
-    that own the time series named in `get_time_series_names(model)[P]` are constrained.
+    with a row of `P` are constrained.
 
 Each right-hand side is scaled by the component status of [`get_component_statuses`](@ref),
 except for a variable `U` that is not [`fixed_when_inactive`](@ref).
@@ -569,20 +563,22 @@ function _add_parameterized_bound_range_constraints_impl!(
     W <: AbstractDeviceFormulation,
 }
     time_steps = get_time_steps(container)
-    ts_name = get_time_series_names(model)[P]
-    ts_type = get_default_time_series_type(container)
+    # `get_parameter` throws for an absent `P`. A skip here would drop the limits silently.
+    names_with_row = get_component_names(get_attributes(get_parameter(container, P, V)))
     # PERF: compilation hotspot. Switch to TSC.
-    names = [IS.get_name(d) for d in devices if IS.has_time_series(d, ts_type, ts_name)]
-    if isempty(names)
-        @debug "There are no $V devices with time series data $ts_type, $ts_name"
+    devices_with_row = V[d for d in devices if IS.get_name(d) in names_with_row]
+    if isempty(devices_with_row)
+        @debug "There are no $V devices with a row of $P"
         return
     end
 
     constraint = add_constraints_container!(
-        container, T, V, names, time_steps; meta = constraint_meta(dir))
+        container, T, V, IS.get_name.(devices_with_row), time_steps;
+        meta = constraint_meta(dir))
 
     _bound_range_with_parameter!(
-        container, T, dir, constraint, array, P, devices, model; statuses = statuses)
+        container, T, dir, constraint, array, P, devices_with_row, model;
+        statuses = statuses)
     return
 end
 
@@ -682,7 +678,7 @@ function _bound_range_with_parameter!(
     return
 end
 
-# TimeSeriesParameter variant - handles time series lookup
+# TimeSeriesParameter variant - each device must have a parameter row
 function _bound_range_with_parameter!(
     container::OptimizationContainer,
     ::Type{T},
@@ -703,13 +699,8 @@ function _bound_range_with_parameter!(
     mult = get_multiplier_array(param_container)
     jump_model = get_jump_model(container)
     time_steps = axes(constraint_container)[2]
-    ts_name = get_time_series_names(model)[P]
-    ts_type = get_default_time_series_type(container)
     for device in devices
         name = IS.get_name(device)
-        if !(IS.has_time_series(device, ts_type, ts_name))
-            continue
-        end
         param_col = get_parameter_column_refs(param_container, name)
         for t in time_steps
             rhs = (mult[name, t] * get_component_status(statuses, name, t)) * param_col[t]

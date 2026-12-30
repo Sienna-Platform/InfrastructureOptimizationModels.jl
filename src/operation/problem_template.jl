@@ -43,18 +43,9 @@ end
 """
 Return the [`BranchModelContainer`](@ref) of branch models registered in `template`.
 
-Downstream packages must implement this method for their concrete
-[`AbstractProblemTemplate`](@ref) subtype.
+Defaults to an empty [`BranchModelContainer`](@ref) for templates without branches.
 """
-function get_branch_models(template::AbstractProblemTemplate)
-    throw(
-        ArgumentError(
-            "get_branch_models is not implemented for $(typeof(template)). " *
-            "Downstream packages must implement `get_branch_models(::YourTemplateType)` " *
-            "returning the branch models for the template.",
-        ),
-    )
-end
+get_branch_models(::AbstractProblemTemplate) = BranchModelContainer()
 
 """
 Return the [`ServicesModelContainer`](@ref) of service models registered in `template`.

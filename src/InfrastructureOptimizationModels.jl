@@ -51,8 +51,6 @@ import InfrastructureSystems:
     InfrastructureSystemsType,
     InfrastructureSystemsComponent,
     Outputs,
-    TimeSeriesCacheKey,
-    TimeSeriesCache,
     InvalidValue,
     ConflictingInputsError
 
@@ -63,30 +61,7 @@ import InfrastructureSystems:
     get_available_components,
     get_available_component,
     get_groups,
-    get_available_groups,
-    stores_time_series_in_memory
-
-# Timestamp-oriented time series readers over a whole system. Not exported: PSY exports
-# its own functions of these names, and a package re-exporting both would leave them
-# ambiguous.
-# TODO TS refactor:
-function build_forecast_reader end
-# TODO TS refactor:
-function build_static_time_series_reader end
-
-# Operation-model lifecycle extension points — downstream (e.g. POM) supplies methods
-# dispatched on concrete problem types.
-"""
-    validate_time_series!(model::AbstractOptimizationModel)
-
-Validate that the time series attached to `model`'s source data are compatible with the
-model's settings and template.
-
-This function is an operation-model lifecycle extension point called during
-[`DecisionModel`](@ref) and [`EmulationModel`](@ref) construction. Downstream packages
-(e.g., `PowerOperationsModels`) supply concrete methods dispatched on their problem types.
-"""
-function validate_time_series! end
+    get_available_groups
 
 import TimerOutputs
 
@@ -169,7 +144,6 @@ export EventParametersAttributes
 export ValidDataParamEltypes
 
 # Functions
-export validate_time_series!
 export init_optimization_container!
 ## Op Model Exports
 export get_initial_conditions
@@ -309,13 +283,19 @@ export get_component_status_array, scaled_by_component_status
 export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
 
-# Schedule catalog
-export ScheduleCatalog, schedule_candidates, get_candidates, get_catalog_system_uuid
-export get_schedule_catalog!, reset_schedule_catalog!
+# Series names that no DeviceModel or ServiceModel gives
+export get_mappable_series_names, get_series_owners
 
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
 export reset_optimization_model!, rebuild_model!, update_model_parameters!
+export set_parameter_row!, add_time_series_parameters!
+export read_model_window!, get_value_before_window, get_model_windows
+export ModelSeries, get_owner, get_metadata, get_max_tranches
+export find_series, find_stored_series, find_series_by_key, require_series
+export get_parameter_component_names
+export has_nontrivial_window, refresh_time_series!
+export get_time_series_reader!, resolve_time_series
 export add_time_series_parameter_container!,
     add_cost_function_parameter_container!,
     add_variable_value_parameter_container!,
@@ -361,7 +341,6 @@ export get_minutes_per_period
 export get_min_max_bounds
 export get_min_max_bound_values
 # Service/misc helpers
-# NOTE: get_time_series NOT exported — conflicts with IS.get_time_series. Use IOM.get_time_series.
 # Extension point functions
 export add_service_variables!, requires_initialization
 # End bulk-added
@@ -537,7 +516,6 @@ export get_optimizer_solve_log_print, get_calculate_conflict
 export get_detailed_optimizer_stats, get_direct_mode_optimizer
 export get_store_variable_names, get_export_optimization_model
 export get_system_to_file
-export use_time_series_cache
 export set_horizon!, set_initial_time!, set_warm_start!
 export log_values
 export InitialConditionsData
@@ -587,7 +565,6 @@ include("core/optimization_container_metadata.jl")    # Metadata depends on keys
 include("core/model_store_params.jl")                 # Store params depend on metadata
 include("core/optimization_problem_outputs_export.jl") # Export config
 include("core/optimization_problem_outputs.jl")       # Outputs depends on all above
-include("core/schedule_catalog.jl")
 include("core/model_internal.jl")                     # Internal state (needs ModelBuildStatus, ModelStoreParams)
 
 include("core/time_series_parameter_types.jl")
@@ -600,6 +577,7 @@ include("core/external_evaluation.jl")
 include("core/network_model.jl")
 include("core/initial_conditions.jl")
 include("core/settings.jl")
+include("core/model_time_series.jl")
 include("core/dataset.jl")
 include("core/dataset_container.jl")
 include("core/outputs_by_time.jl")
@@ -607,6 +585,7 @@ include("core/outputs_by_time.jl")
 # Order Required
 include("operation/problem_template.jl")
 include("core/time_mapping.jl")
+include("core/time_series_reader_cache.jl")
 include("core/optimization_container.jl")
 include("core/component_status.jl")
 include("core/lhs_parameters.jl")
@@ -621,7 +600,6 @@ include("common_models/add_variable.jl")
 include("common_models/add_auxiliary_variable.jl")
 include("common_models/add_constraint_dual.jl")
 include("common_models/add_jump_expressions.jl")
-include("common_models/get_time_series.jl")
 # PWL interpolation methods moved to quadratic_approximations/
 include("common_models/constraint_helpers.jl")
 include("common_models/directional_limits.jl")
@@ -681,6 +659,7 @@ include("operation/store_common.jl")
 include("operation/initial_conditions_update_in_memory_store.jl")
 include("operation/decision_model.jl")
 include("operation/emulation_model.jl")
+include("operation/resolve_time_series.jl")
 include("operation/problem_outputs.jl")
 include("outputs/descriptors.jl")
 include("outputs/key_meaning.jl")

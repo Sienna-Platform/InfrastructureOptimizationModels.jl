@@ -13,7 +13,7 @@ upstream [`DecisionModel`](@ref)s through feedforwards.
 # Problem Type Parameter `M`
 `M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream domain
 packages define concrete subtypes of [`AbstractOptimizationProblem`](@ref), supply convenience
-constructors, and extend [`finalize_template!`](@ref) and [`validate_time_series!`](@ref).
+constructors, and extend [`resolve_time_series`](@ref) and [`finalize_template!`](@ref).
 
 See also [`DecisionModel`](@ref) for multi-period look-ahead optimization, and
 [`Settings`](@ref) for the solver and model keyword arguments.
@@ -38,12 +38,11 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Construct an [`EmulationModel`](@ref) from an explicit [`Settings`](@ref) object. Finalizes
-the template, builds the [`OptimizationContainer`](@ref) with
-[`InfrastructureSystems.SingleTimeSeries`](@extref) data, and validates time series. Both
-[`finalize_template!`](@ref) and [`validate_time_series!`](@ref) are extension points
-implemented by downstream packages for their concrete [`AbstractProblemTemplate`](@ref) and
-model types.
+Construct an [`EmulationModel`](@ref) from an explicit [`Settings`](@ref) object. Copies
+`settings`, resolves the time series, finalizes the template, and builds the
+[`OptimizationContainer`](@ref). [`resolve_time_series`](@ref) and
+[`finalize_template!`](@ref) are extension points implemented by downstream packages for
+their concrete [`AbstractProblemTemplate`](@ref) and model types.
 
 See [`EmulationModel`](@ref) for a description of the model structure and type parameter `M`.
 """
@@ -61,13 +60,17 @@ function EmulationModel{M}(
     elseif name isa String
         name = Symbol(name)
     end
+    settings = copy(settings)
+    time_series = resolve_time_series(EmulationModel{M}, sys, settings)
     template_ = copy_template(template)
     finalize_template!(template_, sys)
+    _check_time_series_names(template_, get_time_series_names(settings))
     internal = ModelInternal(
         OptimizationContainer(
             settings,
             jump_model,
-            IS.SingleTimeSeries;
+            time_series,
+            sys;
             global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
@@ -81,7 +84,6 @@ function EmulationModel{M}(
         EmulationModelStore(),
         Dict{String, Any}(),
     )
-    validate_time_series!(model)
     return model
 end
 
@@ -114,6 +116,9 @@ delegates to the `Settings`-taking [`EmulationModel`](@ref) constructor.
 - `initial_time = UNSET_INI_TIME`: initial timestamp of the emulation sequence.
 - `warm_start = true`: enable warm-starting the optimizer with previous primal values when
   supported.
+- `time_series_names = Dict{String, String}()`: maps a name of
+  [`get_mappable_series_names`](@ref) to the name that this model reads, for example
+  `Dict("available" => "available_actual")`.
 
 Additional solver, initialization, and export keyword arguments are forwarded to
 [`Settings`](@ref); see [`Settings`](@ref) for the full option set.
@@ -145,13 +150,13 @@ function EmulationModel{M}(
     rebuild_model = false,
     release_model = false,
     initial_time = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
+    time_series_names = Dict{String, String}(),
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
         initial_time = initial_time,
+        time_series_names = time_series_names,
         optimizer = optimizer,
-        time_series_cache_size = time_series_cache_size,
         warm_start = warm_start,
         initialize_model = initialize_model,
         initialization_file = initialization_file,

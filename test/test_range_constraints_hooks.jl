@@ -50,6 +50,40 @@ end
         end
     end
 
+    @testset "a range expression takes the limits of the caller" begin
+        two_devices = [make_mock_thermal("A"), make_mock_thermal("B")]
+        container = _make_hook_container(two_devices, time_steps)
+        variable = IOM.get_variable(container, TestVariableType, MockThermalGen)
+        no_minimum = Set(["B"])
+        function get_limits(device)
+            lower = HOOK_MIN
+            if get_name(device) in no_minimum
+                lower = zeros(3)
+            end
+            return (min = lower, max = HOOK_MAX)
+        end
+        for (U, meta) in (
+            (IOM.ActivePowerRangeExpressionLB, "lb"),
+            (IOM.ActivePowerRangeExpressionUB, "ub"),
+        )
+            expression = IOM.add_expression_container!(
+                container, U, MockThermalGen, ["A", "B"], time_steps)
+            for name in ("A", "B"), t in time_steps
+                expression[name, t] = 2.0 * variable[name, t]
+            end
+            IOM.add_range_constraints!(
+                container, TestConstraintType, U,
+                two_devices, default_model, TestNetwork; get_limits = get_limits)
+            rows = IOM.get_constraint(container, TestConstraintType, MockThermalGen, meta)
+            for device in two_devices, t in time_steps
+                name = get_name(device)
+                limit = IOM.get_bound(IOM.get_bound_direction(U()), get_limits(device), t)
+                @test JuMP.normalized_rhs(rows[name, t]) ≈ limit
+                @test JuMP.normalized_coefficient(rows[name, t], variable[name, t]) ≈ 2.0
+            end
+        end
+    end
+
     @testset "semicontinuous constraints use per-step values" begin
         container = _make_hook_container(devices, time_steps)
         IOM.add_semicontinuous_range_constraints!(

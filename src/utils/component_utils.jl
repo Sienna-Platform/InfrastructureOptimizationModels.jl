@@ -6,6 +6,10 @@ expects.
 _to_is_interval(interval::Dates.Millisecond) =
     interval == UNSET_INTERVAL ? nothing : interval
 
+# The same for a query on stored type `T`: a static series has no interval.
+_to_is_interval(::Type, interval::Dates.Millisecond) = _to_is_interval(interval)
+_to_is_interval(::Type{<:IS.StaticTimeSeries}, ::Dates.Millisecond) = nothing
+
 """
 Convert the internal `Dates.Millisecond` resolution (where `UNSET_RESOLUTION`
 means unset) to the `Union{Nothing, Dates.Period}` form the IS / PSY
@@ -20,7 +24,7 @@ function get_available_components(
     sys::IS.InfrastructureSystemsContainer,
 ) where {T <: IS.InfrastructureSystemsComponent}
     subsystem = get_subsystem(model)
-    return get_subsystem_components(T, sys; subsystem_name = subsystem)
+    return IS.get_components(T, sys; subsystem_name = subsystem)
 end
 
 # Error defaults. A downstream package implements these methods for its system type.
@@ -121,42 +125,3 @@ function get_piecewise_curve_per_system_unit(
 end
 
 is_time_variant(x) = IS.is_time_series_backed(x)
-
-function get_forecast_intervals(sys::IS.InfrastructureSystemsContainer)
-    table = get_forecast_summary_table(sys)
-    return Set(row.interval for row in eachrow(table) if row.interval !== nothing)
-end
-
-function auto_transform_time_series!(
-    sys::IS.InfrastructureSystemsContainer,
-    settings::Settings,
-)
-    model_interval = get_interval(settings)
-    model_horizon = get_horizon(settings)
-    if model_interval == UNSET_INTERVAL || model_horizon == UNSET_HORIZON
-        return
-    end
-
-    counts = get_time_series_counts(sys)
-    if counts.static_time_series_count < 1
-        return
-    end
-    if counts.forecast_count > 0 && model_interval in get_forecast_intervals(sys)
-        return
-    end
-
-    model_resolution = get_resolution(settings)
-    resolution_kwarg =
-        model_resolution == UNSET_RESOLUTION ? (;) : (; resolution = model_resolution)
-
-    @info "Auto-transforming SingleTimeSeries to DeterministicSingleTimeSeries" horizon =
-        Dates.canonicalize(model_horizon) interval = Dates.canonicalize(model_interval)
-    transform_single_time_series!(
-        sys,
-        model_horizon,
-        model_interval;
-        delete_existing = false,
-        resolution_kwarg...,
-    )
-    return
-end

@@ -10,20 +10,11 @@ mutable struct ModelInternal{T <: AbstractOptimizationContainer}
     executions::Int
     execution_count::Int
     output_dir::Union{Nothing, String}
-    # Concrete value type (not `<:TimeSeriesCache`, a UnionAll field) — matches what
-    # the constructor builds; reads happen per parameter per solve step.
-    time_series_cache::Dict{TimeSeriesCacheKey, TimeSeriesCache}
-    # One reader per (time series type, name, resolution, interval), built on first use.
-    time_series_readers::Dict{
-        Tuple{Type, String, Dates.Millisecond, Dates.Millisecond},
-        Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
-    }
     recorders::Vector{Symbol}
     console_level::Base.CoreLogging.LogLevel
     file_level::Base.CoreLogging.LogLevel
     # ModelStoreParams is the only concrete subtype; feeds get_interval per solve.
     store_params::Union{Nothing, ModelStoreParams}
-    schedule_catalog::ScheduleCatalog
     ext::Dict{String, Any}
 end
 
@@ -41,16 +32,10 @@ function ModelInternal(
         1, #Default executions is 1. The model will be run at least once
         0,
         nothing,
-        Dict{TimeSeriesCacheKey, TimeSeriesCache}(),
-        Dict{
-            Tuple{Type, String, Dates.Millisecond, Dates.Millisecond},
-            Union{IS.ForecastReader, IS.StaticTimeSeriesReader},
-        }(),
         recorders,
         Logging.Warn,
         Logging.Info,
         nothing,
-        ScheduleCatalog(),
         ext,
     )
 end
@@ -89,9 +74,6 @@ Return the [`OptimizationContainer`](@ref) owned by `internal`.
 """
 get_optimization_container(internal::ModelInternal) = internal.container
 get_output_dir(internal::ModelInternal) = internal.output_dir
-get_time_series_cache(internal::ModelInternal) = internal.time_series_cache
-get_time_series_readers(internal::ModelInternal) = internal.time_series_readers
-get_schedule_catalog(internal::ModelInternal) = internal.schedule_catalog
 
 set_container!(internal::ModelInternal, val) = internal.container = val
 set_console_level!(internal::ModelInternal, val) = internal.console_level = val
@@ -103,11 +85,6 @@ set_execution_count!(internal::ModelInternal, val::Int) = internal.execution_cou
 Mark whether the optimization model's internal container has been released from memory.
 """
 set_released!(internal::ModelInternal, val::Bool) = internal.released = val
-
-function set_schedule_catalog!(internal::ModelInternal, catalog::ScheduleCatalog)
-    internal.schedule_catalog = catalog
-    return
-end
 
 """
 Set the auxiliary [`OptimizationContainer`](@ref) used to solve the initialization problem

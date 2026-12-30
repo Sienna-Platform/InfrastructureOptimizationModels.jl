@@ -21,23 +21,6 @@ costs. Helpers live in `src/objective_function/value_curve_cost.jl` (Section 7).
         @test IOM.lookup_additional_axes(arr2) == ()
     end
 
-    @testset "get_max_tranches" begin
-        # length(PiecewiseStepData) == number of segments == length(x_coords) - 1
-        a = IS.PiecewiseStepData([0.0, 1.0, 2.0], [10.0, 20.0])        # 2 tranches
-        b = IS.PiecewiseStepData([0.0, 1.0, 2.0, 3.0], [5.0, 6.0, 7.0]) # 3 tranches
-
-        # Vector method: global maximum over time
-        @test IOM.get_max_tranches([a, b]) == 3
-        @test IOM.get_max_tranches([a]) == 2
-
-        # TimeArray method: unwraps to its values and reuses the Vector method
-        ts = IOM.TS.TimeArray([DateTime(2024, 1, 1), DateTime(2024, 1, 1, 1)], [a, b])
-        @test IOM.get_max_tranches(ts) == 3
-
-        # Dict method: global maximum across all entries
-        @test IOM.get_max_tranches(Dict("x" => [a], "y" => [a, b])) == 3
-    end
-
     @testset "unwrap_for_param" begin
         # 2 segments / 3 breakpoints
         psd = IS.PiecewiseStepData([0.0, 1.0, 2.0], [10.0, 20.0])

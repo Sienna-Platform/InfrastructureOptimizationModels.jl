@@ -34,11 +34,16 @@ const MOCK_SYSTEM_UUID = Base.UUID("0f6e2a39-8d4c-4b8e-9a51-3c2d7e1b5a40")
 mock_model_kwargs(sys::MockSystem) =
     (global_normalization_constant = sys.base_power, system_uuid = MOCK_SYSTEM_UUID)
 
-# Required interface methods - extend InfrastructureOptimizationModels functions for duck-typing
-InfrastructureOptimizationModels.get_time_series_counts_by_type(::MockSystem) =
-    [Dict("type" => "Deterministic")]
-InfrastructureOptimizationModels.stores_time_series_in_memory(sys::MockSystem) =
-    sys.stores_in_memory
+# The IS container interface for time series, as a downstream system type implements it.
+IOM.resolve_time_series(::Type{<:IOM.DecisionModel}, ::MockSystem, ::IOM.Settings) =
+    IOM.ModelTimeSeries{IS.Deterministic}(IS.StaticTimeSeriesParameters())
+IOM.resolve_time_series(::Type{<:IOM.EmulationModel}, ::MockSystem, ::IOM.Settings) =
+    IOM.ModelTimeSeries{IS.SingleTimeSeries}(IS.StaticTimeSeriesParameters())
+# Tests that read through the readers keep an `IS.SystemData` in the time series dict.
+IS.build_forecast_reader(sys::MockSystem, ::Type{T}; kwargs...) where {T} =
+    IS.build_forecast_reader(sys.time_series[:data], T; kwargs...)
+IS.build_static_time_series_reader(sys::MockSystem; kwargs...) =
+    IS.build_static_time_series_reader(sys.time_series[:data]; kwargs...)
 InfrastructureOptimizationModels.get_system_uuid(sys::MockSystem) = sys.uuid
 
 function IOM.get_available_components(

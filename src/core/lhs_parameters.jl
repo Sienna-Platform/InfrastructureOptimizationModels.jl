@@ -12,7 +12,7 @@ function has_lhs_parameter_component(
     name::AbstractString,
 )
     attributes = get_attributes(get_parameter(container, key))
-    return haskey(attributes.component_name_to_ts_uuid, name)
+    return haskey(attributes.component_name_to_series_key, name)
 end
 
 """

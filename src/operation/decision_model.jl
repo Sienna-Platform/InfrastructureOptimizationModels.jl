@@ -1,55 +1,8 @@
-function get_deterministic_time_series_type(sys::IS.InfrastructureSystemsContainer)
-    time_series_types = get_time_series_counts_by_type(sys)
-    existing_types = Set(d["type"] for d in time_series_types)
-    if ("Deterministic" in existing_types) &&
-       ("DeterministicSingleTimeSeries" in existing_types)
-        error(
-            "The System contains a combination of forecast data and transformed time series data. Currently this is not supported.",
-        )
-    end
-    if "Deterministic" ∈ existing_types
-        return IS.Deterministic
-    elseif "DeterministicSingleTimeSeries" ∈ existing_types
-        return IS.DeterministicSingleTimeSeries
-    else
-        error(
-            "The System does not contain any forecast data or transformed time series data.",
-        )
-    end
-end
-
-"""
-    prepare_time_series!(
-        ::Type{M},
-        sys::IS.InfrastructureSystemsContainer,
-        settings::Settings,
-    ) where {M <: AbstractOptimizationProblem} -> Type{<:IS.TimeSeriesData}
-
-Extension point called by the [`DecisionModel`](@ref) constructor before the
-[`OptimizationContainer`](@ref) is built. Prepares the time series in `sys` for a problem of
-type `M` and returns the time series type the container reads.
-
-The default transforms [`InfrastructureSystems.SingleTimeSeries`](@extref) into
-[`InfrastructureSystems.DeterministicSingleTimeSeries`](@extref) when the settings call for
-it (see `auto_transform_time_series!`) and returns the system's deterministic forecast type.
-Downstream packages can add their own methods that are specific to their problem type.
-"""
-function prepare_time_series!(
-    ::Type{<:AbstractOptimizationProblem},
-    sys::IS.InfrastructureSystemsContainer,
-    settings::Settings,
-)
-    auto_transform_time_series!(sys, settings)
-    return get_deterministic_time_series_type(sys)
-end
-
 """
     DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
 
 A multi-period look-ahead optimization model that solves an optimization problem over a
-finite `horizon` using deterministic forecast time series
-([`InfrastructureSystems.Deterministic`](@extref) or
-[`InfrastructureSystems.DeterministicSingleTimeSeries`](@extref)) from an
+finite `horizon` using deterministic forecast or static time series from an
 [`InfrastructureSystems.InfrastructureSystemsContainer`](@extref).
 
 A `DecisionModel` can be built and solved once for a single horizon, or run repeatedly in a
@@ -60,8 +13,7 @@ downstream models through feedforwards.
 `M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream domain
 packages define concrete subtypes of [`AbstractOptimizationProblem`](@ref), supply defaulting
 constructors that fill in `global_normalization_constant` and `system_uuid`, and extend the
-lifecycle hooks [`prepare_time_series!`](@ref), [`finalize_template!`](@ref), and
-[`validate_time_series!`](@ref).
+lifecycle hooks [`resolve_time_series`](@ref) and [`finalize_template!`](@ref).
 
 See also [`EmulationModel`](@ref) for single-step execution against realized data, and
 [`Settings`](@ref) for the solver and horizon keyword arguments.
@@ -86,12 +38,11 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Construct a [`DecisionModel`](@ref) from an explicit [`Settings`](@ref) object. Prepares
-time series, builds the [`OptimizationContainer`](@ref), finalizes the template, and
-validates time series. [`prepare_time_series!`](@ref), [`finalize_template!`](@ref), and
-[`validate_time_series!`](@ref) are extension points: downstream packages provide methods
-for their [`AbstractOptimizationProblem`](@ref), [`AbstractProblemTemplate`](@ref), and
-model types.
+Construct a [`DecisionModel`](@ref) from an explicit [`Settings`](@ref) object. Copies
+`settings`, resolves the time series, builds the [`OptimizationContainer`](@ref), and
+finalizes the template. [`resolve_time_series`](@ref) and [`finalize_template!`](@ref) are
+extension points: downstream packages provide methods for their
+[`AbstractOptimizationProblem`](@ref), [`AbstractProblemTemplate`](@ref), and model types.
 
 See [`DecisionModel`](@ref) for a description of the model structure and type parameter `M`.
 """
@@ -109,12 +60,14 @@ function DecisionModel{M}(
     elseif name isa String
         name = Symbol(name)
     end
-    ts_type = prepare_time_series!(M, sys, settings)
+    settings = copy(settings)
+    time_series = resolve_time_series(DecisionModel{M}, sys, settings)
     internal = ModelInternal(
         OptimizationContainer(
             settings,
             jump_model,
-            ts_type;
+            time_series,
+            sys;
             global_normalization_constant = global_normalization_constant,
             system_uuid = system_uuid,
         ),
@@ -122,6 +75,7 @@ function DecisionModel{M}(
 
     template_ = copy_template(template)
     finalize_template!(template_, sys)
+    _check_time_series_names(template_, get_time_series_names(settings))
     model = DecisionModel{M}(
         name,
         template_,
@@ -131,7 +85,6 @@ function DecisionModel{M}(
         DecisionModelStore(),
         Dict{String, Any}(),
     )
-    validate_time_series!(model)
     return model
 end
 
@@ -149,7 +102,7 @@ instance and delegates to the `Settings`-taking [`DecisionModel`](@ref) construc
 - `template::AbstractProblemTemplate`: problem template specifying the mathematical
   formulation.
 - `sys::IS.InfrastructureSystemsContainer`: system container supplying components and
-  deterministic forecast time series.
+  time series.
 - `jump_model::Union{Nothing, JuMP.Model} = nothing`: optional pre-constructed `JuMP.Model`.
 
 # Keyword Arguments
@@ -165,6 +118,9 @@ instance and delegates to the `Settings`-taking [`DecisionModel`](@ref) construc
 - `initial_time = UNSET_INI_TIME`: initial timestamp of the optimization horizon.
 - `warm_start = true`: enable warm-starting the optimizer with previous primal values when
   supported.
+- `time_series_names = Dict{String, String}()`: maps a name of
+  [`get_mappable_series_names`](@ref) to the name that this model reads, for example
+  `Dict("available" => "available_actual")`.
 
 Additional solver, initialization, and export keyword arguments are forwarded to
 [`Settings`](@ref); see [`Settings`](@ref) for the full option set.
@@ -200,7 +156,7 @@ function DecisionModel{M}(
     export_optimization_model = OptimizationModelExportFormat.NONE,
     check_numerical_bounds = true,
     initial_time = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
+    time_series_names = Dict{String, String}(),
 ) where {M <: AbstractOptimizationProblem}
     settings = Settings(
         sys;
@@ -208,8 +164,8 @@ function DecisionModel{M}(
         resolution = resolution,
         interval = interval,
         initial_time = initial_time,
+        time_series_names = time_series_names,
         optimizer = optimizer,
-        time_series_cache_size = time_series_cache_size,
         warm_start = warm_start,
         check_components = check_components,
         initialize_model = initialize_model,
@@ -270,25 +226,50 @@ function get_current_time(model::DecisionModel)
     return initial_time + interval * execution_count
 end
 
+_store_interval(time_series::ModelTimeSeries{<:Any, IS.ForecastParameters}, ::Settings) =
+    Dates.Millisecond(time_series.parameters.interval)
+# A model without windows has no grid. Without an interval, it advances one resolution.
+function _store_interval(
+    ::ModelTimeSeries{<:Any, IS.StaticTimeSeriesParameters},
+    settings::Settings,
+)
+    interval = get_interval(settings)
+    if iszero(interval)
+        return get_resolution(settings)
+    end
+    return interval
+end
+
+# The interval that the outputs settings give. The settings of a model have no interval for a
+# stored single window, so the outputs take the interval of the grid.
+_output_interval(::AbstractOptimizationModel, settings::Settings) = get_interval(settings)
+function _output_interval(model::DecisionModel, settings::Settings)
+    time_series = get_model_time_series(get_optimization_container(model))
+    return _output_interval(get_time_series_parameters(time_series), settings)
+end
+
+_output_interval(::IS.StaticTimeSeriesParameters, settings::Settings) =
+    get_interval(settings)
+function _output_interval(parameters::IS.ForecastParameters, settings::Settings)
+    interval = get_interval(settings)
+    if parameters.count == 1 && interval == UNSET_INTERVAL
+        return Dates.Millisecond(parameters.interval)
+    end
+    return interval
+end
+
 function init_model_store_params!(model::DecisionModel)
     num_executions = get_executions(model)
     horizon = get_horizon(model)
-    system = get_system(model)
-    settings = get_settings(model)
-    model_interval = get_interval(settings)
-    if model_interval != UNSET_INTERVAL
-        interval = model_interval
-    else
-        interval = get_forecast_interval(system)
-    end
-    resolution = get_resolution(model)
     container = get_optimization_container(model)
+    interval = _store_interval(get_model_time_series(container), get_settings(model))
+    resolution = get_resolution(model)
     global_normalization_constant = get_global_normalization_constant(container)
     sys_uuid = get_system_uuid(container)
     store_params = ModelStoreParams(
         num_executions,
         horizon,
-        iszero(interval) ? resolution : interval,
+        interval,
         resolution,
         global_normalization_constant,
         sys_uuid,

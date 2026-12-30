@@ -51,6 +51,101 @@ function add_time_series_parameter_container!(
 end
 
 """
+Write row `i` of `parameter`, a parameter of type `P`. `values` is one number for all time
+steps, or one value for each time step. Each value goes through `unwrap_for_param`.
+`multiplier` fills the same row of the multiplier array.
+"""
+function set_parameter_row!(
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    i::Int,
+    values,
+    multiplier::Float64,
+) where {P <: ParameterType}
+    additional_axes = Base.front(Base.tail(axes(get_parameter_array(parameter))))
+    _set_parameter_values!(
+        get_parameter_array_data(parameter),
+        get_jump_model(container),
+        P(),
+        values,
+        additional_axes,
+        i,
+    )
+    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
+    return
+end
+
+"""
+    add_time_series_parameters!(container, P, D, series, multipliers; ...)
+
+Add the time series parameter `P` of the component type `D` from `series`, a vector of
+[`ModelSeries`](@ref) of one stored name. `series[i]` gives the values of the parameter row
+`names[i]`, and `multipliers[i]` is its multiplier. Series that share stored data share one
+row of the parameter array. `additional_axes` are the axes between the names and the time
+steps. Empty `series` adds nothing.
+"""
+function add_time_series_parameters!(
+    container::OptimizationContainer,
+    ::Type{P},
+    ::Type{D},
+    series::Vector{<:ModelSeries},
+    multipliers::Vector{Float64};
+    names::Vector{String} = String[IS.get_name(get_owner(s)) for s in series],
+    additional_axes::Tuple = (),
+    subsystem = nothing,
+) where {P <: TimeSeriesParameter, D <: IS.InfrastructureSystemsComponent}
+    IS.@assert_op length(series) == length(multipliers)
+    IS.@assert_op length(series) == length(names)
+    isempty(series) && return
+    ts_name = IS.get_name(get_metadata(first(series)))
+    if any(s -> IS.get_name(get_metadata(s)) != ts_name, series)
+        ts_names = unique(IS.get_name(get_metadata(s)) for s in series)
+        throw(
+            ArgumentError(
+                "The series of $P for $D have more than one stored name: $ts_names",
+            ),
+        )
+    end
+    # The first series of each stored array, in the order of the parameter rows.
+    rows = OrderedDict{String, eltype(series)}()
+    keys_by_name = map(series) do s
+        key = get_model_series_key(container, get_metadata(s))
+        get!(rows, key, s)
+        return key
+    end
+    ts_type = get_default_time_series_type(container)
+    time_steps = get_time_steps(container)
+    parameter = add_time_series_parameter_container!(
+        container,
+        P,
+        D,
+        ts_type,
+        ts_name,
+        collect(keys(rows)),
+        names,
+        additional_axes,
+        time_steps,
+    )
+    attributes = get_attributes(parameter)
+    set_subsystem!(attributes, subsystem)
+    data = get_parameter_array_data(parameter)
+    jump_model = get_jump_model(container)
+    reader = get_time_series_reader!(container, ts_type, ts_name)
+    initial_time = get_initial_time(container)
+    for (i, s) in enumerate(values(rows))
+        row_values = read_time_series_values!(
+            reader, get_owner(s), initial_time, length(time_steps))
+        _set_parameter_values!(data, jump_model, P(), row_values, additional_axes, i)
+    end
+    get_multiplier_array_data(parameter) .= multipliers
+    for (name, key) in zip(names, keys_by_name)
+        add_component_name!(attributes, name, key)
+    end
+    return
+end
+
+"""
 Allocate a cost-function [`ParameterContainer`](@ref) ([`CostFunctionAttributes`](@ref))
 using [`add_param_container_shared_axes!`](@ref).
 

@@ -915,6 +915,7 @@ function outputs_metadata(
     end
     uuid = get_system_uuid(params)
     settings_values = settings_dict(settings, get_global_normalization_constant(params))
+    settings_values["interval"] = IS.iso_duration(_output_interval(model, settings))
     add_output_settings!(settings_values, model)
     entry = IS.OutputsModel(;
         name = model_name,

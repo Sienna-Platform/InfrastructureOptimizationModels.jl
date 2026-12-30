@@ -100,20 +100,72 @@ function is_nontrivial_curve(
     curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
 )
     is_nontrivial_curve(curve) || return false
-    ts_type = get_default_time_series_type(container)
-    # A thin key carries only its association id; the name the window cache is keyed by
-    # lives in the owner's metadata catalog.
-    key = IS.get_time_series_key(curve)
-    target = IS.get_association_id(key)
-    for md in IS.list_time_series_metadata(component)
-        IS.get_association_id(IS.get_time_series_key(md)) == target || continue
-        ts_name = IS.get_name(md)
-        IS.has_time_series(component, ts_type, ts_name) || return false
-        window = get_time_series_initial_values!(container, ts_type, component, ts_name)
-        return any(_curve_step_span(fd) != 0.0 for fd in window)
-    end
-    return false
+    found = find_series_by_key(container, [component], [IS.get_time_series_key(curve)])
+    isempty(found) && return false
+    return _has_nonzero_step(read_model_window!(container, only(found)))
 end
+
+"""
+    has_nontrivial_window(container, component, curve)
+
+Does this curve carry any quantity in any window of the run? A static curve answers from its
+data. A time series curve is read one time for each model.
+
+Throws `IS.ConflictingInputsError` if a static series has no value at or after the first
+time that the model reads.
+"""
+has_nontrivial_window(
+    ::OptimizationContainer,
+    ::IS.InfrastructureSystemsComponent,
+    curve::IS.CostCurve,
+) = is_nontrivial_curve(curve)
+
+function has_nontrivial_window(
+    container::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+)
+    is_nontrivial_curve(curve) || return false
+    key = IS.get_time_series_key(curve)
+    answers = get_time_series_reader_cache(container).nontrivial_curves
+    return get!(answers, IS.get_association_id(key)) do
+        # The model can read another series than the one of the key: an old transform has
+        # windows that the parameters do not read.
+        found = find_series_by_key(container, [component], [key])
+        # Empty only if the key is of another component. This lookup then throws the error.
+        isempty(found) && IS.get_time_series_metadata(component, key)
+        md = get_metadata(only(found))
+        series = IS.get_time_series(component, IS.get_time_series_key(md))
+        start = get_time_series_start(container)
+        return any(_has_nonzero_step, _values_from(component, series, start))
+    end
+end
+
+_values_from(component, forecast::IS.Forecast, _) = (
+    IS.get_time_series_values(component, forecast; start_time = it) for
+    it in IS.get_initial_times(forecast)
+)
+# One read gives all the values of a static series. The model does not read the steps
+# before `start`.
+function _values_from(component, series::IS.StaticTimeSeries, start::Dates.DateTime)
+    times = range(
+        IS.get_initial_timestamp(series);
+        step = IS.get_resolution(series),
+        length = length(series),
+    )
+    if last(times) < start
+        throw(
+            IS.ConflictingInputsError(
+                "$(_series_label(component, IS.get_name(series))) covers " *
+                "$(first(times)) to $(last(times)), but the model reads from $start.",
+            ),
+        )
+    end
+    return (IS.get_time_series_values(component, series)[times .>= start],)
+end
+
+# `!iszero` keeps a NaN-first curve, so the build check rejects it.
+_has_nonzero_step(window) = any(fd -> !iszero(_curve_step_span(fd)), window)
 
 function _curve_step_span(fd::IS.PiecewiseStepData)
     x = IS.get_x_coords(fd)
@@ -586,11 +638,6 @@ first (component) or the last (time).
 """
 lookup_additional_axes(parameter_array::AbstractArray) =
     Base.front(Base.tail(axes(parameter_array)))
-
-# Maximum number of tranches (segments) across a piecewise time series.
-get_max_tranches(data::Vector{IS.PiecewiseStepData}) = maximum(length, data)
-get_max_tranches(data::TS.TimeArray) = get_max_tranches(TS.values(data))
-get_max_tranches(data::AbstractDict) = maximum(get_max_tranches.(values(data)))
 
 # Layer of indirection so that parameters whose time series represents multiple
 # things (e.g. both slopes and breakpoints come from the same `PiecewiseStepData`

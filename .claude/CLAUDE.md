@@ -31,8 +31,9 @@ PR #104 moved the problem taxonomy out of IOM. IOM **removed**: `OperationModel`
 `DecisionProblem`, `EmulationProblem`, the `Generic*`/`Default*` problem types, and the
 `Simulation*` stubs. POM now owns the `AbstractPowerOperationProblem <: IOM.AbstractOptimizationProblem`
 chain (`POM/src/core/problem_types.jl`); the old `OperationModel` abstract became
-`IOM.AbstractOptimizationModel`; `validate_time_series!`/`validate_template` remain here as
-stubs on the neutral abstract. **When a symbol is "missing from IOM", check whether #104
+`IOM.AbstractOptimizationModel`; `validate_template` remains here as
+a stub on the neutral abstract. The constructors call `resolve_time_series`, which IOM
+implements. **When a symbol is "missing from IOM", check whether #104
 moved it to POM before re-adding anything here.**
 
 Domain-neutrality litmus: if a name only makes sense for power systems, it belongs in POM.
@@ -115,7 +116,7 @@ The export list in the main module file (`src/InfrastructureOptimizationModels.j
   5. IOM can call generic IS accessors (`get_name`, `get_available`). A new accessor stub has an
      informative error default.
   6. `units_scaling_multiplier` is a `Float64` input to IOM, computed in POM. Do not add a method
-     that reads the system or `sys.data`. Existing methods that read the system carry `# TODO TS refactor:`.
+     that reads the system or `sys.data`.
 
   Forbidden: `IOM.get_max_active_power(c::PSY.Component) = PSY.get_max_active_power(c, u"SU")`.
   It mirrors a PSY getter.

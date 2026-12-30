@@ -6,7 +6,6 @@ struct Settings
     horizon::Base.RefValue{Dates.Millisecond}
     resolution::Base.RefValue{Dates.Millisecond}
     interval::Base.RefValue{Dates.Millisecond}
-    time_series_cache_size::Int
     warm_start::Base.RefValue{Bool}
     initial_time::Base.RefValue{Dates.DateTime}
     optimizer::Union{Nothing, MOI.OptimizerWithAttributes}
@@ -27,6 +26,9 @@ struct Settings
     system_to_file::Bool
     check_numerical_bounds::Bool
     ext::Dict{String, Any}
+    # The name of the series that the model reads for a mappable name (see
+    # `get_mappable_series_names`).
+    time_series_names::Dict{String, String}
 end
 
 _wrap_optimizer(::Nothing) = nothing
@@ -71,7 +73,6 @@ Construct a [`Settings`](@ref) instance for system `sys`.
 
 # Keyword Arguments
 - `initial_time::Dates.DateTime = UNSET_INI_TIME`: Initial timestamp of the optimization horizon.
-- `time_series_cache_size::Int = InfrastructureSystems.TIME_SERIES_CACHE_SIZE_BYTES`: Time-series cache size in bytes; automatically set to `0` when `sys` stores time series in memory.
 - `warm_start::Bool = true`: Enable warm-starting the optimizer with previous primal values when supported.
 - `horizon::Dates.Period = UNSET_HORIZON`: Optimization horizon duration.
 - `resolution::Dates.Period = UNSET_RESOLUTION`: Model time-step resolution.
@@ -94,11 +95,11 @@ Construct a [`Settings`](@ref) instance for system `sys`.
 - `store_variable_names = false`: Attach string names to JuMP variables on creation.
 - `system_to_file = true`: Serialize the system alongside model outputs.
 - `ext = Dict{String, Any}()`: Arbitrary user extension dictionary.
+- `time_series_names = Dict{String, String}()`: Map from a mappable series name (see [`get_mappable_series_names`](@ref)) to the stored series name that the model reads.
 """
 function Settings(
     sys;
     initial_time::Dates.DateTime = UNSET_INI_TIME,
-    time_series_cache_size::Int = IS.TIME_SERIES_CACHE_SIZE_BYTES,
     warm_start::Bool = true,
     horizon::Dates.Period = UNSET_HORIZON,
     resolution::Dates.Period = UNSET_RESOLUTION,
@@ -121,12 +122,8 @@ function Settings(
     store_variable_names = false,
     system_to_file = true,
     ext = Dict{String, Any}(),
+    time_series_names = Dict{String, String}(),
 )
-    if time_series_cache_size > 0 && stores_time_series_in_memory(sys)
-        @info "Overriding time_series_cache_size because time series is stored in memory"
-        time_series_cache_size = 0
-    end
-
     optimizer_ = _wrap_optimizer(optimizer)
     export_optimization_model_ =
         _validate_export_optimization_model(export_optimization_model)
@@ -135,7 +132,6 @@ function Settings(
         Ref(IS.time_period_conversion(horizon)),
         Ref(IS.time_period_conversion(resolution)),
         Ref(IS.time_period_conversion(interval)),
-        time_series_cache_size,
         Ref(warm_start),
         Ref(initial_time),
         optimizer_,
@@ -156,7 +152,18 @@ function Settings(
         system_to_file,
         check_numerical_bounds,
         ext,
+        time_series_names,
     )
+end
+
+_copy_setting(value) = value
+_copy_setting(value::Base.RefValue) = Ref(value[])
+_copy_setting(value::Dict) = copy(value)
+
+# Not `deepcopy`: an optimizer can hold a solver environment.
+function Base.copy(settings::Settings)
+    values = (_copy_setting(getfield(settings, f)) for f in fieldnames(Settings))
+    return Settings(values...)
 end
 
 """
@@ -205,6 +212,10 @@ get_optimizer(settings::Settings) = settings.optimizer
 Return the user extension dictionary (`Dict{String, Any}`) stored in `settings`.
 """
 get_ext(settings::Settings) = settings.ext
+"""
+Return the series-name map (`Dict{String, String}`) stored in `settings`.
+"""
+get_time_series_names(settings::Settings) = settings.time_series_names
 
 """
 Return `true` if optimizer warm-starting is enabled in `settings`.
@@ -302,11 +313,6 @@ get_system_to_file(settings::Settings) = settings.system_to_file
 get_portfolio_to_file(settings::Settings) = get_system_to_file(settings)
 
 """
-Return `true` if a non-zero time-series cache size is configured in `settings`.
-"""
-use_time_series_cache(settings::Settings) = settings.time_series_cache_size > 0
-
-"""
 Set the optimization horizon in `settings`, converting `horizon` to `Dates.Millisecond`.
 """
 function set_horizon!(settings::Settings, horizon::Dates.TimePeriod)
@@ -319,11 +325,6 @@ Set the time-step resolution in `settings`, converting `resolution` to `Dates.Mi
 """
 function set_resolution!(settings::Settings, resolution::Dates.TimePeriod)
     settings.resolution[] = IS.time_period_conversion(resolution)
-    return
-end
-
-function set_interval!(settings::Settings, interval::Dates.TimePeriod)
-    settings.interval[] = IS.time_period_conversion(interval)
     return
 end
 

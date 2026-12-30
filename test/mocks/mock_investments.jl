@@ -65,15 +65,10 @@ function IOM.finalize_template!(template::MockInvestTemplate, ::MockSystem)
     return
 end
 
-function IOM.prepare_time_series!(
-    ::Type{MockInvestProblem},
+function IOM.resolve_time_series(
+    ::Type{<:IOM.DecisionModel{MockInvestProblem}},
     ::MockSystem,
     ::IOM.Settings,
 )
-    return IS.SingleTimeSeries
-end
-
-function IOM.validate_time_series!(model::IOM.DecisionModel{MockInvestProblem})
-    model.ext["time_series_validated"] = true
-    return
+    return IOM.ModelTimeSeries{IS.SingleTimeSeries}(IS.StaticTimeSeriesParameters())
 end

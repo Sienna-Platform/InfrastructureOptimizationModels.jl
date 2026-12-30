@@ -24,28 +24,24 @@ UUIDs, and optional subsystem identifier.
 """
 struct TimeSeriesAttributes{T <: IS.TimeSeriesData} <: ParameterAttributes
     name::String
-    multiplier_id::Base.RefValue{Int}
-    component_name_to_ts_uuid::Dict{String, String}
+    component_name_to_series_key::Dict{String, String}
     subsystem::Base.RefValue{String}
 end
 
 function TimeSeriesAttributes(
     ::Type{T},
     name::String,
-    multiplier_id::Int = 1,
-    component_name_to_ts_uuid = Dict{String, String}(),
+    component_name_to_series_key = Dict{String, String}(),
 ) where {T <: IS.TimeSeriesData}
     return TimeSeriesAttributes{T}(
         name,
-        Base.RefValue{Int}(multiplier_id),
-        component_name_to_ts_uuid,
+        component_name_to_series_key,
         Base.RefValue{String}(""),
     )
 end
 
 get_time_series_type(::TimeSeriesAttributes{T}) where {T <: IS.TimeSeriesData} = T
 get_time_series_name(attr::TimeSeriesAttributes) = attr.name
-get_time_series_multiplier_id(attr::TimeSeriesAttributes) = attr.multiplier_id[]
 
 """
 Return the subsystem identifier string associated with `attr` (empty string if unset).
@@ -61,28 +57,28 @@ function set_subsystem!(attr::TimeSeriesAttributes, val::String)
 end
 set_subsystem!(::TimeSeriesAttributes, ::Nothing) = nothing
 
-function add_component_name!(attr::TimeSeriesAttributes, name::String, uuid::String)
-    if haskey(attr.component_name_to_ts_uuid, name)
+function add_component_name!(attr::TimeSeriesAttributes, name::String, key::String)
+    if haskey(attr.component_name_to_series_key, name)
         throw(ArgumentError("$name is already stored"))
     end
 
-    attr.component_name_to_ts_uuid[name] = uuid
+    attr.component_name_to_series_key[name] = key
     return
 end
 
 """
 Return the collection of component names registered in `attr`.
 """
-get_component_names(attr::TimeSeriesAttributes) = keys(attr.component_name_to_ts_uuid)
-function _get_ts_uuid(attr::TimeSeriesAttributes, name::String)
-    if !haskey(attr.component_name_to_ts_uuid, name)
+get_component_names(attr::TimeSeriesAttributes) = keys(attr.component_name_to_series_key)
+function _get_series_key(attr::TimeSeriesAttributes, name::String)
+    if !haskey(attr.component_name_to_series_key, name)
         throw(
             ArgumentError(
-                "No time series UUID found for in attributes for component $name: available names are $(keys(attr.component_name_to_ts_uuid))",
+                "No time series key found in attributes for component $name: available names are $(keys(attr.component_name_to_series_key))",
             ),
         )
     end
-    return attr.component_name_to_ts_uuid[name]
+    return attr.component_name_to_series_key[name]
 end
 
 """
@@ -274,8 +270,8 @@ function get_parameter_column_refs(
     param_array::DenseAxisArray,
     column,
 ) where {T <: IS.TimeSeriesData}
-    expand_ixs((_get_ts_uuid(attributes, column),), param_array)
-    return param_array[expand_ixs((_get_ts_uuid(attributes, column),), param_array)...]
+    expand_ixs((_get_series_key(attributes, column),), param_array)
+    return param_array[expand_ixs((_get_series_key(attributes, column),), param_array)...]
 end
 
 """
@@ -326,7 +322,8 @@ function get_parameter_values(
 ) where {T <: IS.TimeSeriesData}
     exploded_param_array = DenseAxisArray{Float64}(undef, axes(multiplier_array)...)
     for name in axes(multiplier_array)[1]
-        param_col = param_array[_get_ts_uuid(attributes, name), axes(param_array)[2:end]...]
+        param_col =
+            param_array[_get_series_key(attributes, name), axes(param_array)[2:end]...]
         device_axes = axes(multiplier_array)[2:end]
         exploded_param_array[name, device_axes...] = jump_value.(param_col)
     end
@@ -394,8 +391,7 @@ function set_parameter!(
     return
 end
 
-# Overload for when a JuMP parameter VariableRef is passed directly (recurrent-solve
-# path where a parallel branch type reuses the VariableRef created by the first type).
+# For a caller that already holds the JuMP parameter.
 function set_parameter!(
     container::ParameterContainer,
     ::JuMP.Model,
@@ -424,9 +420,7 @@ end
     return
 end
 
-# 2D recurrent-rebuild paths: param storage is `Array{JuMP.VariableRef, 2}`. Either we
-# need a fresh JuMP parameter (Float64 input) or we reuse one created by an earlier
-# parallel branch type (VariableRef input).
+# A recurrent build stores JuMP parameters.
 @inline function _set_parameter_at!(
     parent_param::Array{JuMP.VariableRef, 2},
     jump_model::JuMP.Model,
@@ -435,17 +429,6 @@ end
     t::Int,
 )
     parent_param[i, t] = add_jump_parameter(jump_model, value)
-    return
-end
-
-@inline function _set_parameter_at!(
-    parent_param::Array{JuMP.VariableRef, 2},
-    ::JuMP.Model,
-    parameter::JuMP.VariableRef,
-    i::Int,
-    t::Int,
-)
-    parent_param[i, t] = parameter
     return
 end
 
@@ -477,11 +460,7 @@ end
     return
 end
 
-# Fast-path setters for the multiplier array, mirroring `_set_parameter_at!`.
-# Multipliers are always Float64-valued (or tuples-of-floats for piecewise
-# parameters), so a single typed family covers every call site. Callers should
-# hoist `parent_mult = get_multiplier_array_data(parameter_container)` once
-# above the device loop and pass the integer device row index.
+# Fast-path setters for one row of the multiplier array.
 
 # 2D row fill: assigns `value` across the whole time slice for component `i`
 # (the canonical pattern at parameter-creation time, where the multiplier is
@@ -495,17 +474,6 @@ end
     return
 end
 
-# 2D scalar write at a single (component, time) cell.
-@inline function _set_multiplier_at!(
-    parent_mult::Array{T, 2},
-    value::T,
-    i::Int,
-    t::Int,
-) where {T <: ValidDataParamEltypes}
-    parent_mult[i, t] = value
-    return
-end
-
 # 3D row fill: assigns `value` across all (tranche, time) for component `i`.
 @inline function _set_multiplier_at!(
     parent_mult::Array{T, 3},
@@ -513,18 +481,6 @@ end
     i::Int,
 ) where {T <: ValidDataParamEltypes}
     @views parent_mult[i, :, :] .= value
-    return
-end
-
-# 3D point write at a single (component, tranche, time) cell.
-@inline function _set_multiplier_at!(
-    parent_mult::Array{T, 3},
-    value::T,
-    i::Int,
-    j::Int,
-    t::Int,
-) where {T <: ValidDataParamEltypes}
-    parent_mult[i, j, t] = value
     return
 end
 
@@ -577,6 +533,22 @@ end
 )
     @inbounds for k in 1:size(parent_param, 2)
         JuMP.fix(parent_param[i, k, t], value[k]; force = true)
+    end
+    return
+end
+
+_size_wrapper(value) = size(value)
+_size_wrapper(::Tuple) = ()
+
+_step_value(values::AbstractVector, t::Int) = values[t]
+_step_value(value::Number, ::Int) = value
+
+# Function barrier: Julia specializes on the types of the storage and of the values.
+function _set_parameter_values!(data, jump_model, parameter, values, additional_axes, i)
+    for t in axes(data, ndims(data))
+        value = unwrap_for_param(parameter, _step_value(values, t), additional_axes)
+        @assert _size_wrapper(value) == length.(additional_axes)
+        _set_parameter_at!(data, jump_model, value, i, t)
     end
     return
 end

@@ -41,7 +41,7 @@ reads its values in place. It is built once per container and reused by every la
 a [`get_component_statuses`](@ref) method can return it at no cost per lookup; the cache is
 cleared by [`reset_optimization_model!`](@ref). The parameter array must hold `Float64` and
 be indexed by component name (a container allocated with `NoAttributes`); a time series
-container indexed by UUID through `TimeSeriesAttributes` is not mapped to names, so every
+container indexed by series key through `TimeSeriesAttributes` is not mapped to names, so every
 lookup would report the default `1.0`.
 """
 function get_component_status_array(container::OptimizationContainer, key::ParameterKey)
