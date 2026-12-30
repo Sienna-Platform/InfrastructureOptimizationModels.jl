@@ -217,6 +217,27 @@ _rebuild_with_value_curve(c::IS.EnergyInputCurve, vc) = IS.EnergyInputCurve(;
     energy_input_type = IS.get_energy_input_type(c),
 )
 
+"""
+    get_point_data(name::String, curve) -> IS.PiecewiseLinearData
+
+The points of the value curve `curve` of the component `name`. An average rate curve gives
+a warning that explains the conversion.
+"""
+get_point_data(::String, curve::IS.PiecewisePointCurve) = IS.get_function_data(curve)
+get_point_data(::String, curve::IS.PiecewiseIncrementalCurve) =
+    IS.get_function_data(IS.InputOutputCurve(curve))
+function get_point_data(name::String, curve::IS.PiecewiseAverageCurve)
+    data = IS.get_function_data(IS.InputOutputCurve(curve))
+    points = join(("($(p.x), $(p.y))" for p in IS.get_points(data)), ", ")
+    @warn(
+        "The cost curve of $name gives average rates. The model uses a curve of points " *
+        "in its place. The value at each breakpoint is the average rate times the power, " *
+        "and a straight line joins the points: $points. Between two breakpoints the " *
+        "average rate is not constant."
+    )
+    return data
+end
+
 # Incremental and average rate curves of the cost itself are priced as their points.
 function _add_curve!(
     sense::AbstractDirectCostSense,
@@ -233,7 +254,9 @@ function _add_curve!(
     scale::Float64,
     multiplier::Float64,
 ) where {U, F}
-    points = IS.InputOutputCurve(IS.get_value_curve(curve))
+    value_curve = IS.get_value_curve(curve)
+    points = IS.InputOutputCurve(
+        get_point_data(get_name(d), value_curve), IS.get_input_at_zero(value_curve))
     _add_curve!(
         sense, _rebuild_with_value_curve(curve, points), container, U, d, F, scale,
         multiplier)

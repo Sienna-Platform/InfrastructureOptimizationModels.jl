@@ -321,6 +321,7 @@ export add_slacked_range_constraints!, fill_slacked_range_constraints!
 export add_linear_cost!, add_unused_limit_cost!, ParameterRate
 export add_curve_cost!, update_curve_cost!, CurveCost, ParameterCurve
 export add_curve_to_expression!
+export get_point_data
 export AbstractDirectCostSense, DirectCostSense
 export prices_input_at_zero
 export uses_commitment_variables

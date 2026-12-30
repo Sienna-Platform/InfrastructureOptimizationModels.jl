@@ -627,7 +627,6 @@ series_key(::Type{T}) where {T} = IS.TimeSeriesKey{IS.Deterministic{T}}(1)
         container, IOM.ActivePowerVariable, ["g" => cost(series)])
 end
 
-
 # The cost of a point curve at `output` for the sign `multiplier`, and the number of SOS2 sets.
 function solved_point_cost(points, output, multiplier)
     device = MockCurveGen("g")
@@ -709,11 +708,32 @@ end
                 objective,
                 IOM.get_expression(container, IOM.FuelCostExpression, MockCurveGen)["g", t],
                 IOM.get_expression(
-                    container, IOM.ProductionCostExpression, MockCurveGen)["g", t],
+                    container, IOM.ProductionCostExpression, MockCurveGen)[
+                    "g",
+                    t,
+                ],
             )
                 @test JuMP.coefficient(expression, p, p) == 4.0 * prices[t]
                 @test JuMP.coefficient(expression, p) == 3.0 * prices[t]
             end
         end
     end
+end
+
+@testset "get_point_data: average rates give points and one warning" begin
+    average = IS.AverageRateCurve(
+        IS.PiecewiseStepData([10.0, 50.0, 100.0], [8.0, 12.0]), 100.0)
+    expected = IS.PiecewiseLinearData([(10.0, 100.0), (50.0, 400.0), (100.0, 1200.0)])
+    message =
+        "The cost curve of g gives average rates. The model uses a curve of points in " *
+        "its place. The value at each breakpoint is the average rate times the power, " *
+        "and a straight line joins the points: (10.0, 100.0), (50.0, 400.0), " *
+        "(100.0, 1200.0). Between two breakpoints the average rate is not constant."
+    @test (@test_logs (:warn, message) IOM.get_point_data("g", average)) == expected
+
+    incremental = IS.IncrementalCurve(
+        IS.PiecewiseStepData([10.0, 50.0, 100.0], [7.5, 16.0]), 100.0)
+    @test (@test_logs IOM.get_point_data("g", incremental)) == expected
+    points = IS.InputOutputCurve(expected)
+    @test (@test_logs IOM.get_point_data("g", points)) == expected
 end
