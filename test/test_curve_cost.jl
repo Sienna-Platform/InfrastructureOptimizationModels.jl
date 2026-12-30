@@ -290,13 +290,13 @@ named_terms(expression) = sort!([
     (JuMP.name(v), c) for (c, v) in JuMP.linear_terms(expression) if !iszero(c)])
 
 # The rows, the cost expressions and the objective by name.
-function named_model(container)
+function named_model(container, ::Type{D} = MockBidPump) where {D}
     model = IOM.get_jump_model(container)
     rows = [
         (named_terms(JuMP.constraint_object(c).func), JuMP.normalized_rhs(c)) for
         c in JuMP.all_constraints(model; include_variable_in_set_constraints = false)
     ]
-    costs = IOM.get_expression(container, IOM.ProductionCostExpression, MockBidPump)
+    costs = IOM.get_expression(container, IOM.ProductionCostExpression, D)
     return sort!(rows), named_terms(JuMP.objective_function(model)),
     named_terms.(costs.data)
 end
@@ -319,6 +319,8 @@ end
         [links["series", t] for t in 1:2], [on["series", t] for t in 1:2]) ≈ [-0.1, -0.1]
     @test JuMP.is_fixed(on["series", 2])
 end
+
+struct TestNetOutput <: IOM.ExpressionType end
 
 # The same static bid with an offset that no variable switches.
 struct MockFlatPump <: AbstractMockGenerator
@@ -376,6 +378,58 @@ end
     @test JuMP.normalized_coefficient(links["series", 1], on["series", 1]) ≈ 0.0 atol =
         1e-12
     @test JuMP.normalized_coefficient(links["series", 2], on["series", 2]) ≈ 0.2
+end
+
+IOM.pwl_offset_kind(
+    ::Type{MockFlatPump}, ::Type{TestNetOutput}, ::Type{TestCurveCommitment}) =
+    IOM.ConstantPWLOffset()
+
+# A bid from a series on `net = 5 - p`, with an offset in the right-hand side of the link row.
+function build_net_bid(curves)
+    pump = MockFlatPump("series")
+    container = setup_curve_container(
+        pump, IOM.ActivePowerVariable; expressions = (IOM.ProductionCostExpression,))
+    net = IOM.add_expression_container!(
+        container, TestNetOutput, MockFlatPump, ["series"], 1:2)
+    for t in 1:2
+        power = IOM.get_variable(container, IOM.ActivePowerVariable, MockFlatPump)
+        JuMP.add_to_expression!(net["series", t], 5.0)
+        JuMP.add_to_expression!(net["series", t], -1.0, power["series", t])
+    end
+    add_curve_parameters!(container, MockBenefitSense(), MockFlatPump, ["series"])
+    write_net_window!(container, curves)
+    IOM.add_curve_cost!(
+        _ -> pump_curve(Val(:series)), container, TestNetOutput, [pump],
+        TestCurveCommitment)
+    finish_objective!(container)
+    return container, pump
+end
+
+function write_net_window!(container, row)
+    for P in (MockBenefitBreakpointParameter, MockBenefitSlopeParameter)
+        parameter = IOM.get_parameter(container, P, MockFlatPump)
+        IOM.set_parameter_rows!(_ -> row, container, P, parameter, [1])
+    end
+    return
+end
+
+@testset "update_curve_cost!: an update keeps the constant of a priced expression" begin
+    first_window = fill(IS.PiecewiseStepData([20.0, 30.0, 50.0], [5.0, 3.0]), 2) => 1.0
+    second_window = fill(IS.PiecewiseStepData([10.0, 30.0, 60.0], [6.0, 4.0]), 2) => 1.0
+    container, pump = build_net_bid(first_window)
+    links = IOM.get_constraint(container, MockBenefitBlockConstraint, MockFlatPump)
+    for (window, start) in ((first_window, 0.2), (second_window, 0.1))
+        IOM.cost_function_unsynch(container)
+        write_net_window!(container, window)
+        IOM.update_curve_cost!(
+            _ -> pump_curve(Val(:series)), container, TestNetOutput, [pump],
+            TestCurveCommitment)
+        finish_objective!(container)
+        # net = 5 - p, so the constant 5 moves to the right-hand side.
+        @test [JuMP.normalized_rhs(links["series", t]) for t in 1:2] ≈ fill(start - 5.0, 2)
+        @test named_model(container, MockFlatPump) ==
+              named_model(first(build_net_bid(window)), MockFlatPump)
+    end
 end
 
 function block_of(container, k, t)
@@ -814,7 +868,6 @@ end
     end
 end
 
-struct TestNetOutput <: IOM.ExpressionType end
 struct MockOtherSense <: IOM.AbstractDirectCostSense end
 IOM.get_curve_cost_expression(::MockOtherSense) = IOM.CurtailmentCostExpression
 IOM.get_variable_cost_bounds(

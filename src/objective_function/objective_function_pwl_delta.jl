@@ -166,19 +166,21 @@ end
 ##################################################
 
 """
-    update_pwl_offset!(row, first_breakpoint, anchor_point, multiplier)
+    update_pwl_offset!(row, first_breakpoint, anchor_point, multiplier, constant = 0.0)
 
 Move a linking `row` that [`add_pwl_cost_step!`](@ref) built to a new first breakpoint in
 place, for a model that is updated between solves and not built again. `anchor_point` and
 `multiplier` are the values that the build received for the time step of `row`. A JuMP
 variable `multiplier` keeps the offset in its coefficient. A number `multiplier` keeps the
 offset in the right-hand side.
+`constant` is the constant of the priced expression. A number `multiplier` subtracts it there.
 """
 function update_pwl_offset!(
     row::JuMP.ConstraintRef,
     first_breakpoint::Float64,
     anchor_point::Float64,
     multiplier::JuMP.VariableRef,
+    constant::Float64 = 0.0,
 )
     JuMP.set_normalized_coefficient(row, multiplier, anchor_point - first_breakpoint)
     return
@@ -189,8 +191,10 @@ function update_pwl_offset!(
     first_breakpoint::Float64,
     anchor_point::Float64,
     multiplier::Float64,
+    constant::Float64 = 0.0,
 )
-    JuMP.set_normalized_rhs(row, (first_breakpoint - anchor_point) * multiplier)
+    JuMP.set_normalized_rhs(
+        row, (first_breakpoint - anchor_point) * multiplier - constant)
     return
 end
 

@@ -511,6 +511,7 @@ function _update_device_curve!(
     haskey(blocks, get_pwl_block_key(sense, name, 1, first(get_time_steps(container)))) ||
         return
     links = get_constraint(container, get_block_constraint(sense), D)
+    priced = _get_entry(container, U, D)
     anchor_points = get_pwl_anchor_points(container, d, U)
     offset_multipliers = get_pwl_offset_multipliers(container, d, U, F)
     _update_blocks!(
@@ -520,10 +521,15 @@ function _update_device_curve!(
         _validate_pwl_start(d, U, F, breakpoints, anchor_points[t], t)
         update_pwl_offset!(
             links[get_pwl_link_key(sense, name, t)...],
-            first(breakpoints), anchor_points[t], offset_multipliers[t])
+            first(breakpoints), anchor_points[t], offset_multipliers[t],
+            _priced_constant(priced[name, t]))
     end
     return
 end
+
+# The build moves the constant of a priced expression to the right-hand side of the link row.
+_priced_constant(::JuMP.VariableRef) = 0.0
+_priced_constant(expression::JuMP.AffExpr) = JuMP.constant(expression)
 
 """
     update_curve_cost!(get_curve, container, U, devices, service)
