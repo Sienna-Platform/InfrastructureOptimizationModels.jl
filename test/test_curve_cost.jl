@@ -670,3 +670,50 @@ end
         @test sos2 == n_sos2
     end
 end
+
+@testset "add_curve_cost!: a quadratic fuel curve with a price series" begin
+    device = MockCurveGen("g")
+    time_steps = 1:2
+    container = setup_curve_container(
+        device, IOM.ActivePowerVariable;
+        expressions = (IOM.FuelCostExpression, IOM.ProductionCostExpression))
+    # The caller writes the fuel use: 4 p^2 + 3 p.
+    fuel_use = IOM.add_expression_container!(
+        container, IOM.FuelConsumptionExpression, MockCurveGen, ["g"], time_steps;
+        expr_type = JuMP.QuadExpr)
+    for t in time_steps
+        p = var_of(container, IOM.ActivePowerVariable, t)
+        JuMP.add_to_expression!(fuel_use["g", t], 4.0 * p^2 + 3.0 * p)
+    end
+    price = add_test_parameter!(
+        container, IOM.FuelCostParameter, MockCurveGen, ["g"], time_steps, [2.0 5.0])
+    curve = IS.EnergyInputCurve(
+        IS.InputOutputCurve(IS.QuadraticFunctionData(4.0, 3.0, 0.0)),
+        IS.SystemBaseUnit(), IS.CommodityUnits.MMBtu,
+        IS.TimeSeriesKey{IS.Deterministic{Float64}}(1),
+        IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu, IS.EnergyInputType.FUEL)
+
+    # A second pass is the update of a recurrent solve: the terms do not add up.
+    for prices in ((2.0, 5.0), (7.0, 1.0))
+        IOM.reset_variant_terms(IOM.get_objective_expression(container))
+        for t in time_steps
+            IOM.get_parameter_array(price)["g", t] = prices[t]
+        end
+        add_mock_curve!(
+            container, IOM.ActivePowerVariable, device, curve, IOM.DirectCostSense(), 0.0)
+        IOM.update_objective_function!(container)
+        objective = JuMP.objective_function(IOM.get_jump_model(container))
+        for t in time_steps
+            p = var_of(container, IOM.ActivePowerVariable, t)
+            for expression in (
+                objective,
+                IOM.get_expression(container, IOM.FuelCostExpression, MockCurveGen)["g", t],
+                IOM.get_expression(
+                    container, IOM.ProductionCostExpression, MockCurveGen)["g", t],
+            )
+                @test JuMP.coefficient(expression, p, p) == 4.0 * prices[t]
+                @test JuMP.coefficient(expression, p) == 3.0 * prices[t]
+            end
+        end
+    end
+end

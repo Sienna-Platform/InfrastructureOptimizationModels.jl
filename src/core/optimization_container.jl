@@ -18,7 +18,7 @@ end
 
 mutable struct ObjectiveFunction
     invariant_terms::JuMPScalarExpr
-    variant_terms::GAE
+    variant_terms::JuMPScalarExpr
     # Variant costs added to cost expressions since the last reset, as (entry, cost) pairs.
     variant_expression_terms::Vector{Tuple{JuMP.AbstractJuMPScalar, JuMPOrFloat}}
     # Invariant part of each cost expression entry that holds variant costs.
@@ -27,7 +27,7 @@ mutable struct ObjectiveFunction
     synchronized::Bool
     sense::MOI.OptimizationSense
     function ObjectiveFunction(invariant_terms::JuMPScalarExpr,
-        variant_terms::GAE,
+        variant_terms::JuMPScalarExpr,
         synchronized::Bool,
         sense::MOI.OptimizationSense = MOI.MIN_SENSE)
         new(
@@ -51,7 +51,8 @@ function get_objective_expression(v::ObjectiveFunction)
         return invariant
     else
         # JuMP doesn't support expression conversion from Affn to QuadExpressions
-        if isa(invariant, JuMP.GenericQuadExpr)
+        if isa(invariant, JuMP.GenericQuadExpr) ||
+           isa(v.variant_terms, JuMP.GenericQuadExpr)
             # Avoid mutation of invariant term
             temp_expr = JuMP.QuadExpr()
             JuMP.add_to_expression!(temp_expr, invariant)
@@ -1679,22 +1680,19 @@ function get_initial_conditions_parameter(
     return get_initial_conditions_parameter(get_initial_conditions_data(container), type, T)
 end
 
-# Promote the union-typed invariant field to QuadExpr once, then accumulate in place.
-# The old `+=` copied the whole accumulated expression per call (O(N²) build). The `isa`
-# guards a one-time promotion of a 2-member concrete union (compile-time union split).
+# The union-typed terms become a QuadExpr once, then accumulate in place. The old `+=` copied
+# the whole accumulated expression per call (O(N²) build).
+_as_quadratic(terms::JuMP.GenericQuadExpr) = terms
+_as_quadratic(terms::JuMP.GenericAffExpr) =
+    JuMP.add_to_expression!(JuMP.GenericQuadExpr{Float64, JuMP.VariableRef}(), terms)
+
 function add_to_objective_invariant_expression!(
     container::OptimizationContainer,
     cost_expr::JuMP.GenericQuadExpr,
 )
     obj = container.objective_function
-    invariant = obj.invariant_terms
-    if invariant isa JuMP.GenericAffExpr
-        promoted = JuMP.GenericQuadExpr{Float64, JuMP.VariableRef}()
-        JuMP.add_to_expression!(promoted, invariant)
-        obj.invariant_terms = promoted
-        invariant = promoted
-    end
-    JuMP.add_to_expression!(invariant, cost_expr)
+    obj.invariant_terms = _as_quadratic(obj.invariant_terms)
+    JuMP.add_to_expression!(obj.invariant_terms, cost_expr)
     return
 end
 
@@ -1719,6 +1717,16 @@ function add_to_objective_variant_expression!(
     cost_expr::JuMP.AffExpr,
 )
     JuMP.add_to_expression!(container.objective_function.variant_terms, cost_expr)
+    return
+end
+
+function add_to_objective_variant_expression!(
+    container::OptimizationContainer,
+    cost_expr::JuMP.GenericQuadExpr,
+)
+    obj = container.objective_function
+    obj.variant_terms = _as_quadratic(obj.variant_terms)
+    JuMP.add_to_expression!(obj.variant_terms, cost_expr)
     return
 end
 
