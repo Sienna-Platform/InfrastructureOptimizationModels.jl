@@ -122,13 +122,29 @@ validate_pwl_breakpoints_data(breakpoints::Vector{Float64}, anchor_point::Float6
 
 Extension point: the power that the first breakpoint of the curve of `component` is
 measured from, for each time step, on the system base. `V` is the priced variable type.
-For `PowerAboveMinimumVariable` it is the minimum power of each time step.
+It is zero by default. For `PowerAboveMinimumVariable` it is the minimum power of each time
+step, and a library must add the method.
 """
 function get_pwl_anchor_points(
-    ::OptimizationContainer,
+    container::OptimizationContainer,
     component::IS.InfrastructureSystemsComponent,
     ::Type{V},
 ) where {V <: VariableType}
+    return _default_anchor_points(container, component, V)
+end
+
+# A second public method would be ambiguous with a library method on all variables.
+_default_anchor_points(
+    container::OptimizationContainer,
+    ::IS.InfrastructureSystemsComponent,
+    ::Type{<:VariableType},
+) = zeros(length(get_time_steps(container)))
+
+function _default_anchor_points(
+    ::OptimizationContainer,
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{V},
+) where {V <: PowerAboveMinimumVariable}
     error(
         "`get_pwl_anchor_points` not implemented for component $(typeof(component)), \
         variable $V. Implement it in the downstream package (e.g. POM).",
