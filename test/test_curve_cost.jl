@@ -496,3 +496,133 @@ end
         IOM.FuelCostExpression)
     check_prices((5.0, 7.0))
 end
+
+# A container with the variable `U` and the on variable of `names`, and the consumption and
+# fuel cost expressions.
+function setup_input_container(names, ::Type{U}; resolution = Dates.Hour(1)) where {U}
+    time_steps = 1:2
+    container = make_test_container(time_steps; resolution = resolution)
+    for V in (U, IOM.OnVariable)
+        variable =
+            IOM.add_variable_container!(container, V, MockCurveGen, names, time_steps)
+        for name in names, t in time_steps
+            variable[name, t] = JuMP.@variable(IOM.get_jump_model(container))
+        end
+    end
+    IOM.add_expression_container!(
+        container, IOM.FuelConsumptionExpression, MockCurveGen, names, time_steps;
+        expr_type = JuMP.QuadExpr)
+    add_test_expression!(
+        container, IOM.FuelCostExpression, MockCurveGen, names, time_steps)
+    return container
+end
+
+input_cost(function_data) =
+    IOM.CurveCost(IOM.DirectCostSense(), fuel_curve(function_data), 1.0, 0.0)
+
+function add_inputs!(container, ::Type{U}, curves) where {U}
+    devices = MockCurveGen.(first.(curves))
+    by_name = Dict(curves)
+    IOM.add_curve_to_expression!(
+        container, IOM.FuelConsumptionExpression, U, devices, TestCurveCommitment,
+    ) do d
+        return by_name[d.name]
+    end
+    return
+end
+
+input_of(container, name, t) =
+    IOM.get_expression(container, IOM.FuelConsumptionExpression, MockCurveGen)[name, t]
+
+# Nothing goes to the objective or to the fuel cost.
+function test_only_input(container, names)
+    objective = IOM.get_objective_expression(container)
+    @test IOM.get_invariant_terms(objective) == zero(JuMP.AffExpr)
+    @test IOM.get_variant_terms(objective) == zero(JuMP.AffExpr)
+    cost = IOM.get_expression(container, IOM.FuelCostExpression, MockCurveGen)
+    for name in names, t in 1:2
+        @test iszero(cost[name, t])
+    end
+    return
+end
+
+@testset "add_curve_to_expression!: a linear input above the minimum" begin
+    container = setup_input_container(
+        ["g"], IOM.PowerAboveMinimumVariable; resolution = Dates.Minute(30))
+    # A slope of 5 and a constant term of 3, which this function does not add.
+    add_inputs!(
+        container, IOM.PowerAboveMinimumVariable,
+        ["g" => input_cost(IS.LinearFunctionData(5.0, 3.0))])
+    for t in 1:2
+        input = input_of(container, "g", t)
+        p = var_of(container, IOM.PowerAboveMinimumVariable, t)
+        @test JuMP.coefficient(input, p) == 2.5
+        # Half-hour steps: 5 * 0.5 h * 0.2 p.u. of minimum output.
+        @test JuMP.coefficient(input, var_of(container, IOM.OnVariable, t)) == 0.5
+        @test JuMP.constant(input) == 0.0
+    end
+    test_only_input(container, ["g"])
+end
+
+@testset "add_curve_to_expression!: linear, quadratic and zero curves together" begin
+    # "none" is not in the variables: a zero curve reads no container.
+    container = setup_input_container(
+        ["lin", "quad"], IOM.ActivePowerVariable; resolution = Dates.Minute(30))
+    zero_cost = IOM.CurveCost(IOM.DirectCostSense(), zero(IS.CostCurve), 1.0, 0.0)
+    add_inputs!(
+        container, IOM.ActivePowerVariable,
+        [
+            "lin" => input_cost(IS.LinearFunctionData(5.0, 0.0)),
+            "none" => zero_cost,
+            "quad" => input_cost(IS.QuadraticFunctionData(2.0, 6.0, 3.0)),
+        ])
+    variable = IOM.get_variable(container, IOM.ActivePowerVariable, MockCurveGen)
+    for t in 1:2
+        # Half-hour steps.
+        linear = input_of(container, "lin", t)
+        @test JuMP.coefficient(linear, variable["lin", t]) == 2.5
+        quadratic = input_of(container, "quad", t)
+        p = variable["quad", t]
+        @test JuMP.coefficient(quadratic, p) == 3.0
+        @test JuMP.coefficient(quadratic, p, p) == 1.0
+        @test JuMP.constant(quadratic) == 0.0
+    end
+    test_only_input(container, ["lin", "quad"])
+end
+
+@testset "add_curve_to_expression!: no quadratic input above the minimum" begin
+    # A zero quadratic term is an error too.
+    for quadratic in (1.0, 0.0)
+        container = setup_input_container(["g"], IOM.PowerAboveMinimumVariable)
+        curves = ["g" => input_cost(IS.QuadraticFunctionData(quadratic, 2.0, 0.0))]
+        @test_throws IS.ConflictingInputsError add_inputs!(
+            container, IOM.PowerAboveMinimumVariable, curves)
+        @test_throws "g has a quadratic input curve" add_inputs!(
+            container, IOM.PowerAboveMinimumVariable, curves)
+    end
+end
+
+series_key(::Type{T}) where {T} = IS.TimeSeriesKey{IS.Deterministic{T}}(1)
+
+@testset "add_curve_to_expression!: the curves that add nothing and the other curves" begin
+    cost(value_curve) = IOM.CurveCost(
+        IOM.DirectCostSense(), IS.CostCurve(value_curve, IS.NaturalUnit()), 1.0, 0.0)
+    nothing_added = (
+        IS.PiecewisePointCurve([(0.0, 0.0), (1.0, 2.0)]),
+        IS.IncrementalCurve(IS.LinearFunctionData(1.0, 2.0), 0.0),
+        IS.AverageRateCurve(IS.LinearFunctionData(1.0, 2.0), 0.0),
+        IS.TimeSeriesPiecewisePointCurve(series_key(IS.PiecewiseLinearData)),
+        IS.TimeSeriesPiecewiseIncrementalCurve(
+            series_key(IS.PiecewiseStepData), nothing),
+        IS.TimeSeriesPiecewiseAverageCurve(series_key(IS.PiecewiseStepData), nothing),
+    )
+    for value_curve in nothing_added
+        container = setup_input_container(["g"], IOM.ActivePowerVariable)
+        add_inputs!(container, IOM.ActivePowerVariable, ["g" => cost(value_curve)])
+        @test iszero(input_of(container, "g", 1))
+    end
+    container = setup_input_container(["g"], IOM.ActivePowerVariable)
+    series = IS.TimeSeriesLinearCurve(series_key(IS.LinearFunctionData))
+    @test_throws MethodError add_inputs!(
+        container, IOM.ActivePowerVariable, ["g" => cost(series)])
+end

@@ -47,7 +47,8 @@ time series. The function also adds the VOM cost, the input at zero output of an
 minimum (see [`get_pwl_anchor_points`](@ref)).
 
 A linear or quadratic `EnergyInputCurve` with a price series prices the whole energy input.
-The caller fills the consumption expression (`FuelConsumptionExpression`) before this call.
+The caller fills the consumption expression (`FuelConsumptionExpression`) before this call,
+for example with [`add_curve_to_expression!`](@ref).
 A curve of points fills it here.
 
 A library must define `get_variable_cost_bounds` for quadratic curves. For blocks, it
@@ -215,6 +216,159 @@ function _book_status_input!(
 ) where {E <: ExpressionType, D}
     for (t, on) in zip(get_time_steps(container), status)
         add_cost_term_to_expression!(container, on, rate, E, D, name, t)
+    end
+    return
+end
+
+"""
+    add_curve_to_expression!(get_curve, container, E, U, devices, F)
+
+Add the energy input of each device on its variable `U` to the expression `E`, times the step
+length. `get_curve(device)` returns a [`CurveCost`](@ref). Give a zero `IS.CostCurve` for a
+device whose curve does not fill `E`. The function reads only `curve` and `scale`. Nothing
+goes to the objective.
+
+Only the linear and quadratic terms of the curve go to `E`. For `PowerAboveMinimumVariable`,
+the function also adds the input of the output below the minimum. It does not add the
+constant term: [`add_curve_cost!`](@ref) adds it. A curve of points, blocks or average
+rates adds nothing. A quadratic curve on `PowerAboveMinimumVariable` is an error.
+"""
+function add_curve_to_expression!(
+    get_curve::G,
+    container::OptimizationContainer,
+    ::Type{E},
+    ::Type{U},
+    devices::Vector{D},
+    ::Type{F},
+) where {
+    G,
+    E <: ExpressionType,
+    U <: VariableType,
+    D <: IS.InfrastructureSystemsComponent,
+    F <: AbstractDeviceFormulation,
+}
+    for d in devices
+        # Function barrier: the curve type is known only at run time.
+        _add_input!(get_curve(d), container, E, U, d, F)
+    end
+    return
+end
+
+# Points, blocks and average rates add nothing.
+_add_input!(
+    ::CurveCost{
+        <:Any,
+        <:IS.ProductionVariableCostCurve{
+            <:Union{
+                IS.PiecewisePointCurve,
+                IS.IncrementalCurve,
+                IS.AverageRateCurve,
+                IS.TimeSeriesPiecewisePointCurve,
+                IS.TimeSeriesIncrementalCurve,
+                IS.TimeSeriesAverageRateCurve,
+            },
+        },
+    },
+    ::OptimizationContainer,
+    ::Type,
+    ::Type,
+    d,
+    ::Type,
+) = nothing
+
+function _add_input!(
+    cost::CurveCost{
+        <:Any,
+        <:IS.ProductionVariableCostCurve{<:Union{IS.LinearCurve, IS.QuadraticCurve}},
+    },
+    container::OptimizationContainer,
+    ::Type{E},
+    ::Type{U},
+    d::D,
+    ::Type{F},
+) where {E, U, D, F}
+    data = convert(
+        IS.QuadraticFunctionData,
+        IS.get_function_data(IS.get_value_curve(cost.curve)),
+    )
+    dt = get_resolution_in_hours(container)
+    proportional =
+        get_proportional_cost_per_system_unit(
+            IS.get_proportional_term(data), cost.scale) * dt
+    quadratic =
+        get_quadratic_cost_per_system_unit(IS.get_quadratic_term(data), cost.scale) * dt
+    iszero(proportional) && iszero(quadratic) && return
+    entries = get_expression(container, E, D)
+    _add_below_minimum_input!(entries, container, U, d, F, proportional)
+    _add_output_input!(
+        entries, get_variable(container, U, D), get_name(d), get_time_steps(container),
+        proportional, quadratic)
+    return
+end
+
+# `PowerAboveMinimumVariable` takes no quadratic curve, also with a zero term.
+function _add_input!(
+    ::CurveCost{<:Any, <:IS.ProductionVariableCostCurve{IS.QuadraticCurve}},
+    ::OptimizationContainer,
+    ::Type,
+    ::Type{PowerAboveMinimumVariable},
+    d,
+    ::Type{F},
+) where {F}
+    throw(
+        IS.ConflictingInputsError(
+            "$(get_name(d)) has a quadratic input curve. $F accepts linear and piecewise \
+            curves only.",
+        ),
+    )
+end
+
+# `PowerAboveMinimumVariable` does not hold the minimum `P_min_t * on_t` of the output.
+_add_below_minimum_input!(
+    entries,
+    ::OptimizationContainer,
+    ::Type{<:VariableType},
+    d,
+    ::Type,
+    ::Float64,
+) = nothing
+
+function _add_below_minimum_input!(
+    entries,
+    container::OptimizationContainer,
+    ::Type{PowerAboveMinimumVariable},
+    d,
+    ::Type{F},
+    rate::Float64,
+) where {F}
+    minimum_output = get_pwl_anchor_points(container, d, PowerAboveMinimumVariable)
+    status = get_on_status_row(container, F, d; commitment_first = true)
+    _add_input_row!(
+        entries, get_name(d), get_time_steps(container), status, rate .* minimum_output)
+    return
+end
+
+# Function barriers: the containers give the arrays with abstract types.
+function _add_input_row!(entries, name::String, time_steps, quantities, rates)
+    for (t, quantity, rate) in zip(time_steps, quantities, rates)
+        JuMP.add_to_expression!(entries[name, t], rate, quantity)
+    end
+    return
+end
+
+function _add_output_input!(
+    entries,
+    variable,
+    name::String,
+    time_steps,
+    proportional::Float64,
+    quadratic::Float64,
+)
+    for t in time_steps
+        power = variable[name, t]
+        JuMP.add_to_expression!(entries[name, t], proportional, power)
+        iszero(quadratic) ||
+            JuMP.add_to_expression!(entries[name, t], quadratic, power, power)
     end
     return
 end

@@ -173,6 +173,8 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
   goes to the **variant** expression, and a static cost to the **invariant** expression.
 - `update_curve_cost!` moves the rows of a built model to the new parameter values and writes
   the variant terms. The build and the update read a curve with the same function.
+- `add_curve_to_expression!` adds the energy input of a vector of devices to an expression and
+  nothing to the objective.
 - `add_linear_cost!` prices a rate, and `set_parameter_rows!` writes the parameter rows of a
   vector of devices.
 
