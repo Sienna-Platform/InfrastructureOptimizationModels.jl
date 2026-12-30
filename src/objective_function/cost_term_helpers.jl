@@ -55,16 +55,16 @@ _propagate_to_production_cost!(
 Add cost term to a target expression (no objective hook).
 
 Computes `cost = quantity * rate`, adds it to expression `E` for component `C` at
-time `t` if that expression exists, and propagates into `ProductionCostExpression`
-when `E <: ConstituentCostExpression`. Use this when the caller wants to record
+time `t` if that expression exists, and propagates into [`ProductionCostExpression`](@ref)
+when `E <: `[`ConstituentCostExpression`](@ref). Use this when the caller wants to record
 the cost in an expression container without adding to the JuMP objective (e.g.,
 fuel consumption, where the term is a downstream quantity rather than a cost
 that should be minimized).
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
-- `rate`: scalar cost rate (e.g., \$/MWh, \$/MMBTU)
+- `rate`: scalar cost rate (e.g., `\$/MWh`, `\$/MMBTU`)
 - `E`: target expression type (caller provides)
 - `C`: component type
 - `name`: component name
@@ -89,14 +89,14 @@ end
 Add cost term to expression and invariant objective.
 
 Computes `cost = quantity * rate`, adds to target expression (if present),
-propagates to `ProductionCostExpression` (when applicable), and adds to the
+propagates to [`ProductionCostExpression`](@ref) (when applicable), and adds to the
 time-invariant part of the objective.
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `quantity`: the value being costed (e.g., variable value, expression value)
-- `rate`: scalar cost rate (e.g., \$/MWh, \$/MMBTU)
-- `E`: target expression type (caller provides, e.g., ProductionCostExpression)
+- `rate`: scalar cost rate (e.g., `\$/MWh`, `\$/MMBTU`)
+- `E`: target expression type (caller provides, e.g., [`ProductionCostExpression`](@ref))
 - `C`: component type
 - `name`: component name
 - `t`: time period

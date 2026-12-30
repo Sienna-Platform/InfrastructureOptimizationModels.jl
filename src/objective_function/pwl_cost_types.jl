@@ -123,7 +123,7 @@ validate_pwl_breakpoints_data(breakpoints::Vector{Float64}, anchor_point::Float6
 Extension point: the power that the first breakpoint of the curve of `component` is
 measured from, for each time step, on the system base. `V` is the priced variable or
 expression type.
-It is zero by default. For `PowerAboveMinimumVariable` it is the minimum power of each time
+It is zero by default. For [`PowerAboveMinimumVariable`](@ref) it is the minimum power of each time
 step, and a library must add the method.
 """
 function get_pwl_anchor_points(

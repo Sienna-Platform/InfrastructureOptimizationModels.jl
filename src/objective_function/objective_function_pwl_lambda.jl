@@ -25,6 +25,11 @@
 ##################################################
 
 # might belong in POM, but here for now.
+"""
+Abstract [`ParameterType`](@ref) for parameters whose values are populated from another
+container's variable or auxiliary-variable values (e.g., feedforward parameters). Allocated
+via [`add_variable_value_parameter_container!`](@ref).
+"""
 abstract type VariableValueParameter <: ParameterType end
 """
 Parameter to define unit commitment status updated from the system state
@@ -67,6 +72,17 @@ function _sos_status(
     return SOSStatusVariable.NO_VARIABLE
 end
 
+"""
+Determine the [`SOSStatusVariable`](@ref) mode (`NO_VARIABLE`, `PARAMETER`, or `VARIABLE`)
+used to normalize piecewise linear lambda variables for `component` under formulation `V`
+in `container`.
+
+Returns `SOSStatusVariable.NO_VARIABLE` for an always-committed component (see
+[`skip_variable`](@ref) and [`skip_proportional_cost`](@ref) of the [`OnVariable`](@ref)),
+`SOSStatusVariable.PARAMETER` when `container` holds an [`OnStatusParameter`](@ref) for `T`,
+`SOSStatusVariable.VARIABLE` when [`uses_commitment_variables`](@ref)`(T, V)` is `true`, and
+`SOSStatusVariable.NO_VARIABLE` otherwise.
+"""
 function _get_sos_value(
     container::OptimizationContainer,
     ::Type{V},
@@ -134,14 +150,14 @@ The on status of `component` at step `t` under device formulation `F`:
   - the component status (see [`get_component_statuses`](@ref)) for a component that is
     always committed (see [`skip_variable`](@ref) and [`skip_proportional_cost`](@ref) of
     the `OnVariable`), which is committed whenever it is active;
-  - otherwise the `OnStatusParameter` value scaled by the component status when the
+  - otherwise the [`OnStatusParameter`](@ref) value scaled by the component status when the
     container holds that parameter;
   - otherwise the `OnVariable` when the formulation commits the
     component, and the component status when it does not.
 
 This is the precedence of the piecewise linear cost rows. With `commitment_first = true`, a
 formulation that commits the component reads its own commitment variable even when the
-container also holds an `OnStatusParameter`; the parameter then serves only formulations
+container also holds an [`OnStatusParameter`](@ref); the parameter then serves only formulations
 without a commitment variable.
 
 Returns a `Float64`, a JuMP variable or parameter, or an affine expression.
@@ -238,7 +254,7 @@ end
 Add SOS2 constraint for PWL variables (required for non-convex curves).
 
 # Arguments
-- `container`: the optimization container
+- `container`: the [`OptimizationContainer`](@ref)
 - `C`: component type
 - `name`: component name
 - `t`: time period
@@ -277,7 +293,7 @@ second call for the same `name`, `t` and `meta` throws.
 
 # Arguments
 
-  - `container::OptimizationContainer`: the optimization container
+  - `container::`[`OptimizationContainer`](@ref): the optimization container
   - `::Type{C}`: the component type the rows are keyed on
   - `name::String`: the component name
   - `t::Int`: the time step

@@ -35,8 +35,8 @@ variables, constraints, and expressions that encode a PWL curve into JuMP. It do
 decide which cost type applies to which device.
 
 PowerOperationsModels (POM) provides the **device-specific routing** — it knows that a
-`ThermalGen` with `MarketBidCost` should use the delta formulation, or that a
-`RenewableDispatch` with `CostCurve{PiecewisePointCurve}` should use the lambda
+[`PowerSystems.ThermalGen`](@extref) with [`PowerSystems.MarketBidCost`](@extref) should use the delta formulation, or that a
+[`PowerSystems.RenewableDispatch`](@extref) with [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}` should use the lambda
 formulation.
 
 ```mermaid
@@ -73,12 +73,12 @@ flowchart LR
 
   - **POM decides** which formulation to use for each device and cost type.
   - **IOM builds** the JuMP variables, constraints, and objective expressions.
-  - Cost data comes from **PSY** (PowerSystems.jl) components.
+  - Cost data comes from **PSY** ([`PowerSystems.jl`](@extref PowerSystems :doc:`index`)) components.
 
 ## Lambda Formulation (Convex Combination)
 
-Used by point, incremental and average rate curves of a `CostCurve` or an
-`EnergyInputCurve`.
+Used by point, incremental and average rate curves of a [`InfrastructureSystems.CostCurve`](@extref)
+or an `EnergyInputCurve`.
 
 The lambda formulation assigns a weight ``\lambda_i`` to each **breakpoint**. The
 operating point and cost are expressed as a weighted average of the breakpoint values.
@@ -140,7 +140,7 @@ introduces additional branching in the solver.
 ### Compact Form
 
 When the power variable represents output above minimum generation
-(PowerAboveMinimumVariable), a compact variant adjusts the linking constraint to
+([`PowerSimulations.PowerAboveMinimumVariable`](@extref)), a compact variant adjusts the linking constraint to
 include a ``P_{\min}`` offset:
 
 ```math
@@ -167,8 +167,8 @@ include a ``P_{\min}`` offset:
 
 ## Delta Formulation (Incremental / Block)
 
-Used by POM for offer curves such as `MarketBidCost` and `ImportExportCost`, and for
-`CostCurve{TimeSeriesPiecewiseIncrementalCurve}`.
+Used by POM for offer curves such as [`PowerSystems.MarketBidCost`](@extref) and [`PowerSystems.ImportExportCost`](@extref), and for
+[`InfrastructureSystems.CostCurve`](@extref)`{TimeSeriesPiecewiseIncrementalCurve}`.
 
 The delta formulation assigns a variable ``\delta_k`` to each **segment**, representing
 how much of that segment has been used. Think of it as filling buckets: fill the cheapest
@@ -280,7 +280,7 @@ A sense can also override two hooks. Each has a default.
 | [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
 | [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
 
-The entry point is `add_curve_cost!`. It takes the priced variable or expression type, the devices, the
+The entry point is [`add_curve_cost!`](@ref). It takes the priced variable or expression type, the devices, the
 formulation type, and a function that returns the sense, the curve, and the units scaling
 multiplier of one device. The domain package computes the multiplier: it
 is the system base power in the power units of the curve. A static curve gives a term in
@@ -303,15 +303,15 @@ it is not exported.
 
 ## Comparison
 
-|                      | Lambda (``\lambda``)               | Delta (``\delta``)                                             |
-|:-------------------- |:---------------------------------- |:-------------------------------------------------------------- |
-| **Thinks about**     | Breakpoints (the dots)             | Segments (the lines)                                           |
-| **Variables**        | ``n + 1`` (one per breakpoint)     | ``n`` (one per segment)                                        |
-| **Output equation**  | ``p = \sum \lambda_i \, P_i``      | ``p = \sum \delta_k + P_{\min}``                               |
-| **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``   | ``C = \sum m_k \, \delta_k``                                   |
-| **Adjacency rule**   | Must be enforced explicitly (SOS2) | Often automatic (convex case)                                  |
-| **Binary variables** | Usually needed (non-convex)        | Often not needed (convex case)                                 |
-| **Used by**          | `CostCurve`, `EnergyInputCurve`    | Static and time series incremental curves (market bids in POM) |
+|                      | Lambda (``\lambda``)                                             | Delta (``\delta``)                                             |
+|:-------------------- |:---------------------------------------------------------------- |:-------------------------------------------------------------- |
+| **Thinks about**     | Breakpoints (the dots)                                           | Segments (the lines)                                           |
+| **Variables**        | ``n + 1`` (one per breakpoint)                                   | ``n`` (one per segment)                                        |
+| **Output equation**  | ``p = \sum \lambda_i \, P_i``                                    | ``p = \sum \delta_k + P_{\min}``                               |
+| **Cost equation**    | ``C = \sum \lambda_i \, C(P_i)``                                 | ``C = \sum m_k \, \delta_k``                                   |
+| **Adjacency rule**   | Must be enforced explicitly (SOS2)                               | Often automatic (convex case)                                  |
+| **Binary variables** | Usually needed (non-convex)                                      | Often not needed (convex case)                                 |
+| **Used by**          | [`InfrastructureSystems.CostCurve`](@extref), `EnergyInputCurve` | Static and time series incremental curves (market bids in POM) |
 
 ## When Does the Choice Matter?
 
@@ -328,15 +328,15 @@ the correct ordering. In that case the lambda formulation is the traditional cho
 
 The following table summarizes which cost data types route to which PWL formulation:
 
-| Cost Data Type                                   | Formulation        | Notes                                                          |
-|:------------------------------------------------ |:------------------ |:-------------------------------------------------------------- |
-| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                                      |
-| `EnergyInputCurve{PiecewisePointCurve}`          | Lambda             | Fuel consumption curve x fuel price                            |
-| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first                       |
-| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first                       |
-| `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying                           |
-| `ImportExportCost` (offer curves)                | Delta              | Routed by POM                                                  |
-| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying; POM selects the sense |
+| Cost Data Type                                                                                                 | Formulation        | Notes                                                                     |
+|:-------------------------------------------------------------------------------------------------------------- |:------------------ |:------------------------------------------------------------------------- |
+| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}`       | Lambda             | Direct (x, y) breakpoints                                                 |
+| `EnergyInputCurve{`[`InfrastructureSystems.PiecewisePointCurve`](@extref)`}`                                   | Lambda             | Fuel consumption curve x fuel price                                       |
+| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseIncrementalCurve`](@extref)`}` | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
+| [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseAverageCurve`](@extref)`}`     | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
+| [`PowerSystems.MarketBidCost`](@extref) (offer curves)                                                         | Delta              | Routed by POM; supports time-varying                                      |
+| [`PowerSystems.ImportExportCost`](@extref) (offer curves)                                                      | Delta              | Routed by POM                                                             |
+| [`InfrastructureSystems.CostCurve`](@extref)`{TimeSeriesPiecewiseIncrementalCurve}`                            | Delta              | Time-series-backed; always time-varying; POM selects the sense            |
 
 ```mermaid
 flowchart TD
@@ -393,14 +393,14 @@ flowchart TB
   - Mathematical formulations (lambda, delta)
   - PWL variable and constraint creation
   - Objective expression building
-  - The PWL driver `add_pwl_cost_term!` and the sense interface it calls
+  - The PWL driver [`add_pwl_cost_term!`](@ref) and the sense interface it calls
 
 **POM provides:**
 
   - The concrete cost senses and their parameter, variable and constraint types
   - The curve and the units scaling multiplier of each device, and the offset hooks
-  - The curve of each device, through the function that it passes to `add_curve_cost!`
-  - Parameter population (`add_parameters!` implementations)
+  - The curve of each device, through the function that it passes to [`add_curve_cost!`](@ref)
+  - Parameter population ([`add_parameters!`](@ref) implementations)
   - Objective sign/multiplier overrides
 
 ## Incremental Interpolation (General PWL Approximation)

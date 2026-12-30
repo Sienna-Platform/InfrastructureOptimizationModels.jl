@@ -7,5 +7,7 @@ Private = false
 ```
 
 ```@docs
+InfrastructureOptimizationModels.ModelBuildStatus
 InfrastructureOptimizationModels.OptimizationModelExportFormat
+InfrastructureOptimizationModels.SOSStatusVariable
 ```

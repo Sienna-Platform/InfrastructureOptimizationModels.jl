@@ -94,7 +94,7 @@ z ≤ x_min·y + x·y_max − x_min·y_max
 ```
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -181,7 +181,7 @@ Add McCormick envelope constraints for the bilinear product z ≈ x·y with per-
 For each (name, t), adds 4 linear inequalities using bounds looked up by name index.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

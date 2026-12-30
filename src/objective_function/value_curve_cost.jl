@@ -228,9 +228,11 @@ function _each_curve_step(
 end
 
 """
-    get_raw_pwl_data(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
+    get_raw_pwl_data(curve::InfrastructureSystems.CostCurve{InfrastructureSystems.PiecewiseIncrementalCurve})
 
-Return `(breakpoints, slopes, unit_system)` read directly from a static cost curve.
+Return `(breakpoints, slopes, unit_system)` read directly from a static
+[`InfrastructureSystems.CostCurve`](@extref) wrapping an
+[`InfrastructureSystems.PiecewiseIncrementalCurve`](@extref).
 """
 function get_raw_pwl_data(curve::IS.CostCurve{IS.PiecewiseIncrementalCurve})
     function_data = IS.get_function_data(IS.get_value_curve(curve))
@@ -245,8 +247,8 @@ end
 Return `(breakpoints, slopes)` of `curve` for component `name` of type `C` at time step `t`,
 on the system base. `units_scaling_multiplier` is the system base power in the power units
 of `curve`.
-A static curve gives the same data at each `t`. A time series curve reads the parameter
-containers.
+A static curve gives the same data at each `t`. A time series curve reads the
+[`ParameterContainer`](@ref)s.
 """
 function get_pwl_data(
     ::AbstractPiecewiseLinearCostSense,
@@ -290,11 +292,11 @@ _has_expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}, data::IS.PiecewiseSt
     IS.is_concave(data)
 
 """
-    validate_pwl_cost_data(sense, data::IS.PiecewiseStepData) -> Bool
+    validate_pwl_cost_data(sense, data::InfrastructureSystems.PiecewiseStepData) -> Bool
 
-Return true when `data` has the curvature that the objective needs: convex for a positive
-objective sign and concave for a negative one. The caller throws the error, because only the
-caller knows the component.
+Return true when `data` (an [`InfrastructureSystems.PiecewiseStepData`](@extref)) has the
+curvature that the objective needs: convex for a positive objective sign and concave for a
+negative one. The caller throws the error, because only the caller knows the component.
 """
 function validate_pwl_cost_data(
     sense::AbstractPiecewiseLinearCostSense,
@@ -363,7 +365,7 @@ Add the delta PWL cost term of `component` for each time step. `V` is the priced
 type and `F` is the formulation type. `units_scaling_multiplier` is the system base power in
 the power units of `curve`.
 A static curve gives a term that does not change between solves. A time series curve reads
-the parameter containers and gives a term that changes between solves.
+the [`ParameterContainer`](@ref)s and gives a term that changes between solves.
 
 The driver reads [`get_pwl_anchor_points`](@ref) and [`get_pwl_offset_multipliers`](@ref)
 once. The offset of the linking row at time step `t` is

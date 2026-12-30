@@ -25,6 +25,15 @@ _bound_index_string(idx::Tuple) =
     string(encode_key_as_string(idx[1]), " at ", join(idx[2:end], ", "))
 _bound_index_string(idx) = string(idx)
 
+"""
+Container tracking the minimum and maximum non-zero magnitudes of constraint coefficients
+and right-hand-side values across an [`AbstractOptimizationModel`](@ref) for numerical
+conditioning checks.
+
+# Fields
+- `coefficient::NumericalBounds`: bounds on constraint matrix coefficients
+- `rhs::NumericalBounds`: bounds on constraint right-hand-side values
+"""
 mutable struct ConstraintBounds
     coefficient::NumericalBounds
     rhs::NumericalBounds
@@ -47,6 +56,13 @@ function update_rhs_bounds(v::ConstraintBounds, constraint::JuMP.ScalarConstrain
     return
 end
 
+"""
+Container tracking the minimum and maximum non-zero magnitudes of variable bounds across an
+[`AbstractOptimizationModel`](@ref) for numerical conditioning checks.
+
+# Fields
+- `bounds::NumericalBounds`: bounds on variable lower and upper limits
+"""
 mutable struct VariableBounds
     bounds::NumericalBounds
     function VariableBounds()

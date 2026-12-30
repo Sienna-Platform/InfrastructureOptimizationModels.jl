@@ -2,7 +2,7 @@
     dual_assigned_later(::Type{<:ConstraintType}) -> Bool
 
 Return `true` for a constraint type whose rows a build pass after the device
-`ModelConstructStage` creates. `add_constraint_dual!` records such a type in
+[`ModelConstructStage`](@ref) creates. [`add_constraint_dual!`](@ref) records such a type in
 `get_deferred_duals(container)` and skips it. The later pass calls `assign_dual_variable!`
 after it adds the rows. `check_optimization_container` errors for a recorded type that no
 pass assigned. The default is `false`, so a requested dual with no constraint container
@@ -10,7 +10,16 @@ still fails in `_validate_keys`.
 """
 dual_assigned_later(::Type{<:ConstraintType}) = false
 
-# Device model
+"""
+Allocate dual containers in `container` for every constraint type listed in `get_duals(model)`.
+
+Dispatches on [`DeviceModel`](@ref), [`AbstractNetworkModel`](@ref), and
+[`ServiceModel`](@ref). For a [`DeviceModel`](@ref), constraint types for which
+[`dual_assigned_later`](@ref) returns `true` are deferred for a later build pass rather than
+allocated immediately. For an [`AbstractNetworkModel`](@ref), duals are assigned for every
+stored constraint key of each constraint type. For each assigned constraint, the dual
+container mirrors the axes (or sparse keys) of the existing constraint container.
+"""
 function add_constraint_dual!(
     container::OptimizationContainer,
     sys::IS.InfrastructureSystemsContainer,

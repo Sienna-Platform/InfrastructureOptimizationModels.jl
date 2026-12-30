@@ -21,15 +21,17 @@ end
 @doc raw"""
 Adds a variable to the optimization model.
 
-Bounds determined from get_variable_lower_bound, get_variable_upper_bound. Binary determined from
-get_variable_binary. Start value determined from get_variable_warm_start_value.
+Bounds are determined from [`get_variable_lower_bound`](@ref) and
+[`get_variable_upper_bound`](@ref). Binary status is determined from
+[`get_variable_binary`](@ref). Start value is determined from
+[`get_variable_warm_start_value`](@ref).
 
 # Arguments
-* container::OptimizationContainer : the optimization container model built in InfrastructureOptimizationModels
-* ::Type{T} : variable type
-* devices::U : vector or iterator of devices
-* ::Type{F} : device formulation
-* relax_binaries::Bool : When true, binary variables are instead continuous in [0, 1]. The default is false.
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `::Type{T}` : variable type
+* `devices::U` : vector or iterator of devices
+* `::Type{F}` : device formulation
+* `relax_binaries::Bool` : When true, binary variables are instead continuous in [0, 1]. The default is false.
 """
 function add_variables!(
     container::OptimizationContainer,
@@ -80,13 +82,13 @@ function add_variables!(
 end
 
 """
-Add variables to the OptimizationContainer for every service of a type and their contributing
-devices.
+Add variables to the [`OptimizationContainer`](@ref) for every service of a type and their
+contributing devices.
 
 Each `(device type, service type)` pair gets its own sparse container keyed on
-`ComponentPairKey{D, U}` and indexed by `(service_name, device_name, time)`, holding every
-service of that type. Keying on the pair keeps devices of different types that share a name,
-and services of different types that share a name, apart.
+[`ComponentPairKey`](@ref)`{D, U}` and indexed by `(service_name, device_name, time)`,
+holding every service of that type. Keying on the pair keeps devices of different types that
+share a name, and services of different types that share a name, apart.
 """
 function add_service_variables!(
     container::OptimizationContainer,

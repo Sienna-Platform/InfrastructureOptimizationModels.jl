@@ -14,7 +14,17 @@
 Abstract type for bound direction. Used to unify upper/lower bound logic.
 """
 abstract type BoundDirection end
+
+"""
+[`BoundDirection`](@ref) singleton representing a lower bound (`lhs >= rhs`), stored with
+constraint meta `"lb"`.
+"""
 struct LowerBound <: BoundDirection end
+
+"""
+[`BoundDirection`](@ref) singleton representing an upper bound (`lhs <= rhs`), stored with
+constraint meta `"ub"`.
+"""
 struct UpperBound <: BoundDirection end
 
 """Meta tag for constraint container ("lb" or "ub")."""
@@ -47,9 +57,9 @@ When `binary_var = 1.0` (default), this is a simple bound constraint.
 When `binary_var` is a JuMP variable, this is a semicontinuous constraint.
 
 # Arguments
-- `dir`: `LowerBound()` or `UpperBound()`
+- `dir`: [`LowerBound`](@ref)`()` or [`UpperBound`](@ref)`()`
 - `jump_model`: the JuMP model
-- `con_container`: constraint container (DenseAxisArray or SparseAxisArray)
+- `con_container`: constraint container (`DenseAxisArray` or `SparseAxisArray`)
 - `name`: component name
 - `t`: time period
 - `variable`: the variable or expression to constrain

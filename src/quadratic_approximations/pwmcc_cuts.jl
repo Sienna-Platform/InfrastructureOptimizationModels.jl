@@ -41,7 +41,7 @@ variables, binary interval selectors, and chord/tangent constraints that cut off
 the interior of the SoS2 relaxation polytope.
 
 # Arguments
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
