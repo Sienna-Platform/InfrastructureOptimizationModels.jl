@@ -77,7 +77,8 @@ flowchart LR
 
 ## Lambda Formulation (Convex Combination)
 
-Used by `CostCurve{PiecewisePointCurve}` and `EnergyInputCurve{PiecewisePointCurve}`.
+Used by point, incremental and average rate curves of a `CostCurve` or an
+`EnergyInputCurve`.
 
 The lambda formulation assigns a weight ``\lambda_i`` to each **breakpoint**. The
 operating point and cost are expressed as a weighted average of the breakpoint values.
@@ -270,6 +271,7 @@ A sense can also override two hooks. Each has a default.
 
 | Function                                | Role                                                         |
 |:--------------------------------------- |:------------------------------------------------------------ |
+| [`add_curve_cost!`](@ref)               | Entry point. Adds the cost curve of each device              |
 | [`add_pwl_cost_term!`](@ref)            | Driver. Adds the cost term of a component for each time step |
 | [`add_pwl_block_constraints!`](@ref)    | Low-level linking and width constraint builder               |
 | [`get_pwl_data`](@ref)                  | Breakpoints and slopes on the system base                    |
@@ -278,8 +280,9 @@ A sense can also override two hooks. Each has a default.
 | [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
 | [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
 
-`add_pwl_cost_term!` takes the component, the priced variable type, the formulation type,
-the curve, and the units scaling multiplier. The domain package computes the multiplier: it
+The entry point is `add_curve_cost!`. It takes the priced variable type, the devices, the
+formulation type, and a function that returns the sense, the curve, and the units scaling
+multiplier of one device. The domain package computes the multiplier: it
 is the system base power in the power units of the curve. A static curve gives a term in
 the invariant objective. A time series curve reads the slope and breakpoint parameters and
 gives a term in the variant objective.

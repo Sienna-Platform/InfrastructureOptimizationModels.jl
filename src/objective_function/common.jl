@@ -60,6 +60,11 @@ _energy_input_cost_expression(::Val{IS.EnergyInputType.FUEL}) = FuelCostExpressi
 _energy_input_cost_expression(::Val{IS.EnergyInputType.HEAT}) = HeatCostExpression
 
 # FuelCostParameter prices fuel only; a time series heat price has no parameter yet.
+_check_time_varying_energy_input_cost(
+    ::IS.InfrastructureSystemsComponent,
+    ::IS.CostCurve,
+) = nothing
+
 function _check_time_varying_energy_input_cost(
     component::IS.InfrastructureSystemsComponent,
     cost_function::IS.EnergyInputCurve,

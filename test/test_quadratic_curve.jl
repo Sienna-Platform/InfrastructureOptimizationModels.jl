@@ -97,57 +97,7 @@ function setup_quadratic_test_container(
 end
 
 @testset "Quadratic Curve Objective Functions" begin
-    @testset "_add_quadraticcurve_variable_term_to_model! adds quadratic cost" begin
-        time_steps = 1:3
-        device = make_mock_thermal("gen1"; base_power = 100.0)
-        container =
-            setup_quadratic_test_container(time_steps, device; resolution = Dates.Hour(1))
-
-        # quadratic=2.0, linear=5.0 per unit
-        # With dt=1.0 (1 hour resolution), final coeffs should be same
-        quadratic_term = 2.0
-        linear_term = 5.0
-
-        InfrastructureOptimizationModels._add_quadraticcurve_variable_term_to_model!(
-            container,
-            TestActivePowerVariable,
-            device,
-            linear_term,
-            quadratic_term,
-            1,  # time period
-        )
-
-        # Verify coefficients (dt=1.0 so same as input)
-        quad_coef = get_objective_quadratic_coefficient(
-            container,
-            TestActivePowerVariable,
-            MockThermalGen,
-            "gen1",
-            1,
-        )
-        lin_coef = get_objective_coefficient(
-            container,
-            TestActivePowerVariable,
-            MockThermalGen,
-            "gen1",
-            1,
-        )
-
-        @test quad_coef ≈ quadratic_term  # dt=1.0
-        @test lin_coef ≈ linear_term  # dt=1.0
-
-        # Other time periods should have zero coefficients
-        for t in 2:3
-            @test get_objective_quadratic_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            ) ≈ 0.0
-            @test get_objective_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            ) ≈ 0.0
-        end
-    end
-
-    @testset "_add_quadraticcurve_variable_term_to_model! with dt scaling" begin
+    @testset "_add_quadraticcurve_variable_cost! with dt scaling" begin
         time_steps = 1:2
         device = make_mock_thermal("gen1"; base_power = 100.0)
         # 30 minute resolution gives dt=0.5
@@ -160,13 +110,13 @@ end
         quadratic_term = 3.0
         linear_term = 7.0
 
-        InfrastructureOptimizationModels._add_quadraticcurve_variable_term_to_model!(
+        InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
             container,
             TestActivePowerVariable,
+            TestQuadraticFormulation,
             device,
             linear_term,
             quadratic_term,
-            1,
         )
 
         quad_coef = get_objective_quadratic_coefficient(
@@ -204,7 +154,7 @@ end
         )
 
         # With 1-hour resolution, dt = 1.0
-        # Coefficients are scaled by dt in _add_quadraticcurve_variable_term_to_model!
+        # Coefficients are scaled by dt in _add_quadraticcurve_variable_cost!
         expected_linear = proportional_term  # Note: actual scaling depends on implementation
         expected_quadratic = quadratic_term
 

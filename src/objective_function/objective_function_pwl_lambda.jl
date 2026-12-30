@@ -141,7 +141,7 @@ function _on_status_source(
 end
 
 """
-    get_on_status(container, ::Type{F}, component, t; on_var_type = OnVariable, commitment_first = false)
+    get_on_status(container, ::Type{F}, component, t; commitment_first = false)
 
 The on status of `component` at step `t` under device formulation `F`:
 
@@ -150,7 +150,7 @@ The on status of `component` at step `t` under device formulation `F`:
     the `OnVariable`), which is committed whenever it is active;
   - otherwise the `OnStatusParameter` value scaled by the component status when the
     container holds that parameter;
-  - otherwise the commitment variable `on_var_type` when the formulation commits the
+  - otherwise the `OnVariable` when the formulation commits the
     component, and the component status when it does not.
 
 This is the precedence of the piecewise linear cost rows. With `commitment_first = true`, a
@@ -165,13 +165,12 @@ function get_on_status(
     ::Type{F},
     component::T,
     t::Int;
-    on_var_type::Type{<:VariableType} = OnVariable,
     commitment_first::Bool = false,
 ) where {F <: AbstractDeviceFormulation, T <: IS.InfrastructureSystemsComponent}
     source = _on_status_source(container, F, component, commitment_first)
     name = get_name(component)
     if source == SOSStatusVariable.VARIABLE
-        return get_variable(container, on_var_type, T)[name, t]
+        return get_variable(container, OnVariable, T)[name, t]
     end
     status = get_component_status(container, T, name, t)
     if source == SOSStatusVariable.PARAMETER

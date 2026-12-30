@@ -11,6 +11,7 @@ A cost rate that changes with the time step. The `get_rate` function of
 [`add_linear_cost!`](@ref) returns it. The rate at step `t` is `read(value) * multiplier`.
 `value` is the value of parameter `P` at `t` times its parameter multiplier. `read` turns it
 into a number, for example one stage of a tuple.
+The rows of `P` must have the device names.
 """
 struct ParameterRate{P <: ParameterType, R}
     multiplier::Float64

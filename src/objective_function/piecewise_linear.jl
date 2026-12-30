@@ -7,10 +7,6 @@ const _PointCurve = Union{
     IS.EnergyInputCurve{IS.PiecewisePointCurve},
 }
 
-_check_point_curve(::IS.CostCurve, component) = nothing
-_check_point_curve(curve::IS.EnergyInputCurve, component) =
-    _check_time_varying_energy_input_cost(component, curve)
-
 # A fuel curve has no `multiplier`: a fuel cost is never negative.
 _point_multiplier(::IS.CostCurve, multiplier::Float64) = multiplier
 _point_multiplier(::IS.EnergyInputCurve, ::Float64) = 1.0
@@ -133,7 +129,7 @@ function _add_curve!(
     scale::Float64,
     multiplier::Float64,
 ) where {U, D, F}
-    _check_point_curve(curve, d)
+    _check_time_varying_energy_input_cost(d, curve)
     data = get_piecewise_pointcurve_per_system_unit(
         IS.get_function_data(IS.get_value_curve(curve)), scale)
     iszero(IS.get_y_coords(data)) && return

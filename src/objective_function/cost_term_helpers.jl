@@ -3,7 +3,6 @@
 # Design principles:
 # - Pass (name::String, ::Type{C}) instead of component::C when that's all we need
 # - Separate quantity computation from cost conversion
-# - Explicit function names (invariant/variant) instead of multiple dispatch
 # - No concrete expression or parameter types - caller passes them
 # - One time step for each call
 

@@ -1,34 +1,3 @@
-# Add quadratic cost term to objective and expression
-function _add_quadraticcurve_variable_term_to_model!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component::V,
-    proportional_term_per_unit::Float64,
-    quadratic_term_per_unit::Float64,
-    time_period::Int,
-    ::Type{E} = FuelCostExpression,
-) where {T <: VariableType, V <: IS.InfrastructureSystemsComponent, E <: CostExpressions}
-    dt = get_resolution_in_hours(container)
-    name = get_name(component)
-    var = get_variable(container, T, V)[name, time_period]
-
-    if abs(quadratic_term_per_unit) >= eps()
-        @debug "$name Quadratic Variable Cost" _group = LOG_GROUP_COST_FUNCTIONS name
-        q_cost =
-            (var .^ 2 * quadratic_term_per_unit + var * proportional_term_per_unit) * dt
-        add_to_objective_invariant_expression!(container, q_cost)
-        # add_cost_to_expression! handles ConstituentCostExpression -> ProductionCostExpression
-        # propagation via _propagate_to_production_cost!.
-        add_cost_to_expression!(
-            container, E, q_cost, V, name, time_period)
-    else
-        add_cost_term_invariant!(
-            container, var, proportional_term_per_unit * dt,
-            E, V, name, time_period)
-    end
-    return
-end
-
 # `PowerAboveMinimumVariable` has no quadratic cost: the term would need
 # `(P_min_t * on_t + p_t)^2`.
 _check_quadratic_term(::Type{<:VariableType}, ::String, ::Float64) = nothing
@@ -48,34 +17,42 @@ function _check_quadratic_term(
 end
 
 # The terms are those of the device curve, which the monotonicity check reads. `multiplier`
-# gives them the objective sign.
+# gives them the objective sign. A zero quadratic term leaves a linear cost.
 function _add_quadraticcurve_variable_cost!(
     container::OptimizationContainer,
     ::Type{T},
     ::Type{U},
-    component::IS.InfrastructureSystemsComponent,
+    component::V,
     proportional_term_per_unit::Float64,
     quadratic_term_per_unit::Float64,
     ::Type{E} = FuelCostExpression;
     multiplier::Float64 = 1.0,
-) where {T <: VariableType, U <: AbstractDeviceFormulation, E <: CostExpressions}
+) where {
+    T <: VariableType,
+    U <: AbstractDeviceFormulation,
+    V <: IS.InfrastructureSystemsComponent,
+    E <: CostExpressions,
+}
+    name = get_name(component)
     bounds = get_variable_cost_bounds(T, component, U)
-    _check_quadratic_monotonicity(get_name(component),
-        quadratic_term_per_unit,
-        proportional_term_per_unit,
-        bounds.min,
-        bounds.max,
-    )
+    _check_quadratic_monotonicity(
+        name, quadratic_term_per_unit, proportional_term_per_unit, bounds.min, bounds.max)
+    dt = get_resolution_in_hours(container)
+    linear_rate = multiplier * proportional_term_per_unit * dt
+    if abs(quadratic_term_per_unit) < eps()
+        _add_output_rate!(linear_rate, container, T, component, U, E)
+        return
+    end
+    quadratic_rate = multiplier * quadratic_term_per_unit * dt
+    variable = get_variable(container, T, V)
     for t in get_time_steps(container)
-        _add_quadraticcurve_variable_term_to_model!(
-            container,
-            T,
-            component,
-            multiplier * proportional_term_per_unit,
-            multiplier * quadratic_term_per_unit,
-            t,
-            E,
-        )
+        power = variable[name, t]
+        cost = JuMP.QuadExpr()
+        JuMP.add_to_expression!(cost, quadratic_rate, power, power)
+        JuMP.add_to_expression!(cost, linear_rate, power)
+        add_to_objective_invariant_expression!(container, cost)
+        # Also propagates to `ProductionCostExpression`.
+        add_cost_to_expression!(container, E, cost, V, name, t)
     end
     return
 end
@@ -97,74 +74,27 @@ function _check_quadratic_monotonicity(
     return
 end
 
-function _add_curve!(
-    ::AbstractDirectCostSense,
-    curve::IS.CostCurve{IS.QuadraticCurve},
+function _add_power_cost!(
+    data::IS.QuadraticFunctionData,
     container::OptimizationContainer,
     ::Type{U},
     d,
     ::Type{F},
     scale::Float64,
-    multiplier::Float64,
-) where {U, F}
-    data = IS.get_function_data(IS.get_value_curve(curve))
-    _check_quadratic_term(U, get_name(d), IS.get_quadratic_term(data))
-    proportional =
-        get_proportional_cost_per_system_unit(IS.get_proportional_term(data), scale)
+    price::Float64,
+    ::Type{E},
+) where {U, F, E}
+    quadratic_term = IS.get_quadratic_term(data)
+    _check_quadratic_term(U, get_name(d), quadratic_term)
     _add_quadraticcurve_variable_cost!(
         container,
         U,
         F,
         d,
-        proportional,
-        get_quadratic_cost_per_system_unit(IS.get_quadratic_term(data), scale);
-        multiplier = multiplier,
+        get_proportional_cost_per_system_unit(IS.get_proportional_term(data), scale),
+        get_quadratic_cost_per_system_unit(quadratic_term, scale),
+        E;
+        multiplier = price,
     )
-    _add_below_minimum_cost!(
-        container, U, d, F,
-        proportional * multiplier * get_resolution_in_hours(container),
-        FuelCostExpression)
-    return
-end
-
-# A fuel curve has no `multiplier`: a fuel cost is never negative.
-function _add_curve!(
-    sense::AbstractDirectCostSense,
-    curve::IS.EnergyInputCurve{IS.QuadraticCurve},
-    container::OptimizationContainer,
-    ::Type{U},
-    d,
-    ::Type{F},
-    scale::Float64,
-    ::Float64,
-) where {U, F}
-    data = IS.get_function_data(IS.get_value_curve(curve))
-    _check_quadratic_term(U, get_name(d), IS.get_quadratic_term(data))
-    _add_input_at_zero_cost!(sense, curve, container, d, F)
-    _check_time_varying_energy_input_cost(d, curve)
-    # A time series price applies to the consumption expression, which holds both terms.
-    if IS.is_time_series_backed(curve)
-        add_linear_cost!(
-            _ -> ParameterRate(FuelCostParameter, 1.0), container,
-            FuelConsumptionExpression, [d], F, FuelCostExpression)
-        return
-    end
-    price = IS.get_energy_input_cost(curve)
-    proportional =
-        get_proportional_cost_per_system_unit(IS.get_proportional_term(data), scale) *
-        price
-    cost_expression = energy_input_cost_expression(curve)
-    _add_quadraticcurve_variable_cost!(
-        container,
-        U,
-        F,
-        d,
-        proportional,
-        get_quadratic_cost_per_system_unit(IS.get_quadratic_term(data), scale) * price,
-        cost_expression,
-    )
-    _add_below_minimum_cost!(
-        container, U, d, F, proportional * get_resolution_in_hours(container),
-        cost_expression)
     return
 end

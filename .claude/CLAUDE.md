@@ -145,7 +145,7 @@ The export list in the main module file (`src/InfrastructureOptimizationModels.j
 ## Time-Varying MarketBidCost (cross-repo)
 
 Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
-`start_up_shut_down.jl`, and parameter-update logic. Summary; see `InfrastructureSystems.jl/.claude/CLAUDE.md`
+`curve_cost.jl`, `linear_cost.jl`, and parameter-update logic. Summary; see `InfrastructureSystems.jl/.claude/CLAUDE.md`
 → "Time-Varying Cost Curve Type Hierarchy" for the full IS type tree.
 
 - IS provides parallel static and time-series-backed cost-curve hierarchies sharing abstract

@@ -196,27 +196,14 @@ function _add_input_at_zero_cost!(
     rate = constant * get_resolution_in_hours(container)
     status = get_on_status_row(container, F, d; commitment_first = true)
     name = get_name(d)
-    _book_status_input!(
-        container, status, rate, energy_input_consumption_expression(curve), D, name)
+    _add_status_input!(
+        _cost_entries(container, energy_input_consumption_expression(curve), D), name,
+        get_time_steps(container), status, fill(rate, length(status)))
     IS.is_time_series_backed(curve) && return
     _add_status_cost!(
         container, status,
         fill(rate * IS.get_energy_input_cost(curve), length(status)),
         energy_input_cost_expression(curve), D, name)
-    return
-end
-
-function _book_status_input!(
-    container::OptimizationContainer,
-    status::Vector,
-    rate::Float64,
-    ::Type{E},
-    ::Type{D},
-    name::String,
-) where {E <: ExpressionType, D}
-    for (t, on) in zip(get_time_steps(container), status)
-        add_cost_term_to_expression!(container, on, rate, E, D, name, t)
-    end
     return
 end
 
@@ -343,15 +330,15 @@ function _add_below_minimum_input!(
 ) where {F}
     minimum_output = get_pwl_anchor_points(container, d, PowerAboveMinimumVariable)
     status = get_on_status_row(container, F, d; commitment_first = true)
-    _add_input_row!(
-        entries, get_name(d), get_time_steps(container), status, rate .* minimum_output)
+    _add_status_input!(
+        (entries,), get_name(d), get_time_steps(container), status, rate .* minimum_output)
     return
 end
 
 # Function barriers: the containers give the arrays with abstract types.
-function _add_input_row!(entries, name::String, time_steps, quantities, rates)
-    for (t, quantity, rate) in zip(time_steps, quantities, rates)
-        JuMP.add_to_expression!(entries[name, t], rate, quantity)
+function _add_status_input!(entries::Tuple, name::String, time_steps, status, rates)
+    for (t, on, rate) in zip(time_steps, status, rates)
+        _add_rate_to_entries!(entries, rate, on, name, t)
     end
     return
 end
