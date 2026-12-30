@@ -184,7 +184,7 @@ end
         add_curve_parameters!(container, MockCostSense(), key_type, ["gen1"]; meta = "svc")
     for (P, parameter) in
         ((MockCostBreakpointParameter, breakpoints), (MockCostSlopeParameter, slopes))
-        IOM.set_parameter_row!(container, P, parameter, 1, curves, 1.0)
+        IOM.set_parameter_rows!(_ -> curves => 1.0, container, P, parameter, ["gen1"])
     end
     get_curve =
         _ -> IOM.CurveCost(
@@ -200,8 +200,10 @@ end
 
     IOM.cost_function_unsynch(container)
     curves = fill(IS.PiecewiseStepData([0.0, 40.0, 50.0], [1.0, 2.0]), 2)
-    IOM.set_parameter_row!(container, MockCostBreakpointParameter, breakpoints, 1, curves)
-    IOM.set_parameter_row!(container, MockCostSlopeParameter, slopes, 1, curves)
+    IOM.set_parameter_rows!(
+        _ -> curves, container, MockCostBreakpointParameter, breakpoints, ["gen1"])
+    IOM.set_parameter_rows!(
+        _ -> curves, container, MockCostSlopeParameter, slopes, ["gen1"])
     IOM.update_curve_cost!(get_curve, container, TestCostVariable, [device], service)
     widths = IOM.get_constraint(container, PrefixedWidthConstraint, MockThermalGen)
     for t in time_steps
@@ -251,10 +253,11 @@ pump_curve(::Val{:static}) = IOM.CurveCost(
     0.0,
 )
 
-function write_pump_window!(container, curves, multiplier...)
+function write_pump_window!(container, row)
     for P in (MockBenefitBreakpointParameter, MockBenefitSlopeParameter)
         parameter = IOM.get_parameter(container, P, MockBidPump)
-        IOM.set_parameter_row!(container, P, parameter, 1, curves, multiplier...)
+        IOM.set_parameter_rows!(
+            _ -> row, container, P, parameter, [1])
     end
     return
 end
@@ -274,7 +277,7 @@ function build_pump_bids(curves)
     add_test_expression!(
         container, IOM.ProductionCostExpression, MockBidPump, names, time_steps)
     add_curve_parameters!(container, MockBenefitSense(), MockBidPump, ["series"])
-    write_pump_window!(container, curves, 2.0)
+    write_pump_window!(container, curves => 2.0)
     IOM.add_curve_cost!(
         pump_curve, container, IOM.PowerAboveMinimumVariable, pumps, TestCurveCommitment)
     finish_objective!(container)

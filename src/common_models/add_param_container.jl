@@ -50,24 +50,40 @@ function add_time_series_parameter_container!(
 end
 
 """
-Write row `i` of `parameter`, a parameter of type `P`. `values` is one number for all time
-steps, or one value for each time step. Each value goes through `unwrap_for_param`.
-`multiplier` fills the same row of the multiplier array. Without it the multipliers stay.
+    set_parameter_rows!(get_row, container, P, parameter, items::Vector)
+
+Write one row of `parameter`, a parameter of type `P`, for each item: row `i` for
+`items[i]`. `get_row(item)` returns `values` or `values => multiplier`. `values` is one
+number for all time steps, or one value for each time step. Each value goes through
+`unwrap_for_param`. `multiplier` fills the same row of the multiplier array. Without it the
+multipliers stay.
 """
-function set_parameter_row!(
+function set_parameter_rows!(
+    get_row::G,
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    items::Vector,
+) where {G, P <: ParameterType}
+    for (i, item) in enumerate(items)
+        _set_parameter_row!(container, P, parameter, i, get_row(item))
+    end
+    return
+end
+
+function _set_parameter_row!(
     container::OptimizationContainer,
     ::Type{P},
     parameter::ParameterContainer,
     i::Int,
-    values,
-    multiplier::Float64,
+    row::Pair,
 ) where {P <: ParameterType}
-    set_parameter_row!(container, P, parameter, i, values)
-    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
+    _set_parameter_row!(container, P, parameter, i, first(row))
+    _set_multiplier_at!(get_multiplier_array_data(parameter), last(row), i)
     return
 end
 
-function set_parameter_row!(
+function _set_parameter_row!(
     container::OptimizationContainer,
     ::Type{P},
     parameter::ParameterContainer,

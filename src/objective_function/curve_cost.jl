@@ -327,8 +327,8 @@ Call `cost_function_unsynch` first: it removes the terms of the last update.
 
 ```julia
 IOM.cost_function_unsynch(container)
-set_parameter_row!(container, PumpSlope, slopes, 1, new_curves)
-set_parameter_row!(container, PumpBreakpoint, breakpoints, 1, new_curves)
+set_parameter_rows!(_ -> new_curves, container, PumpSlope, slopes, pumps)
+set_parameter_rows!(_ -> new_curves, container, PumpBreakpoint, breakpoints, pumps)
 update_curve_cost!(get_curve, container, PumpFlow, pumps, PumpDispatch)
 IOM.update_objective_function!(container)
 IOM.set_synchronized_status!(IOM.get_objective_expression(container), true)

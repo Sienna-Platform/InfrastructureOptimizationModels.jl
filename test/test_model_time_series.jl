@@ -955,9 +955,8 @@ struct MockSourceParameter <: IOM.VariableValueParameter end
         source = IOM.add_variable_value_parameter_container!(
             container, MockSourceParameter, IS.TestComponent,
             IOM.VariableKey(MockVoltageVariable, IS.TestComponent), ["a", "b"], 1:24)
-        IOM.set_parameter_row!(container, MockSourceParameter, source, 1, 4.0, 1.0)
-        IOM.set_parameter_row!(
-            container, MockSourceParameter, source, 2, collect(1.0:24.0), -1.0)
+        rows = [4.0 => 1.0, collect(1.0:24.0) => -1.0]
+        IOM.set_parameter_rows!(identity, container, MockSourceParameter, source, rows)
         values = IOM.get_parameter_array(source)
         @test IOM.jump_value.(values["a", :].data) == fill(4.0, 24)
         @test IOM.jump_value.(values["b", :].data) == 1.0:24.0

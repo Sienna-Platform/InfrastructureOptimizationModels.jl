@@ -288,7 +288,7 @@ export get_mappable_series_names, get_series_owners
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
 export reset_optimization_model!, rebuild_model!, update_model_parameters!
-export set_parameter_row!, add_time_series_parameters!
+export set_parameter_rows!, add_time_series_parameters!
 export read_model_window!, get_value_before_window, get_model_windows
 export ModelSeries, get_owner, get_metadata, get_max_tranches
 export find_series, find_stored_series, find_series_by_key, require_series
