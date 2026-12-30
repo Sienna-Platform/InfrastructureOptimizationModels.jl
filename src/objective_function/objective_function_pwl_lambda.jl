@@ -50,23 +50,18 @@ Normalization constraint for PWL cost: sum of delta variables equals the on stat
 struct PiecewiseLinearCostNormalizationConstraint <: ConstraintType end
 
 """
-Trait function: does device formulation `V` commit the unit (on/off variables)?
-Defaults to `false`; thermal unit commitment formulations return `true`.
-Downstream packages extend it as `IOM.uses_commitment_formulation`.
+Whether a component of type `T` has on/off variables under the formulation `F`.
 """
-uses_commitment_formulation(::Type{<:AbstractDeviceFormulation}) = false
-
-"""
-Trait function: does device type `T` use commitment (on/off) variables?
-Defaults to `false`; POM specializes for thermal and hydro device types.
-"""
-uses_commitment_variables(::Type{<:IS.InfrastructureSystemsComponent}) = false
+uses_commitment_variables(
+    ::Type{<:IS.InfrastructureSystemsComponent},
+    ::Type{<:AbstractDeviceFormulation},
+) = false
 
 function _sos_status(
     ::Type{T},
     ::Type{V},
 ) where {T <: IS.InfrastructureSystemsComponent, V <: AbstractDeviceFormulation}
-    if uses_commitment_variables(T) && uses_commitment_formulation(V)
+    if uses_commitment_variables(T, V)
         return SOSStatusVariable.VARIABLE
     end
     return SOSStatusVariable.NO_VARIABLE

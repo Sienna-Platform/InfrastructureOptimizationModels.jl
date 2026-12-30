@@ -13,8 +13,7 @@ struct TestCurveCommitment <: IOM.AbstractDeviceFormulation end
 struct MockNoInputAtZero <: IOM.AbstractDirectCostSense end
 IOM.prices_input_at_zero(::MockNoInputAtZero) = false
 
-IOM.uses_commitment_variables(::Type{MockCurveGen}) = true
-IOM.uses_commitment_formulation(::Type{TestCurveCommitment}) = true
+IOM.uses_commitment_variables(::Type{MockCurveGen}, ::Type{TestCurveCommitment}) = true
 IOM.get_pwl_anchor_points(
     container::IOM.OptimizationContainer,
     ::MockCurveGen,

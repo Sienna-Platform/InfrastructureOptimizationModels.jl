@@ -181,7 +181,10 @@ struct MockAlwaysOnGen <: AbstractMockGenerator
     name::String
 end
 get_name(g::MockAlwaysOnGen) = g.name
-IOM.uses_commitment_variables(::Type{MockAlwaysOnGen}) = true
+IOM.uses_commitment_variables(
+    ::Type{MockAlwaysOnGen},
+    ::Type{<:IOM.AbstractDeviceFormulation},
+) = true
 IOM.skip_proportional_cost(::MockAlwaysOnGen) = true
 IOM.get_pwl_anchor_points(
     container::IOM.OptimizationContainer,
@@ -223,16 +226,15 @@ struct MockPlainGen <: AbstractMockGenerator end
 struct MockCommitFormulation <: IOM.AbstractDeviceFormulation end
 struct MockNoCommitFormulation <: IOM.AbstractDeviceFormulation end
 struct MockThermalCommitFormulation <: IOM.AbstractDeviceFormulation end
-IOM.uses_commitment_variables(::Type{MockCommitGen}) = true
-IOM.uses_commitment_formulation(::Type{MockCommitFormulation}) = true
-IOM.uses_commitment_formulation(::Type{MockThermalCommitFormulation}) = true
+const MockCommits = Union{MockCommitFormulation, MockThermalCommitFormulation}
+IOM.uses_commitment_variables(::Type{MockCommitGen}, ::Type{<:MockCommits}) = true
 
 # A named generator whose type uses commitment variables.
 struct MockCommittedGen <: AbstractMockGenerator
     name::String
 end
 get_name(g::MockCommittedGen) = g.name
-IOM.uses_commitment_variables(::Type{MockCommittedGen}) = true
+IOM.uses_commitment_variables(::Type{MockCommittedGen}, ::Type{<:MockCommits}) = true
 
 @testset "_sos_status commitment traits" begin
     @test IOM._sos_status(MockCommitGen, MockCommitFormulation) ==
