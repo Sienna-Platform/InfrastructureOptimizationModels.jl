@@ -379,6 +379,11 @@ export get_slope_parameter,
     get_pwl_anchor_points,
     get_pwl_offset_multipliers,
     has_pwl_offset,
+    pwl_offset_kind,
+    PWLOffsetKind,
+    NoPWLOffset,
+    ConstantPWLOffset,
+    OnVariablePWLOffset,
     get_cost_expressions
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,

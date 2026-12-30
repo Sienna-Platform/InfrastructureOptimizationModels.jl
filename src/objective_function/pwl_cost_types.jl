@@ -152,32 +152,30 @@ function _default_anchor_points(
 end
 
 """
-    get_pwl_offset_multipliers(container, component, ::Type{V}, ::Type{F}) -> Vector
-
-Extension point: the multiplier of the offset of the linking row of `component`, for each
-time step. A multiplier is a `Float64` or a `JuMP.VariableRef`. A zero multiplier gives a
-row with no offset at that time step.
+How the link row of a curve of blocks holds the start of the curve. See
+[`pwl_offset_kind`](@ref).
 """
-function get_pwl_offset_multipliers(
-    ::OptimizationContainer,
-    component::IS.InfrastructureSystemsComponent,
-    ::Type{V},
-    ::Type{F},
-) where {
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    error(
-        "`get_pwl_offset_multipliers` not implemented for component $(typeof(component)), \
-        variable $V, formulation $F. Implement it in the downstream package (e.g. POM).",
-    )
-end
+abstract type PWLOffsetKind end
+"The link row has no offset: the curve starts at the anchor point."
+struct NoPWLOffset <: PWLOffsetKind end
+"The offset is the first breakpoint. An `OnStatusParameter` can switch it off."
+struct ConstantPWLOffset <: PWLOffsetKind end
+"The offset is the first breakpoint times the `OnVariable`."
+struct OnVariablePWLOffset <: PWLOffsetKind end
+
+"""
+    pwl_offset_kind(::Type{C}, ::Type{V}, ::Type{F}) -> PWLOffsetKind
+
+Extension point: the offset of the link row for the component type `C`, the priced variable
+`V` and the formulation `F`. It is [`NoPWLOffset`](@ref) if a library does not add a method.
+"""
+pwl_offset_kind(::Type, ::Type{<:VariableType}, ::Type) = NoPWLOffset()
 
 """
     has_pwl_offset(::Type{C}, ::Type{V}, ::Type{F}) -> Bool
 
-Extension point: true when the linking row carries the start of the curve as an offset.
-When it is false, the curve must start at the anchor point of each time step; see
+True when the link row carries the start of the curve as an offset. When it is false, the
+curve must start at the anchor point of each time step; see
 [`get_pwl_anchor_points`](@ref).
 """
 function has_pwl_offset(
@@ -189,10 +187,109 @@ function has_pwl_offset(
     V <: VariableType,
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
-    error(
-        "`has_pwl_offset` not implemented for component $C, variable $V, formulation $F. \
-        Implement it in the downstream package (e.g. POM).",
+    return _has_pwl_offset(pwl_offset_kind(C, V, F))
+end
+
+_has_pwl_offset(::PWLOffsetKind) = true
+_has_pwl_offset(::NoPWLOffset) = false
+
+"""
+    get_pwl_offset_multipliers(container, component, ::Type{V}, ::Type{F}) -> Vector
+
+Multiplier of the offset of the link row, for each time step: the `OnVariable` of the
+component, its `OnStatusParameter`, ones for a constant offset, or zeros for a row with no
+offset. The multiplier is zero at the steps where the component status is inactive. The
+build and the offset update read it, so they cannot disagree.
+"""
+function get_pwl_offset_multipliers(
+    container::OptimizationContainer,
+    component::C,
+    ::Type{V},
+    ::Type{F},
+) where {
+    C <: IS.InfrastructureSystemsComponent,
+    V <: VariableType,
+    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
+}
+    return _apply_component_statuses(
+        _kind_multipliers(pwl_offset_kind(C, V, F), container, component),
+        get_component_statuses(container, C),
+        get_name(component),
+        get_time_steps(container),
     )
+end
+
+_apply_component_statuses(
+    multipliers::Vector,
+    ::AllComponentsActive,
+    ::String,
+    ::UnitRange{Int},
+) = multipliers
+
+function _apply_component_statuses(
+    multipliers::Vector,
+    statuses::ComponentStatusArray,
+    name::String,
+    time_steps::UnitRange{Int},
+)
+    return [
+        get_component_status(statuses, name, t) * multipliers[i] for
+        (i, t) in enumerate(time_steps)
+    ]
+end
+
+function _kind_multipliers(
+    ::NoPWLOffset,
+    container::OptimizationContainer,
+    ::IS.InfrastructureSystemsComponent,
+)
+    return zeros(length(get_time_steps(container)))
+end
+
+function _kind_multipliers(
+    ::ConstantPWLOffset,
+    container::OptimizationContainer,
+    component::C,
+) where {C <: IS.InfrastructureSystemsComponent}
+    time_steps = get_time_steps(container)
+    # An OnStatusParameter (for example from a feedforward) can switch the component off. A
+    # component that is not in its axis is always on.
+    if !has_container_key(container, OnStatusParameter, C)
+        return ones(length(time_steps))
+    end
+    return _pwl_offset_multipliers(
+        get_parameter_array(container, OnStatusParameter, C),
+        get_name(component),
+        time_steps,
+    )
+end
+
+function _kind_multipliers(
+    ::OnVariablePWLOffset,
+    container::OptimizationContainer,
+    component::C,
+) where {C <: IS.InfrastructureSystemsComponent}
+    # A component that is not in the axis of the OnVariable is always on.
+    return _pwl_offset_multipliers(
+        get_variable(container, OnVariable, C),
+        get_name(component),
+        get_time_steps(container),
+    )
+end
+# Function barrier: the container gives `status` with an abstract type.
+function _pwl_offset_multipliers(
+    status::DenseAxisArray{M, 2},
+    name::String,
+    time_steps::UnitRange{Int},
+) where {M <: JuMPOrFloat}
+    if !(name in axes(status, 1))
+        return ones(length(time_steps))
+    end
+    multipliers = Vector{M}(undef, length(time_steps))
+    for (i, t) in enumerate(time_steps)
+        multipliers[i] = status[name, t]
+    end
+    return multipliers
 end
 
 """

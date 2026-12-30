@@ -148,15 +148,16 @@
         @test MOCK_PWL_HOOK_CALLS[:offset_multipliers] == 1
     end
 
-    @testset "hook defaults throw" begin
+    @testset "hook defaults" begin
         container, _ = setup_pwl_driver_container("g1"; steps = 1)
         component = MockComponentType()
         @test IOM.get_pwl_anchor_points(container, component, TestVariableType) == [0.0]
         @test_throws "not implemented" IOM.get_pwl_anchor_points(
             container, component, IOM.PowerAboveMinimumVariable)
-        @test_throws "not implemented" IOM.get_pwl_offset_multipliers(
-            container, component, TestVariableType, TestDeviceFormulation)
-        @test_throws "not implemented" IOM.has_pwl_offset(
+        @test IOM.get_pwl_offset_multipliers(
+            container, make_mock_thermal("g1"), TestVariableType,
+            TestDeviceFormulation) == [0.0]
+        @test !IOM.has_pwl_offset(
             MockComponentType, TestVariableType, TestDeviceFormulation)
     end
 
