@@ -41,8 +41,12 @@ end
 Add the cost curve of each device on its variable `U`: the variables, the rows, the objective
 terms and the cost expressions. `get_curve(device)` returns a [`CurveCost`](@ref).
 
-A curve can be linear, quadratic, piecewise points or piecewise blocks, constant or from a
-time series. The function also adds the VOM cost, the input at zero output of an
+A curve can be linear, quadratic, piecewise points or piecewise blocks. Only two things can
+come from a time series: curves of blocks, and the price of an `EnergyInputCurve`.
+The constant term of a linear or quadratic `CostCurve` is not added. Price it with
+[`add_linear_cost!`](@ref) on the status variable.
+
+The function also adds the VOM cost, the input at zero output of an
 `EnergyInputCurve` and, for `PowerAboveMinimumVariable`, the cost of the output below the
 minimum (see [`get_pwl_anchor_points`](@ref)).
 
@@ -458,7 +462,10 @@ expressions and the variant objective. Use it for a model that is solved again a
 again. `get_curve`, `U`, `devices` and `F` are those of the build. A curve that is not from
 a time series does not change.
 
-Call `cost_function_unsynch` first: it removes the terms of the last update.
+Call `cost_function_unsynch` first: it removes all variant terms. This function writes only
+the curves of blocks. Call [`add_linear_cost!`](@ref) again for each device with a
+[`ParameterRate`](@ref). For a fuel price series, call it on `FuelConsumptionExpression`
+with `ParameterRate(FuelCostParameter, 1.0)`.
 
 # Example
 

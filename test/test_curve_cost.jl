@@ -20,24 +20,6 @@ IOM.get_pwl_anchor_points(
     ::Type{IOM.PowerAboveMinimumVariable},
 ) = fill(0.2, length(IOM.get_time_steps(container)))
 
-# Blocks: the curve starts at zero output, so the link row has no offset.
-IOM.has_pwl_offset(
-    ::Type{MockCurveGen},
-    ::Type{IOM.ActivePowerVariable},
-    ::Type{TestCurveCommitment},
-) = false
-IOM.get_pwl_anchor_points(
-    container::IOM.OptimizationContainer,
-    ::MockCurveGen,
-    ::Type{IOM.ActivePowerVariable},
-) = zeros(length(IOM.get_time_steps(container)))
-IOM.get_pwl_offset_multipliers(
-    container::IOM.OptimizationContainer,
-    ::MockCurveGen,
-    ::Type{IOM.ActivePowerVariable},
-    ::Type{TestCurveCommitment},
-) = zeros(length(IOM.get_time_steps(container)))
-
 # A container with the variable `U`, the on variable and the expressions of `device`.
 function setup_curve_container(device, ::Type{U}; expressions) where {U}
     time_steps = 1:2
@@ -759,11 +741,16 @@ end
     @test (@test_logs IOM.get_point_data("g", points)) == expected
 end
 
-@testset "add_curve_cost!: linear incremental and average rates are an error" begin
+@testset "add_curve_cost!: a curve with no cost form is an error" begin
     device = MockCurveGen("g")
     for value_curve in
         (IS.IncrementalCurve(IS.LinearFunctionData(1.0, 2.0), 0.0),
-        IS.AverageRateCurve(IS.LinearFunctionData(1.0, 2.0), 0.0))
+        IS.AverageRateCurve(IS.LinearFunctionData(1.0, 2.0), 0.0),
+        IS.TimeSeriesLinearCurve(series_key(IS.LinearFunctionData)),
+        IS.TimeSeriesQuadraticCurve(series_key(IS.QuadraticFunctionData)),
+        IS.TimeSeriesPiecewisePointCurve(series_key(IS.PiecewiseLinearData)),
+        IS.TimeSeriesPiecewiseIncrementalCurve(
+            series_key(IS.PiecewiseStepData), nothing))
         for curve in (
             IS.CostCurve(value_curve, IS.SystemBaseUnit()),
             IS.EnergyInputCurve(
@@ -772,7 +759,7 @@ end
         )
             container = setup_curve_container(
                 device, IOM.ActivePowerVariable; expressions = (IOM.FuelCostExpression,))
-            @test_throws "cost curve of g gives linear" add_mock_curve!(
+            @test_throws "cost curve of g has no cost form" add_mock_curve!(
                 container, IOM.ActivePowerVariable, device, curve, IOM.DirectCostSense(),
                 0.0)
         end

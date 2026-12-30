@@ -236,12 +236,7 @@ end
 
 function _add_curve!(
     ::AbstractDirectCostSense,
-    ::Union{
-        IS.CostCurve{IS.IncrementalCurve{IS.LinearFunctionData}},
-        IS.CostCurve{IS.AverageRateCurve{IS.LinearFunctionData}},
-        IS.EnergyInputCurve{IS.IncrementalCurve{IS.LinearFunctionData}},
-        IS.EnergyInputCurve{IS.AverageRateCurve{IS.LinearFunctionData}},
-    },
+    curve::IS.ProductionVariableCostCurve,
     ::OptimizationContainer,
     ::Type,
     d,
@@ -251,8 +246,11 @@ function _add_curve!(
 )
     throw(
         IS.ConflictingInputsError(
-            "The cost curve of $(get_name(d)) gives linear incremental or average rates. \
-            Use a QuadraticCurve, or a piecewise curve.",
+            "The cost curve of $(get_name(d)) has no cost form: \
+            $(typeof(IS.get_value_curve(curve))). Linear, quadratic, points, piecewise \
+            incremental rate and piecewise average rate curves have a cost form. A time \
+            series has a cost form only for the price of an EnergyInputCurve or for the \
+            blocks of an offer.",
         ),
     )
 end

@@ -26,7 +26,12 @@ function add_cost_to_expression!(
 end
 
 # TODO export this.
-# set to -1.0 for loads in POM
+"""
+    objective_function_multiplier(U, F)
+
+The sign of the cost of the variable `U` in the formulation `F`. The caller passes this value
+as `multiplier` to [`add_curve_cost!`](@ref).
+"""
 objective_function_multiplier(::Type{<:VariableType}, ::Type{<:AbstractDeviceFormulation}) =
     1.0
 

@@ -220,10 +220,13 @@ In a rolling-horizon simulation:
 
  1. New time series data arrives (e.g., updated market prices).
  2. Parameter containers are updated with fresh slope and breakpoint values.
- 3. `cost_function_unsynch` removes the variant terms of the last update.
- 4. [`update_curve_cost!`](@ref) writes the block widths, the offsets of the link rows, the
-    cost expressions and the variant objective.
- 5. The model is re-solved with the updated objective.
+ 3. `cost_function_unsynch` removes all variant terms.
+ 4. [`update_curve_cost!`](@ref) writes only the curves of blocks: the block widths, the
+    offsets of the link rows, the cost expressions and the variant objective.
+ 5. Call [`add_linear_cost!`](@ref) again for each device with a [`ParameterRate`](@ref).
+    For a fuel price series, call it on `FuelConsumptionExpression` with
+    `ParameterRate(FuelCostParameter, 1.0)`.
+ 6. The model is re-solved with the updated objective.
 
 ## Time-Varying Proportional Costs
 

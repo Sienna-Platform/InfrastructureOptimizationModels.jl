@@ -366,7 +366,7 @@ flowchart TB
         A2["Validate cost data and implement\nthe offset hooks of the device"]
         A3["Populate parameter containers\n(slopes, breakpoints per time step)"]
         A4["Define the cost senses\nfor each device type"]
-        A5["Override objective_function_multiplier\n(e.g., -1 for loads)"]
+        A5["Pass multiplier to add_curve_cost!\n(for example -1 for loads)"]
     end
 
     subgraph IOM ["IOM (InfrastructureOptimizationModels)"]
