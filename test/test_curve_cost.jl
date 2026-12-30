@@ -582,15 +582,37 @@ end
 end
 
 @testset "add_curve_to_expression!: no quadratic input above the minimum" begin
-    # A zero quadratic term is an error too.
-    for quadratic in (1.0, 0.0)
-        container = setup_input_container(["g"], IOM.PowerAboveMinimumVariable)
-        curves = ["g" => input_cost(IS.QuadraticFunctionData(quadratic, 2.0, 0.0))]
-        @test_throws IS.ConflictingInputsError add_inputs!(
-            container, IOM.PowerAboveMinimumVariable, curves)
-        @test_throws "g has a quadratic input curve" add_inputs!(
-            container, IOM.PowerAboveMinimumVariable, curves)
+    above = IOM.PowerAboveMinimumVariable
+    container = setup_input_container(["g"], above)
+    curves = ["g" => input_cost(IS.QuadraticFunctionData(1.0, 2.0, 0.0))]
+    @test_throws IS.ConflictingInputsError add_inputs!(container, above, curves)
+    @test_throws "g has a quadratic input curve" add_inputs!(container, above, curves)
+
+    # A zero quadratic term gives the values of the linear curve. The cost curve warns.
+    linear = setup_input_container(["g"], above)
+    add_inputs!(linear, above, ["g" => input_cost(IS.LinearFunctionData(5.0, 3.0))])
+    zero_term = setup_input_container(["g"], above)
+    @test_logs add_inputs!(
+        zero_term, above, ["g" => input_cost(IS.QuadraticFunctionData(0.0, 5.0, 3.0))])
+    for t in 1:2, U in (above, IOM.OnVariable)
+        value = JuMP.coefficient(
+            input_of(zero_term, "g", t), var_of(zero_term, U, t))
+        @test value != 0.0
+        @test value == JuMP.coefficient(input_of(linear, "g", t), var_of(linear, U, t))
     end
+    @test isempty(input_of(zero_term, "g", 1).terms)
+    test_only_input(zero_term, ["g"])
+end
+
+@testset "A zero quadratic term warns only above the minimum" begin
+    data = IS.QuadraticFunctionData(0.0, 5.0, 3.0)
+    message = "The cost curve of g is a QuadraticCurve with a zero quadratic term. The \
+        compact formulation uses it as a linear curve. Use a LinearCurve for this unit."
+    @test_logs (:warn, message) IOM._check_quadratic_term(
+        IOM.PowerAboveMinimumVariable, "g", data)
+    @test_logs IOM._check_quadratic_term(IOM.ActivePowerVariable, "g", data)
+    @test_logs IOM._check_quadratic_term(
+        IOM.PowerAboveMinimumVariable, "g", IS.LinearFunctionData(5.0, 3.0))
 end
 
 series_key(::Type{T}) where {T} = IS.TimeSeriesKey{IS.Deterministic{T}}(1)

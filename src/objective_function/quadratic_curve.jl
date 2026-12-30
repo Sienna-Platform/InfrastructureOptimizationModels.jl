@@ -1,5 +1,5 @@
 # `PowerAboveMinimumVariable` has no quadratic cost: the term would need
-# `(P_min_t * on_t + p_t)^2`.
+# `(P_min_t * on_t + p_t)^2`. A zero term is a linear cost, with a warning.
 _check_quadratic_term(::Type{<:VariableType}, ::String, function_data) = nothing
 
 function _check_quadratic_term(
@@ -7,7 +7,12 @@ function _check_quadratic_term(
     name::String,
     data::IS.QuadraticFunctionData,
 )
-    abs(IS.get_quadratic_term(data)) < eps() && return
+    if abs(IS.get_quadratic_term(data)) < eps()
+        @warn "The cost curve of $name is a QuadraticCurve with a zero quadratic term. The \
+               compact formulation uses it as a linear curve. Use a LinearCurve for this unit." _id =
+            Symbol(:zero_quadratic_term_, name) maxlog = 1
+        return
+    end
     throw(
         IS.ConflictingInputsError(
             "Quadratic Cost Curves are not compatible with Compact formulations: \

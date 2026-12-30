@@ -223,7 +223,8 @@ The function reads only `curve` and `scale`. Nothing goes to the objective.
 Only the linear and quadratic terms of the curve go to `E`. For `PowerAboveMinimumVariable`,
 the function also adds the input of the output below the minimum. It does not add the
 constant term: [`add_curve_cost!`](@ref) adds it. A curve of points, blocks or average
-rates adds nothing. A quadratic curve on `PowerAboveMinimumVariable` is an error.
+rates adds nothing. On `PowerAboveMinimumVariable`, a nonzero quadratic term is an error, and a
+zero quadratic term gives a linear curve.
 """
 function add_curve_to_expression!(
     get_curve::G,
@@ -289,6 +290,7 @@ function _add_input!(
         IS.QuadraticFunctionData,
         IS.get_function_data(IS.get_value_curve(cost.curve)),
     )
+    _check_quadratic_input(U, get_name(d), F, data)
     dt = get_resolution_in_hours(container)
     proportional =
         get_proportional_cost_per_system_unit(
@@ -304,19 +306,20 @@ function _add_input!(
     return
 end
 
-# `PowerAboveMinimumVariable` takes no quadratic curve, also with a zero term.
-function _add_input!(
-    ::CurveCost{<:Any, <:IS.ProductionVariableCostCurve{IS.QuadraticCurve}},
-    ::OptimizationContainer,
-    ::Type,
+# A zero quadratic term is a linear curve here. The cost curve gives the warning.
+_check_quadratic_input(::Type{<:VariableType}, ::String, ::Type, function_data) = nothing
+
+function _check_quadratic_input(
     ::Type{PowerAboveMinimumVariable},
-    d,
+    name::String,
     ::Type{F},
+    data::IS.QuadraticFunctionData,
 ) where {F}
+    abs(IS.get_quadratic_term(data)) < eps() && return
     throw(
         IS.ConflictingInputsError(
-            "$(get_name(d)) has a quadratic input curve. $F accepts linear and piecewise \
-            curves only.",
+            "$name has a quadratic input curve. $F accepts linear and piecewise curves \
+            only.",
         ),
     )
 end
