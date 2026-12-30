@@ -737,3 +737,23 @@ end
     points = IS.InputOutputCurve(expected)
     @test (@test_logs IOM.get_point_data("g", points)) == expected
 end
+
+@testset "add_curve_cost!: linear incremental and average rates are an error" begin
+    device = MockCurveGen("g")
+    for value_curve in
+        (IS.IncrementalCurve(IS.LinearFunctionData(1.0, 2.0), 0.0),
+        IS.AverageRateCurve(IS.LinearFunctionData(1.0, 2.0), 0.0))
+        for curve in (
+            IS.CostCurve(value_curve, IS.SystemBaseUnit()),
+            IS.EnergyInputCurve(
+                value_curve, IS.SystemBaseUnit(), IS.CommodityUnits.MMBtu, 2.0,
+                IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu, IS.EnergyInputType.FUEL),
+        )
+            container = setup_curve_container(
+                device, IOM.ActivePowerVariable; expressions = (IOM.FuelCostExpression,))
+            @test_throws "cost curve of g gives linear" add_mock_curve!(
+                container, IOM.ActivePowerVariable, device, curve, IOM.DirectCostSense(),
+                0.0)
+        end
+    end
+end

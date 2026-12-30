@@ -86,8 +86,8 @@ _is_always_on(::Type{<:ExpressionType}, d, ::Type) = false
     add_linear_cost!(get_rate, container, U, devices, F, E; time_steps)
 
 Add `rate * U[name, t]` of each device to the objective and to the cost expression `E`. A
-part of the production cost also goes to `ProductionCostExpression`. `U` is a variable or a
-linear expression. `time_steps` are the steps of `U`; give them for a sparse `U`.
+part of the production cost also goes to `ProductionCostExpression`. `U` is a variable or an
+expression, linear or quadratic. `time_steps` are the steps of `U`; give them for a sparse `U`.
 
 `get_rate(device)` returns the rate with its sign and step length:
 

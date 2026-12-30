@@ -49,7 +49,8 @@ minimum (see [`get_pwl_anchor_points`](@ref)).
 A linear or quadratic `EnergyInputCurve` with a price series prices the whole energy input.
 The caller fills the consumption expression (`FuelConsumptionExpression`) before this call,
 for example with [`add_curve_to_expression!`](@ref).
-A curve of points fills it here.
+The price series needs the rows of `FuelCostParameter` for the device.
+A curve of points fills the expression here.
 
 A library must define `get_variable_cost_bounds` for quadratic curves. For blocks, it
 defines [`pwl_offset_kind`](@ref) if a curve can start above its anchor point, and

@@ -234,6 +234,29 @@ function get_point_data(name::String, curve::IS.PiecewiseAverageCurve)
     return data
 end
 
+function _add_curve!(
+    ::AbstractDirectCostSense,
+    ::Union{
+        IS.CostCurve{IS.IncrementalCurve{IS.LinearFunctionData}},
+        IS.CostCurve{IS.AverageRateCurve{IS.LinearFunctionData}},
+        IS.EnergyInputCurve{IS.IncrementalCurve{IS.LinearFunctionData}},
+        IS.EnergyInputCurve{IS.AverageRateCurve{IS.LinearFunctionData}},
+    },
+    ::OptimizationContainer,
+    ::Type,
+    d,
+    ::Type,
+    ::Float64,
+    ::Float64,
+)
+    throw(
+        IS.ConflictingInputsError(
+            "The cost curve of $(get_name(d)) gives linear incremental or average rates. \
+            Use a QuadraticCurve, or a piecewise curve.",
+        ),
+    )
+end
+
 # Incremental and average rate curves of the cost itself are priced as their points.
 function _add_curve!(
     sense::AbstractDirectCostSense,
