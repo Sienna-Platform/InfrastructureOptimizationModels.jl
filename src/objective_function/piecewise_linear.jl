@@ -121,8 +121,8 @@ end
 
 # A curve of points ``(P_i, C_i)``. At each step the weights ``\\lambda_i \\in [0, 1]`` give
 # the power ``\\sum_i \\lambda_i P_i``, sum to the on status, and cost
-# ``\\sum_i \\lambda_i C_i``. A curve that is not convex gets an SOS2 set. A curve with only
-# zero costs adds nothing.
+# ``\\sum_i \\lambda_i C_i``. The curve gets an SOS2 set if its cost with the sign of the
+# objective is not convex. A curve with only zero costs adds nothing.
 function _add_curve!(
     ::AbstractDirectCostSense,
     curve::_PointCurve,
@@ -137,7 +137,8 @@ function _add_curve!(
     data = get_piecewise_pointcurve_per_system_unit(
         IS.get_function_data(IS.get_value_curve(curve)), scale)
     iszero(IS.get_y_coords(data)) && return
-    convex = IS.is_convex(data)
+    rate = get_resolution_in_hours(container) * _point_multiplier(curve, multiplier)
+    convex = IS.is_convex(sign(rate) * data)
     if !convex
         @warn(
             "The cost function provided for $(get_name(d)) is not compatible with a linear PWL cost function. " *
@@ -165,7 +166,7 @@ function _add_curve!(
         get_on_status_row(container, F, d),
         containers,
         _point_target(container, curve, D),
-        get_resolution_in_hours(container) * _point_multiplier(curve, multiplier),
+        rate,
         convex,
     )
     return

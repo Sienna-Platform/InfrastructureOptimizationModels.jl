@@ -626,3 +626,47 @@ series_key(::Type{T}) where {T} = IS.TimeSeriesKey{IS.Deterministic{T}}(1)
     @test_throws MethodError add_inputs!(
         container, IOM.ActivePowerVariable, ["g" => cost(series)])
 end
+
+
+# The cost of a point curve at `output` for the sign `multiplier`, and the number of SOS2 sets.
+function solved_point_cost(points, output, multiplier)
+    device = MockCurveGen("g")
+    container = setup_curve_container(
+        device, IOM.ActivePowerVariable; expressions = (IOM.FuelCostExpression,))
+    curve = IS.CostCurve(
+        IS.InputOutputCurve(IS.PiecewiseLinearData(points)), IS.SystemBaseUnit())
+    IOM.add_curve_cost!(
+        container, IOM.ActivePowerVariable, [device], TestCurveCommitment; multiplier,
+    ) do _
+        return IOM.CurveCost(IOM.DirectCostSense(), curve, 1.0, 0.0)
+    end
+    model = IOM.get_jump_model(container)
+    for t in 1:2
+        JuMP.fix(var_of(container, IOM.OnVariable, t), 1.0)
+        JuMP.fix(var_of(container, IOM.ActivePowerVariable, t), output)
+    end
+    sos2 = JuMP.num_constraints(model, Vector{JuMP.VariableRef}, MOI.SOS2{Float64})
+    IOM.update_objective_function!(container)
+    JuMP.set_optimizer(model, HiGHS.Optimizer)
+    JuMP.set_silent(model)
+    JuMP.optimize!(model)
+    cost = IOM.get_expression(container, IOM.FuelCostExpression, MockCurveGen)["g", 1]
+    return JuMP.value(cost), sos2
+end
+
+@testset "add_curve_cost!: a point curve costs its own value for each sign" begin
+    # Slopes 4 and 47: 2 at an output of 0.5. The line from end to end gives 12.75.
+    rising = [(x = 0.0, y = 0.0), (x = 1.0, y = 4.0), (x = 2.0, y = 51.0)]
+    # Slopes 47 and 4: 23.5 at an output of 0.5.
+    falling = [(x = 0.0, y = 0.0), (x = 1.0, y = 47.0), (x = 2.0, y = 51.0)]
+    for (points, multiplier, expected, n_sos2) in (
+        (rising, 1.0, 2.0, 0),
+        (rising, -1.0, -2.0, 2),
+        (falling, 1.0, 23.5, 2),
+        (falling, -1.0, -23.5, 0),
+    )
+        cost, sos2 = solved_point_cost(points, 0.5, multiplier)
+        @test cost ≈ expected
+        @test sos2 == n_sos2
+    end
+end

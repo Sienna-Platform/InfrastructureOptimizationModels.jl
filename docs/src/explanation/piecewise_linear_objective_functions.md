@@ -125,11 +125,13 @@ C(p) &= \sum_{i=0}^{n} \lambda_i \, C(P_i) && \text{(cost)} \\
 
 ### Adjacency Enforcement
 
-The adjacency condition keeps the operating point on a single line segment. For
-**convex** cost curves (where each segment is more expensive than the last), the
-optimizer naturally satisfies this condition — no extra constraints are needed.
+The adjacency condition keeps the operating point on a single line segment. The test
+uses the curve with the sign that it has in the objective. A cost has a positive sign.
+A benefit has a negative sign. If the signed curve is **convex**, the optimizer
+satisfies the condition and needs no extra constraint. Thus a cost curve must be convex,
+and a benefit curve must be concave.
 
-For **non-convex** cost curves, an
+If the signed curve is **not convex**, an
 [SOS2 constraint](https://en.wikipedia.org/wiki/Special_ordered_set) is added to
 enforce adjacency explicitly. This requires solver support for SOS2, and effectively
 introduces additional branching in the solver.
