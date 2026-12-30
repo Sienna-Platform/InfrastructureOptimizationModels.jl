@@ -153,6 +153,17 @@ end
     end
 end
 
+# The breakpoint and the slope parameters of `sense`, with room for two blocks.
+function add_curve_parameters!(container, sense, ::Type{D}, names; meta = "") where {D}
+    return map((
+        (IOM.get_breakpoint_parameter(sense), 1:3), (IOM.get_slope_parameter(sense), 1:2),
+    )) do (P, blocks)
+        return IOM.add_cost_function_parameter_container!(
+            container, P, D, (IOM.get_block_variable(sense),), names, blocks,
+            IOM.get_time_steps(container); meta = meta)
+    end
+end
+
 @testset "add_curve_cost!: the blocks of a device for a service" begin
     time_steps = 1:2
     container = make_test_container(time_steps)
@@ -166,23 +177,174 @@ end
         award["svc", "gen1", t] = JuMP.@variable(IOM.get_jump_model(container))
     end
     # Two blocks of 10 MW and 20 MW at 3 and 5 $/MWh, then at 7 and 9 $/MWh.
-    axes_ = (["gen1"], 1:3, time_steps)
-    breakpoints = JuMP.Containers.DenseAxisArray(
-        reshape([0.0, 10.0, 30.0, 0.0, 10.0, 30.0], 1, 3, 2), axes_...)
-    slopes = JuMP.Containers.DenseAxisArray(
-        reshape([3.0, 5.0, 7.0, 9.0], 1, 2, 2), ["gen1"], 1:2, time_steps)
-
-    IOM.add_curve_cost!(container, TestCostVariable, [device], service) do _
-        return IOM.CurveCost(
-            PrefixedSense(), IOM.ParameterCurve(breakpoints, slopes), 100.0, 0.0)
+    curves = [
+        IS.PiecewiseStepData([0.0, 10.0, 30.0], [3.0, 5.0]),
+        IS.PiecewiseStepData([0.0, 10.0, 30.0], [7.0, 9.0]),
+    ]
+    breakpoints, slopes =
+        add_curve_parameters!(container, MockCostSense(), key_type, ["gen1"]; meta = "svc")
+    for (P, parameter) in
+        ((MockCostBreakpointParameter, breakpoints), (MockCostSlopeParameter, slopes))
+        IOM.set_parameter_row!(container, P, parameter, 1, curves, 1.0)
     end
+    get_curve =
+        _ -> IOM.CurveCost(
+            PrefixedSense(), IOM.ParameterCurve(breakpoints, slopes), 100.0, 0.0)
+    IOM.add_curve_cost!(get_curve, container, TestCostVariable, [device], service)
 
     blocks = IOM.get_variable(container, PrefixedBlockVariable, MockThermalGen)
-    variant = IOM.get_variant_terms(IOM.get_objective_expression(container))
+    variant() = IOM.get_variant_terms(IOM.get_objective_expression(container))
     # 100 MW system base: a slope of 3 $/MWh is 300 $/p.u.h.
     for (t, expected) in ((1, (300.0, 500.0)), (2, (700.0, 900.0))), k in 1:2
-        @test JuMP.coefficient(variant, blocks["svc", "gen1", k, t]) == expected[k]
+        @test JuMP.coefficient(variant(), blocks["svc", "gen1", k, t]) == expected[k]
     end
+
+    IOM.cost_function_unsynch(container)
+    curves = fill(IS.PiecewiseStepData([0.0, 40.0, 50.0], [1.0, 2.0]), 2)
+    IOM.set_parameter_row!(container, MockCostBreakpointParameter, breakpoints, 1, curves)
+    IOM.set_parameter_row!(container, MockCostSlopeParameter, slopes, 1, curves)
+    IOM.update_curve_cost!(get_curve, container, TestCostVariable, [device], service)
+    widths = IOM.get_constraint(container, PrefixedWidthConstraint, MockThermalGen)
+    for t in time_steps
+        @test JuMP.coefficient(variant(), blocks["svc", "gen1", 1, t]) == 100.0
+        @test JuMP.coefficient(variant(), blocks["svc", "gen1", 2, t]) == 200.0
+        # Blocks of 40 MW and 10 MW.
+        @test JuMP.normalized_rhs(widths["svc", "gen1", 1, t]) ≈ 0.4
+        @test JuMP.normalized_rhs(widths["svc", "gen1", 2, t]) ≈ 0.1
+    end
+end
+
+# A library whose pump bids blocks above a minimum of 0.2 p.u. Its link row holds the offset
+# on the on variable.
+struct MockBidPump <: IS.InfrastructureSystemsComponent
+    name::String
+end
+IOM.get_name(p::MockBidPump) = p.name
+IOM.has_pwl_offset(
+    ::Type{MockBidPump}, ::Type{<:IOM.VariableType}, ::Type{TestCurveCommitment}) = true
+IOM.get_pwl_anchor_points(
+    container::IOM.OptimizationContainer, ::MockBidPump, ::Type{<:IOM.VariableType}) =
+    fill(0.2, length(IOM.get_time_steps(container)))
+IOM.get_pwl_offset_multipliers(
+    container::IOM.OptimizationContainer,
+    p::MockBidPump,
+    ::Type{<:IOM.VariableType},
+    ::Type{TestCurveCommitment},
+) = IOM.get_variable(container, IOM.OnVariable, MockBidPump)[p.name, :].data
+
+pump_curve(p::MockBidPump) = pump_curve(Val(Symbol(p.name)))
+pump_curve(::Val{:series}) = IOM.CurveCost(
+    MockBenefitSense(),
+    IS.CostCurve(
+        IS.TimeSeriesPiecewiseIncrementalCurve(
+            IS.TimeSeriesKey{IS.Deterministic{IS.PiecewiseStepData}}(1), nothing,
+            nothing),
+        IS.NaturalUnit(),
+    ),
+    100.0,
+    0.0,
+)
+pump_curve(::Val{:static}) = IOM.CurveCost(
+    MockBenefitSense(),
+    IS.CostCurve(
+        IS.PiecewiseIncrementalCurve(0.0, [20.0, 40.0], [8.0]), IS.NaturalUnit()),
+    100.0,
+    0.0,
+)
+
+function write_pump_window!(container, curves, multiplier...)
+    for P in (MockBenefitBreakpointParameter, MockBenefitSlopeParameter)
+        parameter = IOM.get_parameter(container, P, MockBidPump)
+        IOM.set_parameter_row!(container, P, parameter, 1, curves, multiplier...)
+    end
+    return
+end
+
+function build_pump_bids(curves)
+    time_steps = 1:2
+    container = make_test_container(time_steps; resolution = Dates.Minute(30))
+    pumps = [MockBidPump("series"), MockBidPump("static")]
+    names = [p.name for p in pumps]
+    for U in (IOM.PowerAboveMinimumVariable, IOM.OnVariable)
+        variable = IOM.add_variable_container!(container, U, MockBidPump, names, time_steps)
+        for name in names, t in time_steps
+            variable[name, t] = JuMP.@variable(
+                IOM.get_jump_model(container), base_name = "$(nameof(U))_$(name)_$t")
+        end
+    end
+    add_test_expression!(
+        container, IOM.ProductionCostExpression, MockBidPump, names, time_steps)
+    add_curve_parameters!(container, MockBenefitSense(), MockBidPump, ["series"])
+    write_pump_window!(container, curves, 2.0)
+    IOM.add_curve_cost!(
+        pump_curve, container, IOM.PowerAboveMinimumVariable, pumps, TestCurveCommitment)
+    finish_objective!(container)
+    return container, pumps
+end
+
+function finish_objective!(container)
+    IOM.update_objective_function!(container)
+    IOM.set_synchronized_status!(IOM.get_objective_expression(container), true)
+    return
+end
+
+function update_pump_bids!(container, pumps, curves)
+    IOM.cost_function_unsynch(container)
+    write_pump_window!(container, curves)
+    IOM.update_curve_cost!(
+        pump_curve, container, IOM.PowerAboveMinimumVariable, pumps, TestCurveCommitment)
+    finish_objective!(container)
+    return
+end
+
+named_terms(expression) = sort!([
+    (JuMP.name(v), c) for (c, v) in JuMP.linear_terms(expression) if !iszero(c)])
+
+# The rows, the cost expressions and the objective by name.
+function named_model(container)
+    model = IOM.get_jump_model(container)
+    rows = [
+        (named_terms(JuMP.constraint_object(c).func), JuMP.normalized_rhs(c)) for
+        c in JuMP.all_constraints(model; include_variable_in_set_constraints = false)
+    ]
+    costs = IOM.get_expression(container, IOM.ProductionCostExpression, MockBidPump)
+    return sort!(rows), named_terms(JuMP.objective_function(model)),
+    named_terms.(costs.data)
+end
+
+@testset "update_curve_cost!: an updated model is equal to a fresh build" begin
+    # 100 MW system base. The second step of the first window has one block only.
+    first_window = [
+        IS.PiecewiseStepData([20.0, 30.0, 50.0], [5.0, 3.0]),
+        IS.PiecewiseStepData([20.0, 40.0], [7.0]),
+    ]
+    second_window = [
+        IS.PiecewiseStepData([10.0, 30.0, 60.0], [6.0, 4.0]),
+        IS.PiecewiseStepData([0.0, 20.0, 30.0], [2.0, 1.0]),
+    ]
+    container, pumps = build_pump_bids(first_window)
+    @test named_model(container) != named_model(first(build_pump_bids(second_window)))
+    for window in (second_window, first_window, second_window)
+        update_pump_bids!(container, pumps, window)
+        @test named_model(container) == named_model(first(build_pump_bids(window)))
+    end
+
+    blocks = IOM.get_variable(container, MockBenefitBlockVariable, MockBidPump)
+    links = IOM.get_constraint(container, MockBenefitBlockConstraint, MockBidPump)
+    widths = IOM.get_constraint(container, MockBenefitWidthConstraint, MockBidPump)
+    on = IOM.get_variable(container, IOM.OnVariable, MockBidPump)
+    objective = JuMP.objective_function(IOM.get_jump_model(container))
+    # Slope * parameter multiplier of 2 * 100 MW * 0.5 h, as a benefit.
+    @test JuMP.coefficient(objective, blocks["series", 1, 1]) ≈ -600.0
+    @test JuMP.coefficient(objective, blocks["series", 2, 2]) ≈ -100.0
+    @test JuMP.coefficient(objective, blocks["static", 1, 1]) ≈ -400.0
+    # The parameter multiplier of 2 also moves the breakpoints: 20, 60 and 120 MW.
+    @test JuMP.normalized_rhs(widths["series", 1, 1]) ≈ 0.4
+    @test JuMP.normalized_rhs(widths["series", 2, 1]) ≈ 0.6
+    # The curve starts at 0.2 p.u. at step 1 and at 0 at step 2. The minimum is 0.2 p.u.
+    @test JuMP.normalized_coefficient(links["series", 1], on["series", 1]) ≈ 0.0 atol =
+        1e-12
+    @test JuMP.normalized_coefficient(links["series", 2], on["series", 2]) ≈ 0.2
 end
 
 function block_of(container, k, t)

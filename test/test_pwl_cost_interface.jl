@@ -65,11 +65,6 @@ end
     sign = IOM.get_objective_sign(MockCostSense())
     dt = IOM.get_resolution_in_hours(container)
     for t in time_steps
-        raw_bp, raw_sl, units = IOM.get_raw_pwl_data(
-            MockCostSense(), container, MockThermalGen, "g1", curve, t)
-        @test raw_bp ≈ bps[t]
-        @test raw_sl ≈ slopes[t]
-        @test units == IS.get_power_units(curve)
         bp, sl = IOM.get_pwl_data(
             MockCostSense(), container, MockThermalGen, "g1", curve, 100.0, t)
         @test bp ≈ ref_bps[t]

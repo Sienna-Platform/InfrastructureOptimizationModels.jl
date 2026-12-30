@@ -269,7 +269,6 @@ A sense can also override two hooks. Each has a default.
 | Function                                | Role                                                         |
 |:--------------------------------------- |:------------------------------------------------------------ |
 | [`add_pwl_cost_term!`](@ref)            | Driver. Adds the cost term of a component for each time step |
-| [`add_pwl_cost_step!`](@ref)            | Adds the term of one component at one time step              |
 | [`add_pwl_block_constraints!`](@ref)    | Low-level linking and width constraint builder               |
 | [`get_pwl_data`](@ref)                  | Breakpoints and slopes on the system base                    |
 | [`get_raw_pwl_data`](@ref)              | Breakpoints and slopes as stored                             |

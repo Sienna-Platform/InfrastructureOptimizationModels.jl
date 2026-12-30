@@ -52,7 +52,7 @@ end
 """
 Write row `i` of `parameter`, a parameter of type `P`. `values` is one number for all time
 steps, or one value for each time step. Each value goes through `unwrap_for_param`.
-`multiplier` fills the same row of the multiplier array.
+`multiplier` fills the same row of the multiplier array. Without it the multipliers stay.
 """
 function set_parameter_row!(
     container::OptimizationContainer,
@@ -61,6 +61,18 @@ function set_parameter_row!(
     i::Int,
     values,
     multiplier::Float64,
+) where {P <: ParameterType}
+    set_parameter_row!(container, P, parameter, i, values)
+    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
+    return
+end
+
+function set_parameter_row!(
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    i::Int,
+    values,
 ) where {P <: ParameterType}
     additional_axes = Base.front(Base.tail(axes(get_parameter_array(parameter))))
     _set_parameter_values!(
@@ -71,7 +83,6 @@ function set_parameter_row!(
         additional_axes,
         i,
     )
-    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
     return
 end
 

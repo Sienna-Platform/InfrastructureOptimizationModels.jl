@@ -173,7 +173,8 @@
             @test isnothing(
                 IOM.add_pwl_cost_step!(
                     sense, container, MockThermalGen, "g1", t, power["g1", t],
-                    [0.0, 0.5, 1.0], [10.0, 20.0], 0.0, link, width, false),
+                    [0.0, 0.5, 1.0], [10.0, 20.0], 0.0, link, width, false,
+                    IOM._block_cost_entries(sense, container, MockThermalGen)),
             )
         end
         blocks = IOM.get_variable(container, PrefixedBlockVariable, MockThermalGen)

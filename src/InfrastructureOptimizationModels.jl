@@ -277,7 +277,7 @@ export set_rebuild_model!
 
 # Per-step component statuses
 export AbstractComponentStatuses, AllComponentsActive, ComponentStatusArray
-export get_component_statuses, get_component_status, get_on_status, get_on_status_row
+export get_component_statuses, get_component_status, get_on_status
 export get_component_status_array, scaled_by_component_status
 export component_axis, component_axis_type, each_component_entry
 export fixed_when_inactive, fix_inactive_variables!
@@ -319,7 +319,7 @@ export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraint
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
 export add_linear_cost!, add_unused_limit_cost!, ParameterRate
-export add_curve_cost!, CurveCost, ParameterCurve
+export add_curve_cost!, update_curve_cost!, CurveCost, ParameterCurve
 export AbstractDirectCostSense, DirectCostSense
 export prices_input_at_zero
 export uses_commitment_variables
@@ -375,13 +375,11 @@ export get_slope_parameter,
     is_nontrivial_curve,
     add_pwl_block_constraints!,
     add_pwl_cost_term!,
-    add_pwl_cost_step!,
     validate_pwl_breakpoints_data,
     get_pwl_anchor_points,
     get_pwl_offset_multipliers,
     has_pwl_offset,
-    get_cost_expressions,
-    add_pwl_term_to_objective!
+    get_cost_expressions
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,
     LOG_GROUP_COST_FUNCTIONS,

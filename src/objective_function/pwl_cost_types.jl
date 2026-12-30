@@ -93,7 +93,7 @@ function get_objective_sign end
 
 Return the key of block `k` of component `name` at time step `t` in the block containers.
 [`add_pwl_cost_term!`](@ref) requires the default key `(name, k, t)`. A sense with other
-keys must call [`add_pwl_cost_step!`](@ref) with containers that it allocates.
+keys must use the service method of [`add_curve_cost!`](@ref).
 """
 get_pwl_block_key(::AbstractPiecewiseLinearCostSense, name::String, k::Int, t::Int) =
     (name, k, t)
@@ -103,7 +103,7 @@ get_pwl_block_key(::AbstractPiecewiseLinearCostSense, name::String, k::Int, t::I
 
 Return the key of the linking constraint of component `name` at time step `t`.
 [`add_pwl_cost_term!`](@ref) requires the default key `(name, t)`. A sense with other keys
-must call [`add_pwl_cost_step!`](@ref) with containers that it allocates.
+must use the service method of [`add_curve_cost!`](@ref).
 """
 get_pwl_link_key(::AbstractPiecewiseLinearCostSense, name::String, t::Int) = (name, t)
 

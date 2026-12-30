@@ -77,7 +77,7 @@ function add_curve_cost!(
     G,
     U <: VariableType,
     D <: IS.InfrastructureSystemsComponent,
-    F <: AbstractDeviceFormulation,
+    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
     for d in devices
         _add_device_curve!(
@@ -233,10 +233,11 @@ end
 """
     ParameterCurve(breakpoints, slopes)
 
-A curve of blocks from two parameter arrays with the axes `(name, block, t)`, in the power
-units of the curve.
+A curve of blocks from two parameters (see [`get_parameter`](@ref)) with the axes
+`(name, block, t)`, in the power units of the curve. The curve of a time step holds the
+parameter values times their multipliers.
 """
-struct ParameterCurve{B, S}
+struct ParameterCurve{B <: ParameterContainer, S <: ParameterContainer}
     breakpoints::B
     slopes::S
 end
@@ -287,15 +288,11 @@ function _add_service_curve!(
     widths = lazy_container_addition!(
         container, get_block_width_constraint(constraint), D, [service_name], [name],
         1:1, time_steps; sparse = true)
-    for t in time_steps
-        # Padded to the block axis, so the blocks of a later window all exist.
-        breakpoints, slopes = get_piecewise_curve_per_system_unit(
-            Vector{Float64}(cost.curve.breakpoints[name, :, t].data),
-            Vector{Float64}(cost.curve.slopes[name, :, t].data),
-            cost.scale)
+    cost_entries = _block_cost_entries(cost.sense, container, D)
+    _each_curve_step(cost.curve, container, name, cost.scale) do t, breakpoints, slopes
         add_pwl_cost_step!(
             cost.sense, container, D, name, t, variable[(service_name, name, t)],
-            breakpoints, slopes, 0.0, links, widths, true)
+            breakpoints, slopes, 0.0, links, widths, true, cost_entries)
     end
     return
 end
@@ -312,5 +309,135 @@ function _add_curve!(
     ::Float64,
 ) where {U, F}
     add_pwl_cost_term!(sense, container, d, U, F, curve, scale)
+    return
+end
+
+"""
+    update_curve_cost!(get_curve, container, U, devices, F)
+
+Write the curves of blocks that [`add_curve_cost!`](@ref) added again, from the present
+values of their parameters: the block widths, the offsets of the link rows, the cost
+expressions and the variant objective. Use it for a model that is solved again and not built
+again. `get_curve`, `U`, `devices` and `F` are those of the build. A curve that is not from
+a time series does not change.
+
+Call `cost_function_unsynch` first: it removes the terms of the last update.
+
+# Example
+
+```julia
+IOM.cost_function_unsynch(container)
+set_parameter_row!(container, PumpSlope, slopes, 1, new_curves)
+set_parameter_row!(container, PumpBreakpoint, breakpoints, 1, new_curves)
+update_curve_cost!(get_curve, container, PumpFlow, pumps, PumpDispatch)
+IOM.update_objective_function!(container)
+IOM.set_synchronized_status!(IOM.get_objective_expression(container), true)
+```
+"""
+function update_curve_cost!(
+    get_curve::G,
+    container::OptimizationContainer,
+    ::Type{U},
+    devices::Vector{D},
+    ::Type{F},
+) where {
+    G,
+    U <: VariableType,
+    D <: IS.InfrastructureSystemsComponent,
+    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
+}
+    for d in devices
+        _update_device_curve!(get_curve(d), container, U, d, F)
+    end
+    return
+end
+
+_update_device_curve!(::CurveCost, ::OptimizationContainer, ::Type, d, ::Type) = nothing
+
+function _update_device_curve!(
+    cost::CurveCost{
+        <:AbstractPiecewiseLinearCostSense,
+        <:IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+    },
+    container::OptimizationContainer,
+    ::Type{U},
+    d::D,
+    ::Type{F},
+) where {U, D, F}
+    sense = cost.sense
+    name = get_name(d)
+    # The build adds no blocks for a device that it does not price.
+    has_container_key(container, get_block_variable(sense), D) || return
+    blocks = get_variable(container, get_block_variable(sense), D)
+    haskey(blocks, get_pwl_block_key(sense, name, 1, first(get_time_steps(container)))) ||
+        return
+    links = get_constraint(container, get_block_constraint(sense), D)
+    anchor_points = get_pwl_anchor_points(container, d, U)
+    offset_multipliers = get_pwl_offset_multipliers(container, d, U, F)
+    _update_blocks!(
+        _block_curve(sense, container, D, cost.curve), sense, container, D, name,
+        cost.scale,
+    ) do t, breakpoints
+        _validate_pwl_start(d, U, F, breakpoints, anchor_points[t], t)
+        update_pwl_offset!(
+            links[get_pwl_link_key(sense, name, t)...],
+            first(breakpoints), anchor_points[t], offset_multipliers[t])
+    end
+    return
+end
+
+"""
+    update_curve_cost!(get_curve, container, U, devices, service)
+
+The same for the curves of blocks of `devices` for `service`.
+"""
+function update_curve_cost!(
+    get_curve::G,
+    container::OptimizationContainer,
+    ::Type{U},
+    devices::Vector{D},
+    ::S,
+) where {
+    G,
+    U <: VariableType,
+    D <: IS.InfrastructureSystemsComponent,
+    S <: IS.InfrastructureSystemsComponent,
+}
+    for d in devices
+        cost = get_curve(d)
+        # The link row of a service has no offset.
+        _update_blocks!(
+            Returns(nothing), cost.curve, cost.sense, container, D, get_name(d), cost.scale,
+        )
+    end
+    return
+end
+
+# Function barrier: the types of the parameters and of the containers are known only at run
+# time.
+function _update_blocks!(
+    update_link!::G,
+    curve::ParameterCurve,
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    ::Type{D},
+    name::String,
+    scale::Float64,
+) where {G, D}
+    blocks = get_variable(container, get_block_variable(sense), D)
+    widths = get_constraint(
+        container, get_block_width_constraint(get_block_constraint(sense)), D)
+    cost_entries = _block_cost_entries(sense, container, D)
+    _each_curve_step(curve, container, name, scale) do t, breakpoints, slopes
+        update_link!(t, breakpoints)
+        pwl_vars = Vector{JuMP.VariableRef}(undef, length(slopes))
+        for k in eachindex(slopes)
+            key = get_pwl_block_key(sense, name, k, t)
+            JuMP.set_normalized_rhs(widths[key], breakpoints[k + 1] - breakpoints[k])
+            pwl_vars[k] = blocks[key]
+        end
+        _add_block_costs!(
+            sense, container, cost_entries, name, t, pwl_vars, slopes, true)
+    end
     return
 end

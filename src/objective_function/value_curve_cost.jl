@@ -179,54 +179,96 @@ _curve_step_span(::Any) = Inf
 # Section 4: PWL data retrieval (static and time series curves)
 #################################################################################
 
-# Fill `out` with `arr[name, k, t] * mult[name, k, t]` over the middle axis.
+# Where the blocks of `curve` are: a constant curve holds them, and a time series curve has
+# them in the parameters of `sense`.
+_block_curve(
+    ::AbstractPiecewiseLinearCostSense,
+    ::OptimizationContainer,
+    ::Type,
+    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+) = curve
+_block_curve(
+    sense::AbstractPiecewiseLinearCostSense,
+    container::OptimizationContainer,
+    ::Type{D},
+    ::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
+) where {D} = ParameterCurve(
+    get_parameter(container, get_breakpoint_parameter(sense), D),
+    get_parameter(container, get_slope_parameter(sense), D),
+)
+
+# Fill `out` with the values of `name` at `t` times their multipliers.
 function _fill_scaled_parameter!(
     out::Vector{Float64},
-    arr::JuMPFloatArray,
-    mult::JuMPFloatArray,
+    parameter::ParameterContainer,
     name::String,
     t::Int,
 )
-    for (i, k) in enumerate(axes(arr)[2])
-        out[i] = arr[name, k, t] * mult[name, k, t]
+    values = get_parameter_array(parameter)
+    multipliers = get_multiplier_array(parameter)
+    row = values.lookup[1][name]
+    for k in eachindex(out)
+        out[k] = values.data[row, k, t] * multipliers.data[row, k, t]
     end
     return
 end
 
-function _scaled_parameter_arrays(
+# Call `write_step!(t, breakpoints, slopes)` with the curve of `name` at each time step, on
+# the system base. The build and the update between solves read the parameters here.
+function _each_curve_step(
+    write_step!::G,
+    curve::ParameterCurve,
     container::OptimizationContainer,
-    ::Type{P},
-    ::Type{T},
-) where {P <: ObjectiveFunctionParameter, T <: IS.InfrastructureSystemsComponent}
-    arr = get_parameter_array(container, P, T)::JuMPFloatArray
-    mult = get_parameter_multiplier_array(container, P, T)::JuMPFloatArray
-    @assert size(arr) == size(mult)
-    return arr, mult
+    name::String,
+    scale::Float64,
+) where {G}
+    raw_breakpoints, raw_slopes = _curve_buffers(curve)
+    for t in get_time_steps(container)
+        breakpoints, slopes =
+            _read_curve_step!(raw_breakpoints, raw_slopes, curve, name, t, scale)
+        write_step!(t, breakpoints, slopes)
+    end
+    return
 end
 
-# Time series PWL data retrieval. Parameter containers for Slope/Breakpoint are
-# allocated with axes `(names, segments|points, times)`. The parameter values carry the
-# units declared on the `CostCurve`, so we forward those through (don't hardcode).
-function get_raw_pwl_data(
-    sense::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    ::Type{T},
+# Vectors for the raw values of one step of `curve`.
+function _curve_buffers(curve::ParameterCurve)
+    raw_breakpoints =
+        Vector{Float64}(undef, size(get_parameter_array(curve.breakpoints), 2))
+    raw_slopes = Vector{Float64}(undef, size(get_parameter_array(curve.slopes), 2))
+    @assert_op length(raw_slopes) == length(raw_breakpoints) - 1
+    return raw_breakpoints, raw_slopes
+end
+
+# `(breakpoints, slopes)` of `name` at `t` on the system base.
+function _read_curve_step!(
+    raw_breakpoints::Vector{Float64},
+    raw_slopes::Vector{Float64},
+    curve::ParameterCurve,
     name::String,
-    cost_data::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
-    time::Int,
-) where {T <: IS.InfrastructureSystemsComponent}
-    slope_arr, slope_mult =
-        _scaled_parameter_arrays(container, get_slope_parameter(sense), T)
-    slope_cost_component = Vector{Float64}(undef, size(slope_arr, 2))
-    _fill_scaled_parameter!(slope_cost_component, slope_arr, slope_mult, name, time)
+    t::Int,
+    scale::Float64,
+)
+    _fill_scaled_parameter!(raw_breakpoints, curve.breakpoints, name, t)
+    _fill_scaled_parameter!(raw_slopes, curve.slopes, name, t)
+    return get_piecewise_curve_per_system_unit(raw_breakpoints, raw_slopes, scale)
+end
 
-    bp_arr, bp_mult =
-        _scaled_parameter_arrays(container, get_breakpoint_parameter(sense), T)
-    breakpoint_cost_component = Vector{Float64}(undef, size(bp_arr, 2))
-    _fill_scaled_parameter!(breakpoint_cost_component, bp_arr, bp_mult, name, time)
-
-    @assert_op length(slope_cost_component) == length(breakpoint_cost_component) - 1
-    return breakpoint_cost_component, slope_cost_component, IS.get_power_units(cost_data)
+# A constant curve has the same blocks at each step.
+function _each_curve_step(
+    write_step!::G,
+    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+    container::OptimizationContainer,
+    ::String,
+    scale::Float64,
+) where {G}
+    raw_breakpoints, raw_slopes, _ = get_raw_pwl_data(curve)
+    breakpoints, slopes =
+        get_piecewise_curve_per_system_unit(raw_breakpoints, raw_slopes, scale)
+    for t in get_time_steps(container)
+        write_step!(t, breakpoints, slopes)
+    end
+    return
 end
 
 """
@@ -276,13 +318,10 @@ function get_pwl_data(
     units_scaling_multiplier::Float64,
     t::Int,
 ) where {C <: IS.InfrastructureSystemsComponent}
-    breakpoints, slopes, _ =
-        get_raw_pwl_data(sense, container, C, name, curve, t)
-    return get_piecewise_curve_per_system_unit(
-        breakpoints,
-        slopes,
-        units_scaling_multiplier,
-    )
+    parameters = _block_curve(sense, container, C, curve)
+    raw_breakpoints, raw_slopes = _curve_buffers(parameters)
+    return _read_curve_step!(
+        raw_breakpoints, raw_slopes, parameters, name, t, units_scaling_multiplier)
 end
 
 #################################################################################
@@ -329,8 +368,8 @@ once. The offset of the linking row at time step `t` is
 step; the driver throws `ArgumentError` when it does not.
 
 The driver allocates the row containers for the default keys of [`get_pwl_link_key`](@ref)
-and [`get_pwl_block_key`](@ref). A sense with other key shapes must call
-[`add_pwl_cost_step!`](@ref) with its own containers.
+and [`get_pwl_block_key`](@ref). A sense with other key shapes must use the service method
+of [`add_curve_cost!`](@ref).
 
 See also [`add_pwl_cost_step!`](@ref) and [`update_pwl_offset!`](@ref).
 """
@@ -340,7 +379,7 @@ function add_pwl_cost_term!(
     component::C,
     ::Type{V},
     ::Type{F},
-    curve::IS.CostCurve{IS.PiecewiseIncrementalCurve},
+    curve::IS.CostCurve,
     units_scaling_multiplier::Float64,
 ) where {
     C <: IS.InfrastructureSystemsComponent,
@@ -352,29 +391,20 @@ function add_pwl_cost_term!(
     link_container, width_container =
         _lazy_pwl_constraint_containers!(
             container, get_block_constraint(sense), C, variables)
-    breakpoints, slopes = get_pwl_data(
-        sense,
-        container,
-        C,
-        get_name(component),
-        curve,
-        units_scaling_multiplier,
-        first(get_time_steps(container)),
-    )
-    _add_pwl_cost_steps!(
-        sense,
-        container,
-        component,
-        V,
-        F,
-        variables,
-        link_container,
-        width_container,
-        breakpoints,
-        slopes,
-        get_pwl_anchor_points(container, component, V),
-        get_pwl_offset_multipliers(container, component, V, F),
-    )
+    anchor_points = get_pwl_anchor_points(container, component, V)
+    offset_multipliers = get_pwl_offset_multipliers(container, component, V, F)
+    name = get_name(component)
+    cost_entries = _block_cost_entries(sense, container, C)
+    variant = IS.is_time_series_backed(curve)
+    _each_curve_step(
+        _block_curve(sense, container, C, curve), container, name, units_scaling_multiplier,
+    ) do t, breakpoints, slopes
+        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t], t)
+        add_pwl_cost_step!(
+            sense, container, C, name, t, variables[name, t], breakpoints, slopes,
+            _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
+            link_container, width_container, variant, cost_entries)
+    end
     return
 end
 
@@ -392,7 +422,7 @@ function _check_pwl_default_keys(
             ArgumentError(
                 "$(nameof(typeof(sense))) uses custom PWL keys for $(summary(component)). " *
                 "add_pwl_cost_term! supports only the default keys (name, t) and " *
-                "(name, k, t). Call add_pwl_cost_step! with your own containers.",
+                "(name, k, t). Use the service method of add_curve_cost!.",
             ),
         )
     end
@@ -426,141 +456,9 @@ function _validate_pwl_start(
     return
 end
 
-# Function barrier: the hooks give `offset_multipliers` with a type the caller cannot infer.
-function _add_pwl_cost_steps!(
-    sense::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    component::C,
-    ::Type{V},
-    ::Type{F},
-    variables::JuMPVariableArray,
-    link_container::JuMPConstraintArray,
-    width_container::SparseAxisArray,
-    breakpoints::Vector{Float64},
-    slopes::Vector{Float64},
-    anchor_points::Vector{Float64},
-    offset_multipliers::Vector{M},
-) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F, M <: JuMPOrFloat}
-    time_steps = get_time_steps(container)
-    @assert_op length(anchor_points) == length(time_steps)
-    @assert_op length(offset_multipliers) == length(time_steps)
-    name = get_name(component)
-    for t in time_steps
-        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t], t)
-        add_pwl_cost_step!(
-            sense,
-            container,
-            C,
-            name,
-            t,
-            variables[name, t],
-            breakpoints,
-            slopes,
-            _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
-            link_container,
-            width_container,
-            false,
-        )
-    end
-    return
-end
-
-function add_pwl_cost_term!(
-    sense::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    component::C,
-    ::Type{V},
-    ::Type{F},
-    curve::IS.CostCurve{<:IS.TimeSeriesPiecewiseIncrementalCurve},
-    units_scaling_multiplier::Float64,
-) where {
-    C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
-    F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
-}
-    _check_pwl_default_keys(sense, container, component)
-    variables = get_variable(container, V, C)
-    link_container, width_container =
-        _lazy_pwl_constraint_containers!(
-            container, get_block_constraint(sense), C, variables)
-    slope_arr, slope_mult =
-        _scaled_parameter_arrays(container, get_slope_parameter(sense), C)
-    bp_arr, bp_mult =
-        _scaled_parameter_arrays(container, get_breakpoint_parameter(sense), C)
-    _add_pwl_cost_steps!(
-        sense,
-        container,
-        component,
-        V,
-        F,
-        variables,
-        link_container,
-        width_container,
-        slope_arr,
-        slope_mult,
-        bp_arr,
-        bp_mult,
-        units_scaling_multiplier,
-        get_pwl_anchor_points(container, component, V),
-        get_pwl_offset_multipliers(container, component, V, F),
-    )
-    return
-end
-
-function _add_pwl_cost_steps!(
-    sense::AbstractPiecewiseLinearCostSense,
-    container::OptimizationContainer,
-    component::C,
-    ::Type{V},
-    ::Type{F},
-    variables::JuMPVariableArray,
-    link_container::JuMPConstraintArray,
-    width_container::SparseAxisArray,
-    slope_arr::JuMPFloatArray,
-    slope_mult::JuMPFloatArray,
-    bp_arr::JuMPFloatArray,
-    bp_mult::JuMPFloatArray,
-    units_scaling_multiplier::Float64,
-    anchor_points::Vector{Float64},
-    offset_multipliers::Vector{M},
-) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F, M <: JuMPOrFloat}
-    time_steps = get_time_steps(container)
-    @assert_op length(anchor_points) == length(time_steps)
-    @assert_op length(offset_multipliers) == length(time_steps)
-    name = get_name(component)
-    n_segments = size(slope_arr, 2)
-    n_points = size(bp_arr, 2)
-    @assert_op n_segments == n_points - 1
-    raw_slopes = Vector{Float64}(undef, n_segments)
-    raw_breakpoints = Vector{Float64}(undef, n_points)
-
-    for t in time_steps
-        _fill_scaled_parameter!(raw_slopes, slope_arr, slope_mult, name, t)
-        _fill_scaled_parameter!(raw_breakpoints, bp_arr, bp_mult, name, t)
-        breakpoints, slopes = get_piecewise_curve_per_system_unit(
-            raw_breakpoints, raw_slopes, units_scaling_multiplier)
-        _validate_pwl_start(component, V, F, breakpoints, anchor_points[t], t)
-        add_pwl_cost_step!(
-            sense,
-            container,
-            C,
-            name,
-            t,
-            variables[name, t],
-            breakpoints,
-            slopes,
-            _pwl_offset(breakpoints, anchor_points[t], offset_multipliers[t]),
-            link_container,
-            width_container,
-            true,
-        )
-    end
-    return
-end
-
 """
     add_pwl_cost_step!(sense, container, ::Type{C}, name, t, priced_var, breakpoints,
-        slopes, offset, link_container, width_container, variant)
+        slopes, offset, link_container, width_container, variant, cost_entries)
 
 Add the delta PWL cost term of component `name` for time step `t`. This adds the block
 variables, the row that links them to `priced_var` plus `offset`, one width row for each
@@ -581,6 +479,7 @@ function add_pwl_cost_step!(
     link_container::JuMPArray,
     width_container::SparseAxisArray,
     variant::Bool,
+    cost_entries::Tuple,
 ) where {C <: IS.InfrastructureSystemsComponent}
     pwl_vars = add_pwl_variables_delta!(
         sense,
@@ -604,37 +503,37 @@ function add_pwl_cost_step!(
         breakpoints,
         offset,
     )
-    dt = get_resolution_in_hours(container)
-    cost_expr =
-        get_pwl_cost_expression_delta(pwl_vars, slopes, get_objective_sign(sense) * dt)
-    add_pwl_term_to_objective!(sense, container, C, name, t, cost_expr, variant)
+    _add_block_costs!(
+        sense, container, cost_entries, name, t, pwl_vars, slopes, variant)
     return
 end
 
-"""
-    add_pwl_term_to_objective!(sense, container, ::Type{C}, name, t, cost, variant)
+# The entries of the cost expressions of `sense`.
+_block_cost_entries(sense, container, ::Type{D}) where {D} = Tuple(
+    Iterators.flatten(_cost_entries(container, E, D) for E in get_cost_expressions(sense)))
 
-Add `cost` of a block curve to the expressions of [`get_cost_expressions`](@ref) and to the
-objective. A true `variant` selects the variant objective.
-"""
-function add_pwl_term_to_objective!(
+# The cost term of the blocks of one time step.
+function _add_block_costs!(
     sense::AbstractPiecewiseLinearCostSense,
     container::OptimizationContainer,
-    ::Type{C},
+    entries::Tuple,
     name::String,
     t::Int,
-    cost::JuMP.AffExpr,
+    pwl_vars::Vector{JuMP.VariableRef},
+    slopes::Vector{Float64},
     variant::Bool,
-) where {C <: IS.InfrastructureSystemsComponent}
+)
+    objective = get_objective_expression(container)
+    cost = get_pwl_cost_expression_delta(
+        pwl_vars, slopes, get_objective_sign(sense) * get_resolution_in_hours(container))
+    for expressions in entries
+        entry = expressions[name, t]
+        JuMP.add_to_expression!(entry, cost)
+        variant && _log_variant_cost!(objective.variant_expression_terms, entry, cost)
+    end
     if variant
-        for E in get_cost_expressions(sense)
-            add_variant_cost_to_expression!(container, E, cost, C, name, t)
-        end
         add_to_objective_variant_expression!(container, cost)
     else
-        for E in get_cost_expressions(sense)
-            add_cost_to_expression!(container, E, cost, C, name, t)
-        end
         add_to_objective_invariant_expression!(container, cost)
     end
     return
