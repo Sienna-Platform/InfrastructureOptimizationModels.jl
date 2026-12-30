@@ -207,7 +207,8 @@ end
 @testset "add_linear_cost! books a fixed cost, priced by variable type" begin
     devices = [MockFixedCostGen("gen1")]
     container = setup_linear_cost_container(
-        devices, TestStartVariable; expressions = (IOM.FixedCostExpression,))
+        devices, TestStartVariable;
+        expressions = (IOM.FixedCostExpression, IOM.ProductionCostExpression))
     add_test_parameter!(
         container, IOM.StartupCostParameter, MockFixedCostGen, ["gen1"], 1:3,
         [5.0 6.0 7.0])
@@ -220,14 +221,22 @@ end
             return IOM.ParameterRate(IOM.StartupCostParameter, 1.0)
         end
     fixed(t) = entry(container, IOM.FixedCostExpression, MockFixedCostGen, "gen1", t)
+    production(t) =
+        entry(container, IOM.ProductionCostExpression, MockFixedCostGen, "gen1", t)
+    objective = IOM.get_objective_expression(container)
 
     add_cost!()
     @test count_objective_terms(container; variant = true) == 0
     @test [JuMP.constant(fixed(t)) for t in 1:3] == [5.0, 0.0, 7.0]
+    @test [JuMP.constant(production(t)) for t in 1:3] == [5.0, 0.0, 7.0]
+    # A constant-only variant cost counts as a variant term.
+    @test IOM.has_variant_terms(objective)
 
     # The booked cost of a parameter is variant: an update writes it again.
-    IOM.reset_variant_terms(IOM.get_objective_expression(container))
+    IOM.reset_variant_terms(objective)
     @test [JuMP.constant(fixed(t)) for t in 1:3] == [0.0, 0.0, 0.0]
+    @test [JuMP.constant(production(t)) for t in 1:3] == [0.0, 0.0, 0.0]
+    @test !IOM.has_variant_terms(objective)
     set_test_statuses!(container, MockFixedCostGen, ["gen1"], [0.0 1.0 1.0])
     add_cost!()
     @test [JuMP.constant(fixed(t)) for t in 1:3] == [0.0, 6.0, 7.0]

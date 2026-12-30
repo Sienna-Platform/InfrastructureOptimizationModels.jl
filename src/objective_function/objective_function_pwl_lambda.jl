@@ -85,21 +85,6 @@ end
 ################# PWL Variables ##################
 ##################################################
 
-# This cases bounds the data by 1 - 0
-function add_pwl_variables_lambda!(
-    container::OptimizationContainer,
-    ::Type{T},
-    component_name::String,
-    time_period::Int,
-    cost_data::IS.PiecewiseLinearData,
-) where {T <: IS.InfrastructureSystemsComponent}
-    var_container = lazy_container_addition!(container, PiecewiseLinearCostVariable, T)
-    # length(PiecewiseStepData) gets number of segments, here we want number of points
-    return _add_pwl_weights!(
-        var_container, get_jump_model(container), component_name, time_period,
-        length(cost_data) + 1)
-end
-
 # The weights of `n_points` points at one step, stored in `var_container`.
 function _add_pwl_weights!(
     var_container,
@@ -245,99 +230,8 @@ end
 
 ##################################################
 # Lambda PWL Constraint Helpers
-# (linking, normalization, SOS2)
+# (SOS2)
 ##################################################
-
-"""
-Add PWL linking constraint: power variable equals weighted sum of breakpoints.
-
-    P[name, t] == Σ δ[i] * breakpoint[i]
-
-# Arguments
-- `container`: the optimization container
-- `K`: constraint type (caller provides)
-- `C`: component type
-- `name`: component name
-- `t`: time period
-- `power_var`: the power variable to link (JuMP variable reference)
-- `pwl_vars`: vector of PWL delta variables
-- `breakpoints`: vector of breakpoint values (in p.u.)
-"""
-function add_pwl_linking_constraint!(
-    container::OptimizationContainer,
-    ::Type{K},
-    ::Type{C},
-    name::String,
-    t::Int,
-    power_var::JuMP.VariableRef,
-    pwl_vars::Vector{JuMP.VariableRef},
-    breakpoints::Vector{Float64},
-) where {K <: ConstraintType, C <: IS.InfrastructureSystemsComponent}
-    @assert length(pwl_vars) == length(breakpoints)
-    # Create sparse container with (name, time) indexing if it doesn't exist
-    if !has_container_key(container, K, C)
-        con_key = ConstraintKey(K, C)
-        contents = Dict{Tuple{String, Int}, Union{Nothing, JuMP.ConstraintRef}}()
-        _assign_container!(
-            container,
-            container.constraints,
-            con_key,
-            JuMP.Containers.SparseAxisArray(contents),
-        )
-    end
-    con_container = get_constraint(container, K, C)
-    jump_model = get_jump_model(container)
-    con_container[name, t] = JuMP.@constraint(
-        jump_model,
-        power_var == sum(pwl_vars[i] * breakpoints[i] for i in eachindex(breakpoints))
-    )
-    return
-end
-
-"""
-Add PWL normalization constraint: delta variables sum to on_status.
-
-    Σ δ[i] == on_status
-
-# Arguments
-- `container`: the optimization container
-- `K`: constraint type (caller provides)
-- `C`: component type
-- `name`: component name
-- `t`: time period
-- `pwl_vars`: vector of PWL delta variables
-- `on_status`: the on status: a number (the component status), a JuMP variable or parameter,
-  or an affine expression (a parameter scaled by the component status); see
-  [`get_on_status`](@ref)
-"""
-function add_pwl_normalization_constraint!(
-    container::OptimizationContainer,
-    ::Type{K},
-    ::Type{C},
-    name::String,
-    t::Int,
-    pwl_vars::Vector{JuMP.VariableRef},
-    on_status::JuMPOrFloat,
-) where {K <: ConstraintType, C <: IS.InfrastructureSystemsComponent}
-    # Create sparse container with (name, time) indexing if it doesn't exist
-    if !has_container_key(container, K, C)
-        con_key = ConstraintKey(K, C)
-        contents = Dict{Tuple{String, Int}, Union{Nothing, JuMP.ConstraintRef}}()
-        _assign_container!(
-            container,
-            container.constraints,
-            con_key,
-            JuMP.Containers.SparseAxisArray(contents),
-        )
-    end
-    con_container = get_constraint(container, K, C)
-    jump_model = get_jump_model(container)
-    con_container[name, t] = JuMP.@constraint(
-        jump_model,
-        sum(pwl_vars) == on_status
-    )
-    return
-end
 
 """
 Add SOS2 constraint for PWL variables (required for non-convex curves).

@@ -247,83 +247,6 @@ Test types defined in test_utils/test_types.jl.
             end
         end
 
-        @testset "add_pwl_linking_constraint! creates correct constraint" begin
-            container = make_test_container(1:3)
-
-            # Create power variable
-            power_var =
-                add_test_variable!(container, TestCostVariable, MockThermalGen, "gen1", 1)
-
-            # Create PWL delta variables manually
-            jump_model = IOM.get_jump_model(container)
-            pwl_vars = [JuMP.@variable(jump_model, base_name = "delta_$i") for i in 1:3]
-            breakpoints = [0.0, 50.0, 100.0]
-
-            IOM.add_pwl_linking_constraint!(
-                container, TestCostConstraint, MockThermalGen, "gen1", 1,
-                power_var, pwl_vars, breakpoints,
-            )
-
-            # Get the constraint
-            con_container =
-                IOM.get_constraint(container, TestCostConstraint, MockThermalGen)
-            con = con_container["gen1", 1]
-
-            # Verify constraint: power_var == sum(pwl_vars .* breakpoints)
-            # In normalized form: power_var - 0*δ1 - 50*δ2 - 100*δ3 == 0
-            con_func = JuMP.constraint_object(con).func
-            @test JuMP.coefficient(con_func, power_var) ≈ 1.0
-            @test JuMP.coefficient(con_func, pwl_vars[1]) ≈ -0.0
-            @test JuMP.coefficient(con_func, pwl_vars[2]) ≈ -50.0
-            @test JuMP.coefficient(con_func, pwl_vars[3]) ≈ -100.0
-        end
-
-        @testset "add_pwl_normalization_constraint! creates correct constraint" begin
-            container = make_test_container(1:3)
-            jump_model = IOM.get_jump_model(container)
-
-            pwl_vars = [JuMP.@variable(jump_model, base_name = "delta_$i") for i in 1:3]
-            on_status = 1.0
-
-            IOM.add_pwl_normalization_constraint!(
-                container, TestCostConstraint, MockThermalGen, "gen1", 1,
-                pwl_vars, on_status,
-            )
-
-            con_container =
-                IOM.get_constraint(container, TestCostConstraint, MockThermalGen)
-            con = con_container["gen1", 1]
-
-            # Verify constraint: sum(pwl_vars) == on_status
-            # In normalized form: δ1 + δ2 + δ3 == 1
-            con_func = JuMP.constraint_object(con).func
-            for var in pwl_vars
-                @test JuMP.coefficient(con_func, var) ≈ 1.0
-            end
-            @test JuMP.normalized_rhs(con) ≈ 1.0
-        end
-
-        @testset "add_pwl_normalization_constraint! with variable on_status" begin
-            container = make_test_container(1:3)
-            jump_model = IOM.get_jump_model(container)
-
-            pwl_vars = [JuMP.@variable(jump_model, base_name = "delta_$i") for i in 1:3]
-            on_var = JuMP.@variable(jump_model, base_name = "on_status", binary = true)
-
-            IOM.add_pwl_normalization_constraint!(
-                container, TestCostConstraint, MockThermalGen, "gen1", 1,
-                pwl_vars, on_var,
-            )
-
-            con_container =
-                IOM.get_constraint(container, TestCostConstraint, MockThermalGen)
-            con = con_container["gen1", 1]
-
-            # Verify constraint includes the on_status variable
-            con_func = JuMP.constraint_object(con).func
-            @test JuMP.coefficient(con_func, on_var) ≈ -1.0
-        end
-
         @testset "add_pwl_sos2_constraint! creates SOS2 constraint" begin
             container = make_test_container(1:3)
             jump_model = IOM.get_jump_model(container)
@@ -400,10 +323,15 @@ Test types defined in test_utils/test_types.jl.
         IOM.get_variant_terms(IOM.get_objective_expression(container)), var,
     )
 
-    function _add_variant_term!(container, v, rate)
-        IOM.add_variant_cost_to_expression!(
-            container, IOM.FuelCostExpression, rate * v, MockThermalGen, "gen1", 1)
-        IOM.add_to_objective_variant_expression!(container, rate * v)
+    # A variant cost `rate * v` of gen1 in `E`, from a parameter with the value 1.
+    function _add_variant_term!(container, rate; E = IOM.FuelCostExpression)
+        P = IOM.StartupCostParameter
+        if !IOM.has_container_key(container, P, MockThermalGen)
+            add_test_parameter!(container, P, MockThermalGen, ["gen1"], 1:1, ones(1, 1))
+        end
+        IOM.add_linear_cost!(
+            _ -> IOM.ParameterRate(P, rate), container, TestCostVariable,
+            [make_mock_thermal("gen1")], IOM.AbstractDeviceFormulation, E)
         return
     end
 
@@ -591,10 +519,8 @@ Test types defined in test_utils/test_types.jl.
             v = vars["gen1", 1]
             IOM.add_cost_term_invariant!(
                 container, v, 2.0, IOM.FuelCostExpression, MockThermalGen, "gen1", 1)
-            _add_variant_term!(container, v, 3.0)
-            IOM.add_variant_cost_to_expression!(
-                container, IOM.ProductionCostExpression, 5.0 * v, MockThermalGen, "gen1", 1,
-            )
+            _add_variant_term!(container, 3.0)
+            _add_variant_term!(container, 5.0; E = IOM.ProductionCostExpression)
             @test _expr_coef(container, IOM.FuelCostExpression, v, "gen1", 1) ≈ 5.0
             @test _expr_coef(container, IOM.ProductionCostExpression, v, "gen1", 1) ≈ 10.0
 
@@ -605,7 +531,7 @@ Test types defined in test_utils/test_types.jl.
             @test _inv_coef(container, v) ≈ 2.0
 
             # A writer re-run after the reset counts once.
-            _add_variant_term!(container, v, 4.0)
+            _add_variant_term!(container, 4.0)
             @test _expr_coef(container, IOM.FuelCostExpression, v, "gen1", 1) ≈ 6.0
             @test _expr_coef(container, IOM.ProductionCostExpression, v, "gen1", 1) ≈ 6.0
             @test _var_coef(container, v) ≈ 4.0
@@ -613,7 +539,7 @@ Test types defined in test_utils/test_types.jl.
             # Later resets restore the saved invariant part, not a subtraction.
             for c in (7.0, 0.0, 1.5)
                 IOM.reset_variant_terms(IOM.get_objective_expression(container))
-                _add_variant_term!(container, v, c)
+                _add_variant_term!(container, c)
                 @test _expr_coef(container, IOM.FuelCostExpression, v, "gen1", 1) ≈
                       2.0 + c
                 @test _expr_coef(
@@ -630,29 +556,9 @@ Test types defined in test_utils/test_types.jl.
                 container, v, 2.0, IOM.FuelCostExpression, MockThermalGen, "gen1", 1)
             obj = IOM.get_objective_expression(container)
             IOM.reset_variant_terms(obj)
-            _add_variant_term!(container, v, 3.0)
+            _add_variant_term!(container, 3.0)
             IOM.reset_variant_terms(obj)
             @test _expr_coef(container, IOM.FuelCostExpression, v, "gen1", 1) ≈ 2.0
-        end
-
-        @testset "a constant-only variant cost counts as a variant term" begin
-            container, _ = _setup_prop_test_container(time_steps)
-            for E in (IOM.FixedCostExpression, IOM.ProductionCostExpression)
-                add_test_expression!(container, E, MockThermalGen, ["gen1"], time_steps)
-            end
-            obj = IOM.get_objective_expression(container)
-            IOM.add_variant_cost_to_expression!(
-                container, IOM.FixedCostExpression, 7.0, MockThermalGen, "gen1", 1)
-            fixed = IOM.get_expression(container, IOM.FixedCostExpression, MockThermalGen)
-            prod = IOM.get_expression(
-                container, IOM.ProductionCostExpression, MockThermalGen)
-            @test JuMP.constant(prod["gen1", 1]) ≈ 7.0
-            @test IOM.has_variant_terms(obj)
-
-            IOM.reset_variant_terms(obj)
-            @test JuMP.constant(fixed["gen1", 1]) ≈ 0.0
-            @test JuMP.constant(prod["gen1", 1]) ≈ 0.0
-            @test !IOM.has_variant_terms(obj)
         end
     end
 end

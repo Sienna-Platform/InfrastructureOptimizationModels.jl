@@ -157,13 +157,13 @@ include a ``P_{\min}`` offset:
 
 ### Public API
 
-| Function                                    | Role                                                  |
-|:------------------------------------------- |:----------------------------------------------------- |
-| [`add_pwl_linking_constraint!`](@ref)       | Links power variable to weighted breakpoints          |
-| [`add_pwl_normalization_constraint!`](@ref) | Ensures ``\sum \lambda_i = u``                        |
-| [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves             |
-| [`add_manual_sos2_constraint!`](@ref)       | Adds SOS2 adjacency with binaries, so MILP duals work |
-| [`add_curve_cost!`](@ref)                   | Entry point — the loop over the devices and the steps |
+`add_curve_cost!` builds the linking and normalization constraints.
+
+| Function                              | Role                                                  |
+|:------------------------------------- |:----------------------------------------------------- |
+| [`add_pwl_sos2_constraint!`](@ref)    | Adds SOS2 adjacency for non-convex curves             |
+| [`add_manual_sos2_constraint!`](@ref) | Adds SOS2 adjacency with binaries, so MILP duals work |
+| [`add_curve_cost!`](@ref)             | Entry point — the loop over the devices and the steps |
 
 ## Delta Formulation (Incremental / Block)
 

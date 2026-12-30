@@ -163,8 +163,11 @@ function setup_pwl_constraint_test(;
     (; container, device, pwl_data) = setup_pwl_test(;
         time_steps, device_name, points, kw...,
     )
+    weights = IOM.lazy_container_addition!(
+        container, IOM.PiecewiseLinearCostVariable, MockThermalGen)
     for t in time_steps
-        IOM.add_pwl_variables_lambda!(container, MockThermalGen, device_name, t, pwl_data)
+        IOM._add_pwl_weights!(
+            weights, IOM.get_jump_model(container), device_name, t, length(pwl_data) + 1)
     end
     break_points = IS.get_x_coords(pwl_data)
     power_var = IOM.get_variable(
@@ -250,37 +253,6 @@ IOM.uses_commitment_variables(::Type{MockCommittedGen}, ::Type{<:MockCommits}) =
 end
 
 @testset "Piecewise Linear Objective Functions" begin
-    @testset "add_pwl_variables_lambda!" begin
-        (; container, pwl_data) = setup_pwl_test()
-
-        # Add PWL variables for time period 1
-        pwl_vars = InfrastructureOptimizationModels.add_pwl_variables_lambda!(
-            container,
-            MockThermalGen,
-            "gen1",
-            1,
-            pwl_data,
-        )
-
-        # length(PiecewiseLinearData) = number of segments; code adds +1 to get number of points
-        @test length(pwl_vars) == length(pwl_data) + 1
-
-        # Verify bounds are [0, 1]
-        for var in pwl_vars
-            @test JuMP.lower_bound(var) == 0.0
-            @test JuMP.upper_bound(var) == 1.0
-        end
-
-        # Verify variables are stored in PiecewiseLinearCostVariable container
-        pwl_var_container = InfrastructureOptimizationModels.get_variable(
-            container,
-            InfrastructureOptimizationModels.PiecewiseLinearCostVariable,
-            MockThermalGen,
-        )
-        @test !isnothing(pwl_var_container)
-        @test pwl_var_container["gen1", 1, 1] === pwl_vars[1]
-    end
-
     @testset "a point curve creates linking and normalization constraints" begin
         container = make_test_container(1:1)
         device = make_mock_thermal("gen1")
@@ -298,6 +270,15 @@ end
             @test JuMP.coefficient(norm.func, lambda["gen1", i, 1]) == 1.0
         end
         @test norm.set.value == 1.0
+    end
+
+    @testset "Each weight of a point curve is between 0 and 1" begin
+        (; container) = setup_pwl_constraint_test(; time_steps = 1:1)
+        weights = IOM.get_variable(
+            container, IOM.PiecewiseLinearCostVariable, MockThermalGen)
+        @test !isempty(weights.data)
+        @test all(iszero, JuMP.lower_bound.(values(weights.data)))
+        @test all(isone, JuMP.upper_bound.(values(weights.data)))
     end
 
     @testset "get_pwl_cost_expression_lambda computes correct expression" begin

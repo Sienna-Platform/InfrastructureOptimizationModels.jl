@@ -170,8 +170,6 @@ export add_linear_to_jump_expression!
 export add_cost_term_to_expression!
 export add_cost_term_invariant!
 export add_pwl_variables_delta!
-export add_pwl_linking_constraint!
-export add_pwl_normalization_constraint!
 export add_pwl_sos2_constraint!
 export add_manual_sos2_constraint!
 export get_pwl_cost_expression_delta
@@ -325,7 +323,7 @@ export get_point_data
 export AbstractDirectCostSense, DirectCostSense
 export prices_input_at_zero
 export uses_commitment_variables
-export add_cost_to_expression!, add_variant_cost_to_expression!
+export add_cost_to_expression!
 # Duration constraint helpers
 export device_duration_compact_retrospective!
 export device_duration_parameters!, device_duration_retrospective!
@@ -606,7 +604,7 @@ include("common_models/duration_constraints.jl")
 include("common_models/rateofchange_constraints.jl")
 
 # Objective function implementations
-include("objective_function/cost_term_helpers.jl") # add_cost_term_invariant!, add_variant_cost_to_expression!
+include("objective_function/cost_term_helpers.jl") # add_cost_term_invariant!
 include("objective_function/common.jl")
 include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit_cost!
 
