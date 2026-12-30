@@ -162,17 +162,19 @@ Relevant to `src/objective_function/value_curve_cost.jl`, `pwl_cost_types.jl`,
 - IOM drives the delta PWL term through `AbstractPiecewiseLinearCostSense`. POM defines one
   sense per curve role and implements `get_slope_parameter`, `get_breakpoint_parameter`,
   `get_block_variable`, `get_block_constraint`, `get_block_width_constraint`, and
-  `get_objective_sign` for it. POM implements `get_pwl_anchor_points`,
-  `get_pwl_offset_multipliers`, and `has_pwl_offset` per component. These error by default.
-  The hooks `get_pwl_block_key`, `get_pwl_link_key`, and `add_pwl_term_to_objective!` have
-  defaults. `validate_pwl_cost_data` and `validate_pwl_breakpoints_data` return a `Bool`.
-  The caller throws.
-- `add_pwl_cost_term!(sense, container, component, V, F, curve, units_scaling_multiplier)` is
-  the driver for static and time series curves. Per time step it builds the delta PWL
-  variables, the linking constraint `p = Σ δ_k`, the width bounds, and the cost expression
-  `Σ slope_k·δ_k·dt`. It routes to **variant** expressions (time-varying, rebuilt each step) or
-  **invariant** (static, computed once). A sense with other key shapes calls `add_pwl_cost_step!`.
-  `update_pwl_offset!` updates the linking row. `add_pwl_term_lambda!` builds the lambda form.
+  `get_objective_sign` for it. POM defines one `pwl_offset_kind` for a formulation with an
+  offset, and `get_pwl_anchor_points` for `PowerAboveMinimumVariable`. The other hooks
+  (`get_pwl_block_key`, `get_pwl_link_key`) have defaults. `validate_pwl_cost_data` and
+  `validate_pwl_breakpoints_data` return a `Bool`. The caller throws.
+- `add_curve_cost!(get_curve, container, U, devices, F)` prices the curves of a vector of
+  devices. The loop over devices is in IOM. `get_curve(d)` returns a `CurveCost`. For a sense
+  with blocks, it builds the delta PWL variables, the linking constraint `p = Σ δ_k`, the
+  width bounds, and the cost `Σ slope_k·δ_k·dt` at each time step. The cost of a time series
+  goes to the **variant** expression, and a static cost to the **invariant** expression.
+- `update_curve_cost!` moves the rows of a built model to the new parameter values and writes
+  the variant terms. The build and the update read a curve with the same function.
+- `add_linear_cost!` prices a rate, and `set_parameter_rows!` writes the parameter rows of a
+  vector of devices.
 
 ## Cross-Package Coupling
 

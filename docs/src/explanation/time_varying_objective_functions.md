@@ -279,7 +279,7 @@ sequenceDiagram
 
     Note over POM,JuMP: Objective Construction
     POM->>IOM: add_pwl_cost_term!(sense, container, device, var, formulation, curve, multiplier)
-    IOM->>POM: get_pwl_anchor_points, get_pwl_offset_multipliers (once)
+    IOM->>POM: pwl_offset_kind, get_pwl_anchor_points (once)
     IOM->>IOM: add_pwl_cost_step! for each time step
     IOM->>IOM: Read slopes/breakpoints from parameters
     IOM->>JuMP: Create delta variables

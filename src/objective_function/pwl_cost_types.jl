@@ -276,6 +276,7 @@ function _kind_multipliers(
         get_time_steps(container),
     )
 end
+
 # Function barrier: the container gives `status` with an abstract type.
 function _pwl_offset_multipliers(
     status::DenseAxisArray{M, 2},

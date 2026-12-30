@@ -406,7 +406,8 @@ function _validate_pwl_start(
             ArgumentError(
                 "The cost curve of $(summary(component)) with $(nameof(F)) starts at " *
                 "$(first(breakpoints)). It must start at $(anchor_point) " *
-                "(system base per unit, time step $t).",
+                "(system base per unit, time step $t). Change the curve or define " *
+                "`pwl_offset_kind`.",
             ),
         )
     return

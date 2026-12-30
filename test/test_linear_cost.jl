@@ -24,8 +24,8 @@ struct MockFixedCostGen <: AbstractMockGenerator
     name::String
 end
 get_name(g::MockFixedCostGen) = g.name
-IOM.skip_proportional_cost(::MockFixedCostGen) = true
-IOM.skip_proportional_cost(::MockFixedCostGen, ::Type{TestShutDownVariable}) = false
+IOM.skip_proportional_cost(
+    ::MockFixedCostGen, ::Type{<:Union{IOM.OnVariable, TestStartVariable}}) = true
 
 # A container with the variable `U` of each device and the cost expressions.
 function setup_linear_cost_container(

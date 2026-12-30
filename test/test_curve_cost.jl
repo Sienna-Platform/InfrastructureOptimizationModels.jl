@@ -221,17 +221,12 @@ struct MockBidPump <: IS.InfrastructureSystemsComponent
     name::String
 end
 IOM.get_name(p::MockBidPump) = p.name
-IOM.has_pwl_offset(
-    ::Type{MockBidPump}, ::Type{<:IOM.VariableType}, ::Type{TestCurveCommitment}) = true
+IOM.pwl_offset_kind(
+    ::Type{MockBidPump}, ::Type{<:IOM.VariableType}, ::Type{TestCurveCommitment}) =
+    IOM.OnVariablePWLOffset()
 IOM.get_pwl_anchor_points(
     container::IOM.OptimizationContainer, ::MockBidPump, ::Type{<:IOM.VariableType}) =
     fill(0.2, length(IOM.get_time_steps(container)))
-IOM.get_pwl_offset_multipliers(
-    container::IOM.OptimizationContainer,
-    p::MockBidPump,
-    ::Type{<:IOM.VariableType},
-    ::Type{TestCurveCommitment},
-) = IOM.get_variable(container, IOM.OnVariable, MockBidPump)[p.name, :].data
 
 pump_curve(p::MockBidPump) = pump_curve(Val(Symbol(p.name)))
 pump_curve(::Val{:series}) = IOM.CurveCost(
@@ -312,6 +307,29 @@ function named_model(container)
     costs = IOM.get_expression(container, IOM.ProductionCostExpression, MockBidPump)
     return sort!(rows), named_terms(JuMP.objective_function(model)),
     named_terms.(costs.data)
+end
+
+# The same static bid with an offset that no variable switches.
+struct MockFlatPump <: AbstractMockGenerator
+    name::String
+end
+get_name(p::MockFlatPump) = p.name
+IOM.pwl_offset_kind(
+    ::Type{MockFlatPump}, ::Type{IOM.ActivePowerVariable}, ::Type{TestCurveCommitment}) =
+    IOM.ConstantPWLOffset()
+
+@testset "add_curve_cost!: a constant offset puts the first breakpoint in the link row" begin
+    pump = MockFlatPump("static")
+    container = setup_curve_container(
+        pump, IOM.ActivePowerVariable; expressions = (IOM.ProductionCostExpression,))
+    IOM.add_curve_cost!(
+        _ -> pump_curve(Val(:static)), container, IOM.ActivePowerVariable, [pump],
+        TestCurveCommitment)
+    links = IOM.get_constraint(container, MockBenefitBlockConstraint, MockFlatPump)
+    # The curve starts at 20 MW and the system base is 100 MW.
+    for t in 1:2
+        @test JuMP.normalized_rhs(links["static", t]) == 0.2
+    end
 end
 
 @testset "update_curve_cost!: an updated model is equal to a fresh build" begin

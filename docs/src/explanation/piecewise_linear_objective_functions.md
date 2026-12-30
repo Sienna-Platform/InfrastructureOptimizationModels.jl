@@ -282,15 +282,16 @@ is the system base power in the power units of the curve. A static curve gives a
 the invariant objective. A time series curve reads the slope and breakpoint parameters and
 gives a term in the variant objective.
 
-The driver reads the offset data of the linking row once for each component, from three
-hooks that the domain package implements:
+The driver reads the offset data of the linking row once for each component. A domain
+package writes these methods:
 
-  - [`get_pwl_anchor_points`](@ref) gives one anchor point for each time step. The anchor
-    point is the power that the priced variable measures from.
-  - [`get_pwl_offset_multipliers`](@ref) gives one multiplier for each time step. A
-    multiplier is a number, or a JuMP variable such as a commitment variable. A zero
-    multiplier gives a row with no offset.
-  - [`has_pwl_offset`](@ref) tells if the linking row carries the start of the curve.
+  - [`pwl_offset_kind`](@ref) tells how the linking row holds the start of the curve:
+    [`NoPWLOffset`](@ref) (the default), [`ConstantPWLOffset`](@ref) or
+    [`OnVariablePWLOffset`](@ref). [`has_pwl_offset`](@ref) and
+    [`get_pwl_offset_multipliers`](@ref) follow from it.
+  - [`get_pwl_anchor_points`](@ref) gives the power that the priced variable measures from,
+    for each time step. It is zero by default. Write a method for
+    `PowerAboveMinimumVariable`.
 
 The offset of the linking row is ``(P_0 - P_{\text{anchor}}) \cdot \text{multiplier}``. [`update_pwl_offset!`](@ref) moves a row to a new first breakpoint between solves;
 it is not exported.

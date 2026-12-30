@@ -96,28 +96,12 @@ get_variable_warm_start_value(
 ###############################
 
 """
-Extension point: whether the proportional cost of a device is fixed, such as for a device
-that is always on. [`add_linear_cost!`](@ref) then adds it to the cost expression and not to
-the objective.
-
-For thermals, POM skips must-run units.
+Extension point: whether the proportional cost of a device that has the variable `U` is
+fixed, such as for a unit that is always on. [`add_linear_cost!`](@ref) then adds it to the
+cost expression and not to the objective. A device without the variable needs no method, see
+[`skip_variable`](@ref).
 """
-skip_proportional_cost(d::IS.InfrastructureSystemsComponent) = false
-
-"""
-Extension point: downstream packages override this method to skip the proportional cost of one variable type. The default calls the one-argument form.
-"""
-skip_proportional_cost(d::IS.InfrastructureSystemsComponent, ::Type{<:VariableType}) =
-    skip_proportional_cost(d)
-
-"""
-Ramp slacks are priced per unit of slack used, also for always-committed components: a
-penalty booked as a constant would leave the ramp limits unpriced.
-"""
-skip_proportional_cost(
-    ::IS.InfrastructureSystemsComponent,
-    ::Type{<:Union{RateofChangeConstraintSlackUp, RateofChangeConstraintSlackDown}},
-) = false
+skip_proportional_cost(::IS.InfrastructureSystemsComponent, ::Type{<:VariableType}) = false
 
 """
     calculate_aux_variable_value!(container, key, system, context::AbstractSolveContext)

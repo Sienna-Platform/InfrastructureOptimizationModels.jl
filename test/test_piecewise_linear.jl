@@ -185,7 +185,7 @@ IOM.uses_commitment_variables(
     ::Type{MockAlwaysOnGen},
     ::Type{<:IOM.AbstractDeviceFormulation},
 ) = true
-IOM.skip_proportional_cost(::MockAlwaysOnGen) = true
+IOM.skip_proportional_cost(::MockAlwaysOnGen, ::Type{IOM.OnVariable}) = true
 IOM.get_pwl_anchor_points(
     container::IOM.OptimizationContainer,
     ::MockAlwaysOnGen,

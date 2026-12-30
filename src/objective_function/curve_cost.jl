@@ -50,8 +50,9 @@ A linear or quadratic `EnergyInputCurve` with a price series prices the whole en
 The caller fills the consumption expression (`FuelConsumptionExpression`) before this call.
 A curve of points fills it here.
 
-A library must define `get_variable_cost_bounds` for quadratic curves, and `has_pwl_offset`,
-`get_pwl_anchor_points` and `get_pwl_offset_multipliers` for blocks.
+A library must define `get_variable_cost_bounds` for quadratic curves. For blocks, it
+defines [`pwl_offset_kind`](@ref) if a curve can start above its anchor point, and
+[`get_pwl_anchor_points`](@ref) for `PowerAboveMinimumVariable`.
 
 `multiplier` is the sign of a `CostCurve`. A curve of blocks gets its sign from
 [`get_objective_sign`](@ref). With `skip_empty_curves`, a curve of blocks with no quantity

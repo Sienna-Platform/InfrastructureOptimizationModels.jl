@@ -72,7 +72,7 @@ function _get_sos_value(
     ::Type{V},
     component::T,
 ) where {T <: IS.InfrastructureSystemsComponent, V <: AbstractDeviceFormulation}
-    if skip_proportional_cost(component)
+    if _is_always_on(OnVariable, component, V)
         return SOSStatusVariable.NO_VARIABLE
     elseif has_container_key(container, OnStatusParameter, T)
         return SOSStatusVariable.PARAMETER
@@ -146,8 +146,8 @@ end
 The on status of `component` at step `t` under device formulation `F`:
 
   - the component status (see [`get_component_statuses`](@ref)) for a component that is
-    always committed (see [`skip_proportional_cost`](@ref)), which is committed whenever it
-    is active;
+    always committed (see [`skip_variable`](@ref) and [`skip_proportional_cost`](@ref) of
+    the `OnVariable`), which is committed whenever it is active;
   - otherwise the `OnStatusParameter` value scaled by the component status when the
     container holds that parameter;
   - otherwise the commitment variable `on_var_type` when the formulation commits the

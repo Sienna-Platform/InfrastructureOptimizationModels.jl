@@ -1,6 +1,9 @@
 """
 A mock library with only its own types and the names of IOM without an underscore prices
 each kind of curve. The cost data is on the system base and the resolution is one hour.
+
+IOM does not export `AbstractDeviceFormulation`, `get_variable_cost_bounds` and
+`OBJECTIVE_FUNCTION_POSITIVE`. A library writes them with the `IOM.` prefix.
 """
 
 module MockPumpLibrary
