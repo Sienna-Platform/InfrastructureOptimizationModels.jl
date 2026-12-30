@@ -48,7 +48,7 @@ function _get_series_key(attr::TimeSeriesAttributes, name::String)
     if !haskey(attr.component_name_to_series_key, name)
         throw(
             ArgumentError(
-                "No time series key found in attributes for component $name: available names are $(keys(attr.component_name_to_series_key))",
+                "No series key found in attributes for component $name: available names are $(keys(attr.component_name_to_series_key))",
             ),
         )
     end

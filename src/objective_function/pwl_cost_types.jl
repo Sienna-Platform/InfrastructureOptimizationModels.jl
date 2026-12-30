@@ -199,8 +199,9 @@ _has_pwl_offset(::NoPWLOffset) = false
 
 Multiplier of the offset of the link row, for each time step: the `OnVariable` of the
 component, its `OnStatusParameter`, ones for a constant offset, or zeros for a row with no
-offset. The multiplier is zero at the steps where the component status is inactive. The
-build and the offset update read it, so they cannot disagree.
+offset. A constant multiplier is zero at the steps where the component is inactive. The
+`OnVariable` is fixed to zero there. The build and the offset update read it, so they cannot
+disagree.
 """
 function get_pwl_offset_multipliers(
     container::OptimizationContainer,
@@ -212,13 +213,23 @@ function get_pwl_offset_multipliers(
     V <: Union{VariableType, ExpressionType},
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
+    kind = pwl_offset_kind(C, V, F)
+    multipliers = _kind_multipliers(kind, container, component)
     return _apply_component_statuses(
-        _kind_multipliers(pwl_offset_kind(C, V, F), container, component),
-        get_component_statuses(container, C),
+        multipliers,
+        _offset_statuses(kind, multipliers, container, C),
         get_name(component),
         get_time_steps(container),
     )
 end
+
+# The `OnVariable` is fixed to zero while its component is inactive, so it needs no status.
+_offset_statuses(
+    ::PWLOffsetKind, ::Vector, container::OptimizationContainer, ::Type{C},
+) where {C} = get_component_statuses(container, C)
+_offset_statuses(
+    ::OnVariablePWLOffset, ::Vector{JuMP.VariableRef}, ::OptimizationContainer, ::Type,
+) = AllComponentsActive()
 
 _apply_component_statuses(
     multipliers::Vector,

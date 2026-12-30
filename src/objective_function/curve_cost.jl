@@ -50,6 +50,9 @@ Add the cost curve of each device on `U`: the variables, the rows, the objective
 the cost expressions. `U` is a variable or a linear expression with one entry for each device
 and step. `get_curve(device)` returns a [`CurveCost`](@ref).
 
+For a device that can be off, the points of an expression that is zero when the device is off
+must include zero.
+
 A curve can be linear, quadratic, piecewise points or piecewise blocks. Only two things can
 come from a time series: curves of blocks, and the price of an `EnergyInputCurve`.
 The constant term of a linear or quadratic `CostCurve` is not added. Price it with
@@ -295,11 +298,9 @@ function _add_input!(
     d::D,
     ::Type{F},
 ) where {E, U, D, F}
-    data = convert(
-        IS.QuadraticFunctionData,
-        IS.get_function_data(IS.get_value_curve(cost.curve)),
-    )
-    _check_quadratic_input(U, get_name(d), F, data)
+    curve_data = IS.get_function_data(IS.get_value_curve(cost.curve))
+    _check_quadratic_term(U, get_name(d), curve_data)
+    data = convert(IS.QuadraticFunctionData, curve_data)
     dt = get_resolution_in_hours(container)
     proportional =
         get_proportional_cost_per_system_unit(
@@ -313,24 +314,6 @@ function _add_input!(
         entries, get_variable(container, U, D), get_name(d), get_time_steps(container),
         proportional, quadratic)
     return
-end
-
-# A zero quadratic term is a linear curve here. The cost curve gives the warning.
-_check_quadratic_input(::Type{<:VariableType}, ::String, ::Type, function_data) = nothing
-
-function _check_quadratic_input(
-    ::Type{PowerAboveMinimumVariable},
-    name::String,
-    ::Type{F},
-    data::IS.QuadraticFunctionData,
-) where {F}
-    abs(IS.get_quadratic_term(data)) < eps() && return
-    throw(
-        IS.ConflictingInputsError(
-            "$name has a quadratic input curve. $F accepts linear and piecewise curves \
-            only.",
-        ),
-    )
 end
 
 # `PowerAboveMinimumVariable` does not hold the minimum `P_min_t * on_t` of the output.

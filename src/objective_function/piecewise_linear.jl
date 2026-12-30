@@ -176,7 +176,7 @@ function _add_curve!(
         data,
         _get_entry(container, U, D),
         _minimum_output(container, U, d),
-        get_on_status_row(container, F, d),
+        _weight_status(container, U, F, d),
         containers,
         base_name * name,
         _point_target(container, sense, curve, D),
@@ -185,6 +185,15 @@ function _add_curve!(
     )
     return
 end
+
+# An expression can be nonzero when the device is off: its weights sum to the component status.
+_weight_status(
+    container::OptimizationContainer, ::Type{<:VariableType}, ::Type{F}, d,
+) where {F} = get_on_status_row(container, F, d)
+_weight_status(
+    container::OptimizationContainer, ::Type{<:ExpressionType}, ::Type, d::D,
+) where {D} = _component_status_row(
+    get_component_statuses(container, D), get_name(d), get_time_steps(container))
 
 # The loop over the steps of one device. It is a function barrier for the container types.
 function _add_point_steps!(

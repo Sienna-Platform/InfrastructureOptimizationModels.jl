@@ -208,7 +208,7 @@ end
 
 # A library whose pump bids blocks above a minimum of 0.2 p.u. Its link row holds the offset
 # on the on variable.
-struct MockBidPump <: IS.InfrastructureSystemsComponent
+struct MockBidPump <: AbstractMockDevice
     name::String
 end
 IOM.get_name(p::MockBidPump) = p.name
@@ -248,7 +248,7 @@ function write_pump_window!(container, row)
     return
 end
 
-function build_pump_bids(curves)
+function build_pump_bids(curves; set_statuses! = Returns(nothing))
     time_steps = 1:2
     container = make_test_container(time_steps; resolution = Dates.Minute(30))
     pumps = [MockBidPump("series"), MockBidPump("static")]
@@ -264,6 +264,7 @@ function build_pump_bids(curves)
         container, IOM.ProductionCostExpression, MockBidPump, names, time_steps)
     add_curve_parameters!(container, MockBenefitSense(), MockBidPump, ["series"])
     write_pump_window!(container, curves => 2.0)
+    set_statuses!(container)
     IOM.add_curve_cost!(
         pump_curve, container, IOM.PowerAboveMinimumVariable, pumps, TestCurveCommitment)
     finish_objective!(container)
@@ -298,6 +299,25 @@ function named_model(container)
     costs = IOM.get_expression(container, IOM.ProductionCostExpression, MockBidPump)
     return sort!(rows), named_terms(JuMP.objective_function(model)),
     named_terms.(costs.data)
+end
+
+@testset "update_curve_cost!: component statuses do not change the offset of the on variable" begin
+    first_window = fill(IS.PiecewiseStepData([20.0, 30.0, 50.0], [5.0, 3.0]), 2)
+    second_window = fill(IS.PiecewiseStepData([15.0, 30.0, 60.0], [6.0, 4.0]), 2)
+    # The pump with the series is out at step 2.
+    set_statuses!(container) = set_test_statuses!(
+        container, MockBidPump, ["series", "static"], [1.0 0.0; 1.0 1.0])
+    container, pumps = build_pump_bids(first_window; set_statuses!)
+    IOM.fix_inactive_variables!(container)
+    update_pump_bids!(container, pumps, second_window)
+    @test named_model(container) ==
+          named_model(first(build_pump_bids(second_window; set_statuses!)))
+    links = IOM.get_constraint(container, MockBenefitBlockConstraint, MockBidPump)
+    on = IOM.get_variable(container, IOM.OnVariable, MockBidPump)
+    # The parameter multiplier of 2 moves the start to 30 MW. The minimum is 0.2 p.u.
+    @test JuMP.normalized_coefficient.(
+        [links["series", t] for t in 1:2], [on["series", t] for t in 1:2]) ≈ [-0.1, -0.1]
+    @test JuMP.is_fixed(on["series", 2])
 end
 
 # The same static bid with an offset that no variable switches.
@@ -586,13 +606,19 @@ end
     container = setup_input_container(["g"], above)
     curves = ["g" => input_cost(IS.QuadraticFunctionData(1.0, 2.0, 0.0))]
     @test_throws IS.ConflictingInputsError add_inputs!(container, above, curves)
-    @test_throws "g has a quadratic input curve" add_inputs!(container, above, curves)
+    @test_throws "g has a nonzero quadratic term" add_inputs!(container, above, curves)
 
-    # A zero quadratic term gives the values of the linear curve. The cost curve warns.
+    # A term smaller than `eps()` is not zero.
+    tiny = IS.QuadraticFunctionData(eps() / 2, 5.0, 3.0)
+    @test_throws IS.ConflictingInputsError add_inputs!(
+        setup_input_container(["g"], above), above, ["g" => input_cost(tiny)])
+    @test_throws IS.ConflictingInputsError IOM._check_quadratic_term(above, "g", tiny)
+
+    # A zero quadratic term gives the values of the linear curve.
     linear = setup_input_container(["g"], above)
     add_inputs!(linear, above, ["g" => input_cost(IS.LinearFunctionData(5.0, 3.0))])
     zero_term = setup_input_container(["g"], above)
-    @test_logs add_inputs!(
+    @test_logs (:warn, r"zero quadratic term") add_inputs!(
         zero_term, above, ["g" => input_cost(IS.QuadraticFunctionData(0.0, 5.0, 3.0))])
     for t in 1:2, U in (above, IOM.OnVariable)
         value = JuMP.coefficient(
@@ -878,4 +904,41 @@ end
     JuMP.set_silent(model)
     JuMP.optimize!(model)
     @test JuMP.objective_value(model) ≈ 18.0 atol = 1e-6
+end
+
+struct TestUnusedOutput <: IOM.ExpressionType end
+struct TestUnusedOutputLimit <: IOM.TimeSeriesParameter end
+IOM.get_variable_upper_bound(
+    ::Type{IOM.ActivePowerVariable}, ::MockCurveGen, ::Type{TestCurveCommitment}) = 10.0
+
+@testset "add_curve_cost!: points on an unused limit let the unit shut down" begin
+    function solve_unused(statuses)
+        device = MockCurveGen("g")
+        container = setup_curve_container(
+            device, IOM.ActivePowerVariable; expressions = (IOM.FuelCostExpression,))
+        set_test_statuses!(container, MockCurveGen, ["g"], statuses)
+        IOM.add_unused_limit!(
+            container, TestUnusedOutput, IOM.ActivePowerVariable, TestUnusedOutputLimit,
+            [device],
+            TestCurveCommitment)
+        add_mock_curve!(
+            container, TestUnusedOutput, device,
+            IS.CostCurve(
+                IS.InputOutputCurve(IS.PiecewiseLinearData([(0.0, 0.0), (10.0, 100.0)])),
+                IS.NaturalUnit()),
+            IOM.DirectCostSense(), 0.0)
+        model = IOM.get_jump_model(container)
+        for t in 1:2, V in (IOM.ActivePowerVariable, IOM.OnVariable)
+            JuMP.fix(var_of(container, V, t), 0.0)
+        end
+        JuMP.@objective(
+            model, Min, IOM.get_invariant_terms(IOM.get_objective_expression(container)))
+        JuMP.set_optimizer(model, HiGHS.Optimizer)
+        JuMP.set_silent(model)
+        JuMP.optimize!(model)
+        @test JuMP.termination_status(model) == JuMP.MOI.OPTIMAL
+        return JuMP.objective_value(model)
+    end
+    @test solve_unused([1.0 1.0]) ≈ 200.0 atol = 1e-6
+    @test solve_unused([1.0 0.0]) ≈ 100.0 atol = 1e-6
 end

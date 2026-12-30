@@ -87,7 +87,8 @@ _is_always_on(::Type{<:ExpressionType}, d, ::Type) = false
 
 Add `rate * U[name, t]` of each device to the objective and to the cost expression `E`. A
 part of the production cost also goes to `ProductionCostExpression`. `U` is a variable or an
-expression, linear or quadratic. `time_steps` are the steps of `U`; give them for a sparse `U`.
+expression. A quadratic expression needs a [`ParameterRate`](@ref). `time_steps` are the
+steps of `U`; give them for a sparse `U`.
 
 `get_rate(device)` returns the rate with its sign and step length:
 
@@ -299,14 +300,11 @@ function add_unused_limit!(
     variable = get_variable(container, U, D)
     statuses = get_component_statuses(container, D)
     # The parameter can have rows for only some of the devices of a type.
-    with_row = String[]
-    if has_container_key(container, P, D)
-        parameter = get_parameter(container, P, D)
-        with_row = axes(get_multiplier_array(parameter), 1)
-    end
+    with_row = get_parameter_component_names(container, P, D)
     for d in devices
         name = get_name(d)
         if name in with_row
+            parameter = get_parameter(container, P, D)
             values = get_parameter_column_refs(parameter, name)
             multipliers = get_multiplier_array(parameter)
             _add_unused_limit!(

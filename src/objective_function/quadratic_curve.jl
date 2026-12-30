@@ -7,7 +7,7 @@ function _check_quadratic_term(
     name::String,
     data::IS.QuadraticFunctionData,
 )
-    if abs(IS.get_quadratic_term(data)) < eps()
+    if iszero(IS.get_quadratic_term(data))
         @warn "The cost curve of $name is a QuadraticCurve with a zero quadratic term. The \
                compact formulation uses it as a linear curve. Use a LinearCurve for this unit." _id =
             Symbol(:zero_quadratic_term_, name) maxlog = 1
