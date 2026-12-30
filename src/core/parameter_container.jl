@@ -2,10 +2,26 @@
 # Parameter Attributes - metadata types for parameter containers
 #################################################################################
 
+"""
+Abstract supertype for metadata attached to a [`ParameterContainer`](@ref) describing how
+its parameter values are populated and updated (e.g., from time series, upstream variable
+values, cost functions, or events).
+"""
 abstract type ParameterAttributes end
 
+"""
+Placeholder [`ParameterAttributes`](@ref) subtype for a [`ParameterContainer`](@ref) that
+requires no additional metadata.
+"""
 struct NoAttributes <: ParameterAttributes end
 
+"""
+[`ParameterAttributes`](@ref) subtype for parameters backed by
+[`InfrastructureSystems.TimeSeriesData`](@extref) of type `T`.
+
+Tracks the time-series `name`, multiplier index, mapping from component names to time-series
+UUIDs, and optional subsystem identifier.
+"""
 struct TimeSeriesAttributes{T <: IS.TimeSeriesData} <: ParameterAttributes
     name::String
     component_name_to_series_key::Dict{String, String}
@@ -27,7 +43,14 @@ end
 get_time_series_type(::TimeSeriesAttributes{T}) where {T <: IS.TimeSeriesData} = T
 get_time_series_name(attr::TimeSeriesAttributes) = attr.name
 
+"""
+Return the subsystem identifier string associated with `attr` (empty string if unset).
+"""
 get_subsystem(attr::TimeSeriesAttributes) = attr.subsystem[]
+
+"""
+Set the subsystem identifier on `attr` (a no-op when `val` is `nothing`).
+"""
 function set_subsystem!(attr::TimeSeriesAttributes, val::String)
     attr.subsystem[] = val
     return
@@ -43,6 +66,9 @@ function add_component_name!(attr::TimeSeriesAttributes, name::String, key::Stri
     return
 end
 
+"""
+Return the collection of component names registered in `attr`.
+"""
 get_component_names(attr::TimeSeriesAttributes) = keys(attr.component_name_to_series_key)
 function _get_series_key(attr::TimeSeriesAttributes, name::String)
     if !haskey(attr.component_name_to_series_key, name)
@@ -55,6 +81,11 @@ function _get_series_key(attr::TimeSeriesAttributes, name::String)
     return attr.component_name_to_series_key[name]
 end
 
+"""
+[`ParameterAttributes`](@ref) subtype for parameters whose values are fed from another
+model's [`OptimizationContainer`](@ref) entry identified by `attribute_key` (an
+[`OptimizationContainerKey`](@ref) of type `T`), along with the set of `affected_keys`.
+"""
 struct VariableValueAttributes{T <: OptimizationContainerKey} <: ParameterAttributes
     attribute_key::T
     attribute_key_string::String
@@ -72,6 +103,11 @@ end
 get_attribute_key(attr::VariableValueAttributes) = attr.attribute_key
 get_attribute_key_string(attr::VariableValueAttributes) = attr.attribute_key_string
 
+"""
+[`ParameterAttributes`](@ref) subtype for parameters storing cost-function data of type `T`
+(e.g., piecewise linear or quadratic cost coefficients), recording the associated variable
+types, [`SOSStatusVariable`](@ref) setting, and whether compact power representation is used.
+"""
 struct CostFunctionAttributes{T} <: ParameterAttributes
     variable_types::Tuple{Vararg{Type}}
     variable_types_string::String
@@ -97,6 +133,11 @@ get_variable_types(attr::CostFunctionAttributes) = attr.variable_types
 get_variable_types_string(attr::CostFunctionAttributes) = attr.variable_types_string
 get_uses_compact_power(attr::CostFunctionAttributes) = attr.uses_compact_power
 
+"""
+[`ParameterAttributes`](@ref) subtype for event-driven parameters parameterized by an
+[`InfrastructureSystems.SupplementalAttribute`](@extref) type `T` and a
+[`ParameterType`](@ref) `U`.
+"""
 struct EventParametersAttributes{
     T <: IS.SupplementalAttribute,
     U <: ParameterType,
@@ -126,6 +167,15 @@ end
 # Parameter Container - holds parameter arrays and their attributes
 #################################################################################
 
+"""
+Container holding a parameter array, its corresponding multiplier array, and metadata
+[`ParameterAttributes`](@ref) inside an [`OptimizationContainer`](@ref).
+
+# Fields
+- `attributes::A`: Metadata describing the parameter source and update behavior
+- `parameter_array::T`: Array of numeric values or `JuMP.VariableRef` parameter references
+- `multiplier_array::U`: Array of per-component/per-step scaling multipliers
+"""
 struct ParameterContainer{T <: AbstractArray, U <: AbstractArray, A <: ParameterAttributes}
     attributes::A
     parameter_array::T
@@ -136,16 +186,27 @@ function ParameterContainer(parameter_array, multiplier_array)
     return ParameterContainer(NoAttributes(), parameter_array, multiplier_array)
 end
 
+"""
+Return the underlying parameter array stored in `c`.
+"""
 get_parameter_array(c::ParameterContainer) = c.parameter_array
 # Underlying dense storage of the parameter array. `parent` on a JuMP `DenseAxisArray`
 # returns the array itself, so reach for `.data` directly to bypass the axis-keyed lookup.
 # Restricted to dense storage: `SparseAxisArray` has no `.data` field.
 get_parameter_array_data(c::ParameterContainer{<:DenseAxisArray}) =
     get_parameter_array(c).data
+
+"""
+Return the multiplier array stored in `c`.
+"""
 get_multiplier_array(c::ParameterContainer) = c.multiplier_array
 # Same shortcut for the multiplier array — used by the integer-indexed fast path.
 get_multiplier_array_data(c::ParameterContainer{<:Any, <:DenseAxisArray}) =
     get_multiplier_array(c).data
+
+"""
+Return the [`ParameterAttributes`](@ref) metadata stored in `c`.
+"""
 get_attributes(c::ParameterContainer) = c.attributes
 Base.length(c::ParameterContainer) = length(c.parameter_array)
 Base.size(c::ParameterContainer) = size(c.parameter_array)
@@ -187,6 +248,11 @@ function calculate_parameter_values(
     return p_array .* m_array
 end
 
+"""
+Return the parameter array entries (raw values or `JuMP.VariableRef` references) for
+component `column` in `container`. For [`TimeSeriesAttributes`](@ref), resolves `column`
+through its time-series UUID.
+"""
 function get_parameter_column_refs(container::ParameterContainer, column::AbstractString)
     return get_parameter_column_refs(
         container.attributes,
@@ -208,10 +274,20 @@ function get_parameter_column_refs(
     return param_array[expand_ixs((_get_series_key(attributes, column),), param_array)...]
 end
 
+"""
+Return the evaluated numeric parameter values for component `column` in `container` by
+applying [`jump_value`](@ref) to [`get_parameter_column_refs`](@ref).
+"""
 function get_parameter_column_values(container::ParameterContainer, column::AbstractString)
     return jump_value.(get_parameter_column_refs(container, column))
 end
 
+"""
+Return the raw numeric parameter values stored in `container` (without applying the
+multiplier array), resolving any `JuMP.VariableRef` entries via [`jump_value`](@ref). For
+[`TimeSeriesAttributes`](@ref), expands the UUID-indexed array onto the component axes of
+the multiplier array.
+"""
 function get_parameter_values(container::ParameterContainer)
     return get_parameter_values(
         container.attributes,
@@ -259,6 +335,10 @@ end
 # Parameter setting methods
 #################################################################################
 
+"""
+Valid numeric element types (`Union{Float64, Tuple{Vararg{Float64}}}`) accepted for
+data-backed parameter and multiplier arrays in a [`ParameterContainer`](@ref).
+"""
 const ValidDataParamEltypes = Union{Float64, Tuple{Vararg{Float64}}}
 
 function _set_parameter!(

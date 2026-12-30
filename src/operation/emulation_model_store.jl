@@ -1,5 +1,5 @@
 """
-Stores outputs data for one EmulationModel.
+Stores output data and [`OptimizerStats`](@ref) for one [`EmulationModel`](@ref).
 Parameterized by `T <: AbstractDataset` to support different storage backends
 (e.g., `InMemoryDataset`, `HDF5Dataset`).
 """

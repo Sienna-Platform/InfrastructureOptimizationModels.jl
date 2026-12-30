@@ -2,7 +2,8 @@
 Abstract type for the configuration of an evaluator.
 
 An evaluator is a calculation that runs after each solve, outside the optimization model.
-The configuration is part of the problem template. The configuration holds no runtime data.
+The configuration is part of the problem template ([`AbstractProblemTemplate`](@ref)). The
+configuration holds no runtime data.
 
 At build time, [`initialize_evaluation_data`](@ref) makes the runtime data from the
 configuration. Downstream packages define the concrete subtypes.
@@ -13,15 +14,16 @@ abstract type AbstractEvaluator end
 Abstract type for the runtime data of an evaluator.
 
 [`initialize_evaluation_data`](@ref) makes the runtime data at build time. The
-`OptimizationContainer` keeps it in an [`EvaluationDataContainer`](@ref) for one build.
-`calculate_aux_variables!` uses it after each solve.
+[`OptimizationContainer`](@ref) keeps it in an [`EvaluationDataContainer`](@ref) for one
+build. `calculate_aux_variables!` uses it after each solve.
 """
 abstract type AbstractEvaluationData end
 
 """
-Holds the evaluator configurations of a problem template, keyed by the concrete evaluator
-type. It holds configuration only. The runtime data is in an
-[`EvaluationDataContainer`](@ref). Evaluators run in the order they were added.
+Holds the [`AbstractEvaluator`](@ref) configurations of a problem template
+([`AbstractProblemTemplate`](@ref)), keyed by the concrete evaluator type. It holds
+configuration only. The runtime data is in an [`EvaluationDataContainer`](@ref). Evaluators
+run in the order they were added.
 """
 mutable struct EvaluationContainer
     evaluators::OrderedDict{DataType, AbstractEvaluator}
@@ -29,9 +31,22 @@ end
 
 EvaluationContainer() = EvaluationContainer(OrderedDict{DataType, AbstractEvaluator}())
 
+"""
+Return the ordered dictionary of [`AbstractEvaluator`](@ref) configurations stored in the
+[`EvaluationContainer`](@ref) `ec`, keyed by concrete evaluator type.
+"""
 get_evaluators(ec::EvaluationContainer) = ec.evaluators
+
+"""
+Return the [`AbstractEvaluator`](@ref) configuration registered under concrete evaluator
+type `T` in the [`EvaluationContainer`](@ref) `ec`.
+"""
 get_evaluator(ec::EvaluationContainer, T::DataType) = ec.evaluators[T]
 
+"""
+Register [`AbstractEvaluator`](@ref) configuration `ev` under concrete evaluator type `T` in
+the [`EvaluationContainer`](@ref) `ec`.
+"""
 function add_evaluator!(ec::EvaluationContainer, T::DataType, ev::AbstractEvaluator)
     ec.evaluators[T] = ev
     return
@@ -42,10 +57,10 @@ Base.length(ec::EvaluationContainer) = length(ec.evaluators)
 Base.haskey(ec::EvaluationContainer, T::DataType) = haskey(ec.evaluators, T)
 
 """
-Holds the runtime data of the evaluators of one build, keyed by the concrete evaluator
-type, and the aux variable keys bound to each evaluator type.
+Holds the runtime [`AbstractEvaluationData`](@ref) of the evaluators of one build, keyed by
+the concrete evaluator type, and the [`AuxVarKey`](@ref) keys bound to each evaluator type.
 Iteration follows the order in which the data was added.
-The `OptimizationContainer` owns it, and a rebuild empties it.
+The [`OptimizationContainer`](@ref) owns it, and a rebuild empties it.
 """
 struct EvaluationDataContainer
     evaluation_data::OrderedDict{DataType, AbstractEvaluationData}
@@ -57,6 +72,10 @@ EvaluationDataContainer() = EvaluationDataContainer(
     OrderedDict{DataType, Vector{AuxVarKey}}(),
 )
 
+"""
+Store runtime [`AbstractEvaluationData`](@ref) `data` under concrete evaluator type `T` in
+the [`EvaluationDataContainer`](@ref) `edc`.
+"""
 function add_evaluation_data!(
     edc::EvaluationDataContainer,
     T::DataType,
@@ -87,11 +106,11 @@ AbstractEvaluator interface (config-side)
 =#
 
 """
-Make the runtime data for the evaluator configuration `ev` and return an
-`AbstractEvaluationData`.
+Make the runtime data for the [`AbstractEvaluator`](@ref) configuration `ev` and return an
+[`AbstractEvaluationData`](@ref).
 
 The domain package calls this function once for each evaluator at build time. It stores
-the result in the `OptimizationContainer` with [`add_evaluation_data!`](@ref).
+the result in the [`OptimizationContainer`](@ref) with [`add_evaluation_data!`](@ref).
 Downstream packages define the concrete methods.
 """
 function initialize_evaluation_data(
@@ -113,9 +132,10 @@ AbstractEvaluationData interface (runtime-side)
 =#
 
 """
-Run the evaluation: read state from `container`/`system`, write aux-variable
-inputs back into `container`, and mark `data` as solved. Concrete methods are
-registered in downstream packages.
+Run the evaluation for [`AbstractEvaluationData`](@ref) `data`: read state from
+[`OptimizationContainer`](@ref) `container` and `system`, write aux-variable inputs back
+into `container`, and mark `data` as solved. Concrete methods are registered in downstream
+packages.
 """
 function evaluate!(data::AbstractEvaluationData, container, system)
     error(
@@ -126,8 +146,8 @@ function evaluate!(data::AbstractEvaluationData, container, system)
 end
 
 """
-Mark `data` as not-yet-solved for the current iteration. Called by
-`calculate_aux_variables!` at the top of each pass.
+Mark [`AbstractEvaluationData`](@ref) `data` as not-yet-solved for the current iteration.
+Called by `calculate_aux_variables!` at the top of each pass.
 """
 function reset!(data::AbstractEvaluationData)
     error(
@@ -138,7 +158,8 @@ function reset!(data::AbstractEvaluationData)
 end
 
 """
-Return `true` if `data` has been solved in the current iteration.
+Return `true` if [`AbstractEvaluationData`](@ref) `data` has been solved in the current
+iteration.
 """
 function is_solved(data::AbstractEvaluationData)
     error(
@@ -149,8 +170,8 @@ function is_solved(data::AbstractEvaluationData)
 end
 
 """
-Return the domain data that `data` wraps. Aux variable calculations use it to read the
-output of the evaluator.
+Return the domain data that [`AbstractEvaluationData`](@ref) `data` wraps. Aux variable
+calculations use it to read the output of the evaluator.
 """
 function get_inner_data(data::AbstractEvaluationData)
     error(

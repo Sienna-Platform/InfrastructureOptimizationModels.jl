@@ -120,7 +120,7 @@ with maximum overestimation error Δ² · 2^{-2L-2} where Δ = x_max - x_min.
 
 # Arguments
 - `config::SawtoothQuadConfig`: configuration with `depth` (recursion depth L; uses L binary variables) and `epigraph_depth` (LP tightening depth; 0 to disable)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

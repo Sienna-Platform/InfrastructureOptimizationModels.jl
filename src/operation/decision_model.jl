@@ -1,3 +1,23 @@
+"""
+    DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
+
+A multi-period look-ahead optimization model that solves an optimization problem over a
+finite `horizon` using deterministic forecast or static time series from an
+[`InfrastructureSystems.InfrastructureSystemsContainer`](@extref).
+
+A `DecisionModel` can be built and solved once for a single horizon, or run repeatedly in a
+rolling-horizon sequence advancing by `interval` between solves and passing results to
+downstream models through feedforwards.
+
+# Problem Type Parameter `M`
+`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream domain
+packages define concrete subtypes of [`AbstractOptimizationProblem`](@ref), supply defaulting
+constructors that fill in `global_normalization_constant` and `system_uuid`, and extend the
+lifecycle hooks [`resolve_time_series`](@ref) and [`finalize_template!`](@ref).
+
+See also [`EmulationModel`](@ref) for single-step execution against realized data, and
+[`Settings`](@ref) for the solver and horizon keyword arguments.
+"""
 mutable struct DecisionModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
     name::Symbol
     template::AbstractProblemTemplate
@@ -18,10 +38,13 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Settings-taking constructor — copies `settings`, resolves the time series, builds the
-`OptimizationContainer` and finalizes the template. `resolve_time_series`
-and `finalize_template!` are extension points: downstream packages provide methods for
-their problem, template and model types.
+Construct a [`DecisionModel`](@ref) from an explicit [`Settings`](@ref) object. Copies
+`settings`, resolves the time series, builds the [`OptimizationContainer`](@ref), and
+finalizes the template. [`resolve_time_series`](@ref) and [`finalize_template!`](@ref) are
+extension points: downstream packages provide methods for their
+[`AbstractOptimizationProblem`](@ref), [`AbstractProblemTemplate`](@ref), and model types.
+
+See [`DecisionModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function DecisionModel{M}(
     template::AbstractProblemTemplate,
@@ -72,12 +95,37 @@ end
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         kwargs...) where {M<:AbstractOptimizationProblem}
 
-Kwargs constructor — accepts horizon/resolution/interval and all the standard
-solver/model settings, builds a `Settings`, and delegates to the
-settings-taking constructor.
+Construct a [`DecisionModel`](@ref) from keyword arguments. Builds a [`Settings`](@ref)
+instance and delegates to the `Settings`-taking [`DecisionModel`](@ref) constructor.
 
-`time_series_names` maps a name of [`get_mappable_series_names`](@ref) to the name that this model
-reads, for example `Dict("available" => "available_actual")`.
+# Arguments
+- `template::AbstractProblemTemplate`: problem template specifying the mathematical
+  formulation.
+- `sys::IS.InfrastructureSystemsContainer`: system container supplying components and
+  time series.
+- `jump_model::Union{Nothing, JuMP.Model} = nothing`: optional pre-constructed `JuMP.Model`.
+
+# Keyword Arguments
+- `global_normalization_constant::Float64`: required global scaling factor stored on the
+  [`OptimizationContainer`](@ref).
+- `system_uuid::Base.UUID`: required unique identifier of `sys`.
+- `name = nothing`: model identifier (`Symbol` or `String`); defaults to `nameof(M)`.
+- `optimizer = nothing`: optimizer constructor or `MOI.OptimizerWithAttributes`.
+- `horizon = UNSET_HORIZON`: optimization horizon duration.
+- `resolution = UNSET_RESOLUTION`: model time-step resolution.
+- `interval = UNSET_INTERVAL`: interval between successive solves in a rolling-horizon
+  sequence.
+- `initial_time = UNSET_INI_TIME`: initial timestamp of the optimization horizon.
+- `warm_start = true`: enable warm-starting the optimizer with previous primal values when
+  supported.
+- `time_series_names = Dict{String, String}()`: maps a name of
+  [`get_mappable_series_names`](@ref) to the name that this model reads, for example
+  `Dict("available" => "available_actual")`.
+
+Additional solver, initialization, and export keyword arguments are forwarded to
+[`Settings`](@ref); see [`Settings`](@ref) for the full option set.
+
+See [`DecisionModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function DecisionModel{M}(
     template::AbstractProblemTemplate,
@@ -151,7 +199,8 @@ end
     DecisionModel(::Type{M}, template, sys, jump_model=nothing; kwargs...)
         where {M <: AbstractOptimizationProblem}
 
-Type-first dispatch variant.
+Type-first dispatch variant of [`DecisionModel`](@ref) that delegates to the kwargs
+constructor for problem type `M`.
 """
 function DecisionModel(
     ::Type{M},

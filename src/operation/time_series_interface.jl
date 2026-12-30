@@ -1,8 +1,9 @@
 """
 The model's reader over every `T` series named `name` at the model resolution, built on
-first use. A forecast reader serves a `DecisionModel` window at each step and is narrowed
-to the model's interval when one is set; a static reader serves an `EmulationModel` value.
-`empty_time_series_cache!` drops the readers and the catalog rows.
+first use. A forecast reader serves a [`DecisionModel`](@ref) window at each step and is
+narrowed to the model's interval when one is set; a static reader serves an
+[`EmulationModel`](@ref) value. `empty_time_series_cache!` drops the readers and the catalog
+rows.
 """
 function get_time_series_reader!(
     model::AbstractOptimizationModel,

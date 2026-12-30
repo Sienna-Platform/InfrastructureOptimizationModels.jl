@@ -80,6 +80,14 @@ end
 # DecisionModel data or EmulationModel data
 # Note: DecisionModelIndexType and EmulationModelIndexType are defined in core/definitions.jl
 
+"""
+Write solved duals, parameters, variables, auxiliary variables, and expressions from `model`
+into `store` at `index` (a `Dates.DateTime` for a [`DecisionModel`](@ref) or an `Int`
+execution index for an [`EmulationModel`](@ref)) with timestamp `update_timestamp`.
+
+When `exports` is provided (not `nothing`), also export selected outputs to files according
+to the export configuration.
+"""
 function write_outputs!(
     store::AbstractModelStore,
     model::AbstractOptimizationModel,

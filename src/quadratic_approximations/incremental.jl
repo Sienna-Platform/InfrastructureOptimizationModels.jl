@@ -8,9 +8,9 @@
 # `_add_sawtooth_quadratic_approx!` (sawtooth relaxation), which use different formulations.
 
 """
-    add_sparse_pwl_interpolation_variables!(container, devices, ::T, model, num_segments = DEFAULT_INTERPOLATION_LENGTH)
+    add_sparse_pwl_interpolation_variables!(container, ::Type{T}, devices, model, num_segments = DEFAULT_INTERPOLATION_LENGTH)
 
-Add piecewise linear interpolation variables to an optimization container.
+Add piecewise linear interpolation variables to an [`OptimizationContainer`](@ref).
 
 This function creates the necessary variables for piecewise linear (PWL) approximation in optimization models.
 It adds either continuous interpolation variables (δ) or binary interpolation variables (z) depending on the
@@ -24,15 +24,15 @@ For binary variables, the number of variables is one less than for continuous va
 transitions between segments.
 
 # Arguments
-- `container::OptimizationContainer`: The optimization container to add variables to
+- `container::OptimizationContainer`: The [`OptimizationContainer`](@ref) to add variables to
+- `::Type{T}`: Type parameter specifying the variable type ([`InterpolationVariableType`](@ref) or [`BinaryInterpolationVariableType`](@ref))
 - `devices`: Collection of devices for which to create PWL variables
-- `::T`: Type parameter specifying the variable type (InterpolationVariableType or BinaryInterpolationVariableType)
-- `model::DeviceModel{U, V}`: Device model containing formulation information for bounds
-- `num_segments::Int`: Number of linear segments in the PWL approximation (default: DEFAULT_INTERPOLATION_LENGTH)
+- `model::DeviceModel{U, V}`: [`DeviceModel`](@ref) containing formulation information for bounds
+- `num_segments::Int`: Number of linear segments in the PWL approximation (default: `DEFAULT_INTERPOLATION_LENGTH`)
 
 # Type Parameters
 - `T <: Union{InterpolationVariableType, BinaryInterpolationVariableType}`: Variable type to create
-- `U <: IS.InfrastructureSystemsComponent`: Component type for devices
+- `U <: InfrastructureSystems.InfrastructureSystemsComponent`: Component type for devices (see [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
 - `V <: AbstractDeviceFormulation`: Device formulation type for bounds
 
 # Notes
@@ -42,7 +42,7 @@ transitions between segments.
 - Variables are created for all devices and time steps in the optimization horizon
 
 # See Also
-- `_add_generic_incremental_interpolation_constraint!`: Function that uses these variables in constraints
+- [`_add_generic_incremental_interpolation_constraint!`](@ref): Function that uses these variables in constraints
 """
 function add_sparse_pwl_interpolation_variables!(
     container::OptimizationContainer,
@@ -95,9 +95,9 @@ function add_sparse_pwl_interpolation_variables!(
 end
 
 """
-    _add_generic_incremental_interpolation_constraint!(container, ::R, ::S, ::T, ::U, ::V, devices, dic_var_bkpts, dic_function_bkpts; meta)
+    _add_generic_incremental_interpolation_constraint!(container, ::Type{R}, ::Type{S}, ::Type{T}, ::Type{U}, ::Type{V}, devices, dic_var_bkpts, dic_function_bkpts; meta)
 
-Add incremental piecewise linear interpolation constraints to an optimization container.
+Add incremental piecewise linear interpolation constraints to an [`OptimizationContainer`](@ref).
 
 This function implements the incremental method for piecewise linear approximation in optimization models.
 It creates constraints that relate the original variable (x) to its piecewise linear approximation (y = f(x))
@@ -110,24 +110,24 @@ The incremental method represents each segment of the PWL function as:
 Binary variables z ensure the incremental property: δᵢ₊₁ ≤ zᵢ ≤ δᵢ for adjacent segments.
 
 # Arguments
-- `container::OptimizationContainer`: The optimization container to add constraints to
-- `::R`: Type parameter for the original variable (x)
-- `::S`: Type parameter for the approximated variable (y = f(x))
-- `::T`: Type parameter for the interpolation variables (δ)
-- `::U`: Type parameter for the binary interpolation variables (z)
-- `::V`: Type parameter for the constraint type
-- `devices::Union{Vector{W}, IS.FlattenIteratorWrapper{W}}`: Collection of devices to apply constraints to
+- `container::OptimizationContainer`: The [`OptimizationContainer`](@ref) to add constraints to
+- `::Type{R}`: Type parameter for the original variable (x)
+- `::Type{S}`: Type parameter for the approximated variable (y = f(x))
+- `::Type{T}`: Type parameter for the interpolation variables (δ)
+- `::Type{U}`: Type parameter for the binary interpolation variables (z)
+- `::Type{V}`: Type parameter for the constraint type
+- `devices`: Collection of devices (`Vector{W}` or [`InfrastructureSystems.FlattenIteratorWrapper`](@extref)`{W}`) to apply constraints to
 - `dic_var_bkpts::Dict{String, Vector{Float64}}`: Breakpoints in the domain (x-coordinates) for each device
 - `dic_function_bkpts::Dict{String, Vector{Float64}}`: Function values at breakpoints (y-coordinates) for each device
 - `meta`: Metadata for constraint naming (default: empty)
 
 # Type Parameters
-- `R <: VariableType`: Original variable type
-- `S <: VariableType`: Approximated variable type
-- `T <: VariableType`: Interpolation variable type
-- `U <: VariableType`: Binary interpolation variable type
-- `V <: ConstraintType`: Constraint type
-- `W <: IS.InfrastructureSystemsComponent`: Component type for devices
+- `R <: VariableType`: Original [`VariableType`](@ref)
+- `S <: VariableType`: Approximated [`VariableType`](@ref)
+- `T <: VariableType`: Interpolation [`VariableType`](@ref)
+- `U <: VariableType`: Binary interpolation [`VariableType`](@ref)
+- `V <: ConstraintType`: [`ConstraintType`](@ref)
+- `W <: InfrastructureSystems.InfrastructureSystemsComponent`: Component type for devices (see [`InfrastructureSystems.InfrastructureSystemsComponent`](@extref))
 
 # Notes
 - Creates two types of constraints: variable interpolation and function interpolation

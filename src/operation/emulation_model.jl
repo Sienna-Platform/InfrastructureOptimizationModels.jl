@@ -1,3 +1,23 @@
+"""
+    EmulationModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
+
+A single-step optimization model (`horizon == resolution`, no look-ahead) evaluated against
+realized [`InfrastructureSystems.SingleTimeSeries`](@extref) data from an
+[`InfrastructureSystems.InfrastructureSystemsContainer`](@extref).
+
+Unlike a [`DecisionModel`](@ref), which optimizes over a multi-period forecast, an
+`EmulationModel` solves one time step at a time, advancing the system state step by step and
+recording realized outputs. In a multi-model simulation it can receive decisions from
+upstream [`DecisionModel`](@ref)s through feedforwards.
+
+# Problem Type Parameter `M`
+`M <: AbstractOptimizationProblem` tags the domain-specific problem type. Downstream domain
+packages define concrete subtypes of [`AbstractOptimizationProblem`](@ref), supply convenience
+constructors, and extend [`resolve_time_series`](@ref) and [`finalize_template!`](@ref).
+
+See also [`DecisionModel`](@ref) for multi-period look-ahead optimization, and
+[`Settings`](@ref) for the solver and model keyword arguments.
+"""
 mutable struct EmulationModel{M <: AbstractOptimizationProblem} <: AbstractOptimizationModel
     name::Symbol
     template::AbstractProblemTemplate
@@ -18,10 +38,13 @@ end
         global_normalization_constant::Float64,
         system_uuid::Base.UUID) where {M<:AbstractOptimizationProblem}
 
-Settings-taking constructor — copies `settings`, resolves the time series, finalizes the
-template and builds the `OptimizationContainer`. `resolve_time_series` and
-`finalize_template!` are extension points: downstream packages provide methods for their
-model and template types.
+Construct an [`EmulationModel`](@ref) from an explicit [`Settings`](@ref) object. Copies
+`settings`, resolves the time series, finalizes the template, and builds the
+[`OptimizationContainer`](@ref). [`resolve_time_series`](@ref) and
+[`finalize_template!`](@ref) are extension points implemented by downstream packages for
+their concrete [`AbstractProblemTemplate`](@ref) and model types.
+
+See [`EmulationModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function EmulationModel{M}(
     template::AbstractProblemTemplate,
@@ -71,12 +94,36 @@ end
         jump_model::Union{Nothing, JuMP.Model}=nothing;
         kwargs...) where {M<:AbstractOptimizationProblem}
 
-Kwargs constructor — builds a `Settings` (with `horizon == resolution`, since
-emulation models solve one step at a time) and delegates to the Settings-taking
-constructor.
+Construct an [`EmulationModel`](@ref) from keyword arguments. Builds a [`Settings`](@ref)
+instance with `horizon == resolution` (since emulation models solve one step at a time) and
+delegates to the `Settings`-taking [`EmulationModel`](@ref) constructor.
 
-`time_series_names` maps a name of [`get_mappable_series_names`](@ref) to the name that this model
-reads, for example `Dict("available" => "available_actual")`.
+# Arguments
+- `template::AbstractProblemTemplate`: problem template specifying the mathematical
+  formulation.
+- `sys::IS.InfrastructureSystemsContainer`: system container supplying components and
+  realized [`InfrastructureSystems.SingleTimeSeries`](@extref) data.
+- `jump_model::Union{Nothing, JuMP.Model} = nothing`: optional pre-constructed `JuMP.Model`.
+
+# Keyword Arguments
+- `global_normalization_constant::Float64`: required global scaling factor stored on the
+  [`OptimizationContainer`](@ref).
+- `system_uuid::Base.UUID`: required unique identifier of `sys`.
+- `name = nothing`: model identifier (`Symbol` or `String`); defaults to `nameof(M)`.
+- `optimizer = nothing`: optimizer constructor or `MOI.OptimizerWithAttributes`.
+- `resolution = UNSET_RESOLUTION`: model time-step resolution (also used as `horizon`, so
+  `horizon == resolution`).
+- `initial_time = UNSET_INI_TIME`: initial timestamp of the emulation sequence.
+- `warm_start = true`: enable warm-starting the optimizer with previous primal values when
+  supported.
+- `time_series_names = Dict{String, String}()`: maps a name of
+  [`get_mappable_series_names`](@ref) to the name that this model reads, for example
+  `Dict("available" => "available_actual")`.
+
+Additional solver, initialization, and export keyword arguments are forwarded to
+[`Settings`](@ref); see [`Settings`](@ref) for the full option set.
+
+See [`EmulationModel`](@ref) for a description of the model structure and type parameter `M`.
 """
 function EmulationModel{M}(
     template::AbstractProblemTemplate,
@@ -143,7 +190,8 @@ end
     EmulationModel(::Type{M}, template, sys, jump_model=nothing; kwargs...)
         where {M <: AbstractOptimizationProblem}
 
-Type-first dispatch variant.
+Type-first dispatch variant of [`EmulationModel`](@ref) that delegates to the kwargs
+constructor for problem type `M`.
 """
 function EmulationModel(
     ::Type{M},

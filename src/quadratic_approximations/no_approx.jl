@@ -11,7 +11,7 @@ No-op quadratic approximation: returns exact x² as a QuadExpr.
 
 # Arguments
 - `::NoQuadApproxConfig`: no-op configuration (no fields)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

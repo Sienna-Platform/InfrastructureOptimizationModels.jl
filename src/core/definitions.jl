@@ -1,11 +1,25 @@
-# Abstract type for feedforward
+"""
+Abstract supertype for feedforwards passed via `feedforwards` on [`DeviceModel`](@ref) and
+[`ServiceModel`](@ref) to transfer values between models in a simulation.
+"""
 abstract type AbstractAffectFeedforward end
 
-# Abstract type for sparse variables
-# Variables that subtype this use sparse arrays instead of dense arrays
-# This is used for piecewise linear variables and other sparse formulations
+"""
+Abstract supertype for [`VariableType`](@ref)s backed by sparse axis arrays rather than
+dense axis arrays in an [`OptimizationContainer`](@ref), such as piecewise linear
+interpolation variables.
+"""
 abstract type SparseVariableType <: VariableType end
+
+"""
+Abstract supertype for continuous piecewise linear interpolation variables.
+"""
 abstract type InterpolationVariableType <: SparseVariableType end
+
+"""
+Abstract supertype for binary piecewise linear interpolation variables (e.g., manual SOS2
+segment indicators).
+"""
 abstract type BinaryInterpolationVariableType <: SparseVariableType end
 
 #################################################################################
@@ -28,6 +42,10 @@ const RUN_OPERATION_MODEL_TIMER = TimerOutputs.TimerOutput()
 const RUN_SIMULATION_TIMER = TimerOutputs.TimerOutput()
 
 # Type Alias for JuMP containers
+"""
+Union of `JuMP.AbstractJuMPScalar` and `Float64`, used for quantities that may be either a
+JuMP decision variable/expression or a fixed numeric constant.
+"""
 const JuMPOrFloat = Union{JuMP.AbstractJuMPScalar, Float64}
 const GAE = JuMP.GenericAffExpr{Float64, JuMP.VariableRef}
 const JuMPAffineExpressionArray = Matrix{GAE}
@@ -92,7 +110,9 @@ const SERVICES_SLACK_COST = 1e5
 
 """
 Throw an `ArgumentError` when a slack penalty is negative or not finite. A negative penalty
-makes the slack profitable and the model unbounded.
+makes the slack profitable and the model unbounded. The [`DeviceModel`](@ref) and
+[`ServiceModel`](@ref) constructors call it on their `slack_penalty` (see
+[`get_slack_penalty`](@ref)).
 """
 function check_slack_penalty(slack_penalty::Real)
     if !isfinite(slack_penalty) || slack_penalty < 0
@@ -105,6 +125,10 @@ function check_slack_penalty(slack_penalty::Real)
     return
 end
 
+"""
+Minimum non-zero cost threshold (`1e-3`) below which objective cost coefficients are treated
+as negligible.
+"""
 const COST_EPSILON = 1e-3
 # Absolute tolerance for `round_to_zero_or_one!`: a summed affine-expression coefficient
 # within this distance of 0, 1, or -1 is floating-point residue.
@@ -121,6 +145,10 @@ const HOURS_IN_WEEK = 168.0
 const MAX_START_STAGES = 3
 const OBJECTIVE_FUNCTION_POSITIVE = 1.0
 const OBJECTIVE_FUNCTION_NEGATIVE = -1.0
+"""
+Default number of time steps (`3`) used when constructing an auxiliary initialization
+optimization problem to compute initial conditions.
+"""
 const INITIALIZATION_PROBLEM_HORIZON_COUNT = 3
 # The DEFAULT_RESERVE_COST value is used to avoid degeneracy of the solutions, reserve cost isn't provided.
 const DEFAULT_RESERVE_COST = 1.0
@@ -163,11 +191,34 @@ const OUTPUTS_DIR = "outputs"
 
 # Enums
 @scoped_enum(ModelBuildStatus, IN_PROGRESS = -1, BUILT = 0, FAILED = 1, EMPTY = 2,)
+
+@doc """
+Build lifecycle status of an [`AbstractOptimizationModel`](@ref) (e.g., [`DecisionModel`](@ref)
+or [`EmulationModel`](@ref)).
+
+# Values
+- `IN_PROGRESS`: Model build is currently executing.
+- `BUILT`: Model has been built successfully and is ready to solve.
+- `FAILED`: Model build encountered an error and did not complete.
+- `EMPTY`: Model has been constructed or reset and has not yet been built.
+""" ModelBuildStatus
+
 const SimulationBuildStatus = IS.Simulation.SimulationBuildStatus
 
 const RunStatus = IS.Simulation.RunStatus
 
 IS.@scoped_enum(SOSStatusVariable, NO_VARIABLE = 1, PARAMETER = 2, VARIABLE = 3,)
+
+@doc """
+Mode controlling how piecewise linear (PWL) lambda variables are normalized against a
+component's on/commitment status in SOS2-style cost formulations.
+
+# Values
+- `NO_VARIABLE`: No commitment variable or parameter is used; normalization uses only the
+  component's availability status.
+- `PARAMETER`: Normalization uses an [`OnStatusParameter`](@ref) (scaled by component status).
+- `VARIABLE`: Normalization uses a commitment decision variable (e.g., [`OnVariable`](@ref)).
+""" SOSStatusVariable
 
 IS.@scoped_enum(COMPACT_PWL_STATUS, VALID = 1, INVALID = 2, UNDETERMINED = 3)
 

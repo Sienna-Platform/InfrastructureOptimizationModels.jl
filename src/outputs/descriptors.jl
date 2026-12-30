@@ -2,7 +2,7 @@
 entry_type_name(::OptimizationContainerKey{T}) where {T} = string(nameof(T))
 
 """
-Return the `IS.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
+Return the `InfrastructureSystems.OutputDataset` of `key` with the name `name`, the axes `axes`, and the qualifiers
 `qualifiers`. Its entry type is the name of the entry type of `key` without type parameters,
 and its annotation `container` names the output container of the entry type. The traits of
 `key` and `model` give the quantity kind and units.
@@ -41,7 +41,7 @@ function supports_realized_values_post_calculation(
     return get_num_executions(params) > 1
 end
 
-"Return the model axes of a decision model store."
+"Return the model axes of a [`DecisionModelStore`](@ref)."
 function model_axes(
     ::DecisionModelStore,
     params::ModelStoreParams,
@@ -53,7 +53,7 @@ function model_axes(
     ]
 end
 
-"Return the model axes of an emulation model store."
+"Return the model axes of an [`EmulationModelStore`](@ref)."
 function model_axes(
     ::EmulationModelStore,
     params::ModelStoreParams,
@@ -97,7 +97,7 @@ const RESERVED_OUTPUT_SETTINGS =
 
 """
 Return the attachments that the outputs artifact of `model` declares, as a
-`Vector{IS.OutputAttachment}`. The default is empty. A domain package adds a method for
+`Vector{InfrastructureSystems.OutputAttachment}`. The default is empty. A domain package adds a method for
 its model type.
 """
 function output_attachments(::AbstractOptimizationModel)
