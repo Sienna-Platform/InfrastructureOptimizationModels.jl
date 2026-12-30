@@ -34,10 +34,10 @@ for i in the set of time steps.
 
 
 # Arguments
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* duration_data::Vector{UpDown} : gives how many time steps variable needs to be up or down
-* initial_duration::Matrix{InitialCondition} : gives initial conditions for up (column 1) and down (column 2)
-* cons_name::Symbol : name of the constraint
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `duration_data::Vector{UpDown}` : gives how many time steps variable needs to be up or down
+* `initial_duration::Matrix{`[`InitialCondition`](@ref)`}` : gives initial conditions for up (column 1) and down (column 2)
+* `cons_name::Symbol` : name of the constraint
 """
 function device_duration_retrospective!(
     container::OptimizationContainer,
@@ -136,10 +136,10 @@ for i in the set of time steps.
 
 
 # Arguments
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* duration_data::Vector{UpDown} : gives how many time steps variable needs to be up or down
-* initial_duration::Matrix{InitialCondition} : gives initial conditions for up (column 1) and down (column 2)
-* cons_name::Symbol : name of the constraint
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `duration_data::Vector{UpDown}` : gives how many time steps variable needs to be up or down
+* `initial_duration::Matrix{`[`InitialCondition`](@ref)`}` : gives initial conditions for up (column 1) and down (column 2)
+* `cons_name::Symbol` : name of the constraint
 """
 function device_duration_look_ahead!(
     container::OptimizationContainer,
@@ -233,12 +233,12 @@ for i in the set of time steps. Otherwise:
 for i in the set of time steps.
 
 # Arguments
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* duration_data::Vector{UpDown} : gives how many time steps variable needs to be up or down
-* initial_duration_on::Vector{InitialCondition} : gives initial number of time steps variable is up
-* initial_duration_off::Vector{InitialCondition} : gives initial number of time steps variable is down
-* cons_name::Symbol : name of the constraint
-* var_keys::Tuple{VariableKey, VariableKey, VariableKey}) : names of the variables
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `duration_data::Vector{UpDown}` : gives how many time steps variable needs to be up or down
+* `initial_duration_on::Vector{`[`InitialCondition`](@ref)`}` : gives initial number of time steps variable is up
+* `initial_duration_off::Vector{`[`InitialCondition`](@ref)`}` : gives initial number of time steps variable is down
+* `cons_name::Symbol` : name of the constraint
+* `var_keys::Tuple{`[`VariableKey`](@ref)`, `[`VariableKey`](@ref)`, `[`VariableKey`](@ref)`}` : names of the variables
 - : var_keys[1] : varon
 - : var_keys[2] : varstart
 - : var_keys[3] : varstop
@@ -356,15 +356,15 @@ for i in the set of time steps.
 for i in the set of time steps.
 
 If ``t \leq d_{min} - d_{init}`` and ``d_{init} > 0``, the row also holds the constant 1, as in
-`device_duration_retrospective!`.
+[`device_duration_retrospective!`](@ref).
 
 
 # Arguments
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* duration_data::Vector{UpDown} : gives how many time steps variable needs to be up or down
-* initial_duration::Matrix{InitialCondition} : gives initial conditions for up (column 1) and down (column 2)
-* cons_name::Symbol : name of the constraint
-* var_keys::Tuple{VariableKey, VariableKey, VariableKey}) : names of the variables
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `duration_data::Vector{UpDown}` : gives how many time steps variable needs to be up or down
+* `initial_duration::Matrix{`[`InitialCondition`](@ref)`}` : gives initial conditions for up (column 1) and down (column 2)
+* `cons_name::Symbol` : name of the constraint
+* `var_keys::Tuple{`[`VariableKey`](@ref)`, `[`VariableKey`](@ref)`, `[`VariableKey`](@ref)`}` : names of the variables
 - : var_keys[1] : varon
 - : var_keys[2] : varstart
 - : var_keys[3] : varstop

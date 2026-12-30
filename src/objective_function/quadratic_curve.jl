@@ -114,7 +114,8 @@ function _check_quadratic_monotonicity(
 end
 
 @doc raw"""
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
+Adds to the cost function cost terms for sum of variables with common factor to be used for
+cost expression for an [`OptimizationContainer`](@ref) model.
 
 # Equation
 
@@ -129,10 +130,10 @@ linear cost term `sum(variable)*cost_data[2]`
 
 # Arguments
 
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* var_key::VariableKey: The variable name
-* component_name::String: The component_name of the variable container
-* cost_component::IS.CostCurve{IS.QuadraticCurve} : container for quadratic factors
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `var_key::`[`VariableKey`](@ref) : the variable name
+* `component_name::String` : the `component_name` of the variable container
+* `cost_component::`[`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.QuadraticCurve`](@extref)`}` : container for quadratic factors
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,
@@ -198,7 +199,8 @@ function _add_fuel_quadratic_variable_cost!(
 end
 
 @doc raw"""
-Adds to the cost function cost terms for sum of variables with common factor to be used for cost expression for optimization_container model.
+Adds to the cost function cost terms for sum of variables with common factor to be used for
+cost expression for an [`OptimizationContainer`](@ref) model.
 
 # Equation
 
@@ -213,10 +215,10 @@ linear cost term `sum(variable)*cost_data[2]`
 
 # Arguments
 
-* container::OptimizationContainer : the optimization_container model built in InfrastructureOptimizationModels
-* var_key::VariableKey: The variable name
-* component_name::String: The component_name of the variable container
-* cost_component::IS.EnergyInputCurve{IS.QuadraticCurve} : container for quadratic factors
+* `container::`[`OptimizationContainer`](@ref) : the optimization container model built in `InfrastructureOptimizationModels`
+* `var_key::`[`VariableKey`](@ref) : the variable name
+* `component_name::String` : the `component_name` of the variable container
+* `cost_component::InfrastructureSystems.EnergyInputCurve{`[`InfrastructureSystems.QuadraticCurve`](@extref)`}` : container for quadratic factors
 """
 function add_variable_cost_to_objective!(
     container::OptimizationContainer,

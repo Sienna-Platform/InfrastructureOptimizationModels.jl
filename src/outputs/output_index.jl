@@ -51,11 +51,11 @@ output_index(model, key::OptimizationContainerKey) = output_index(key)
 
 """
 Return the `OutputIndex` of `key` from its types alone. The default reads the component type
-of the key: one component position and time last, and for a `ComponentPairKey{A, B}` the
-positions `B` then `A`. The piecewise linear slope and breakpoint parameters and block width
-constraints have the component, then a label position (`tranche`, `breakpoint`, or `block`),
-then time. A package adds a method for a key type it owns whose arrays have other positions.
-See also `output_index(model, key)`.
+of the key: one component position and time last, and for a [`ComponentPairKey`](@ref)`{A, B}`
+the positions `B` then `A`. The piecewise linear slope and breakpoint parameters and block
+width constraints have the component, then a label position (`tranche`, `breakpoint`, or
+`block`), then time. A package adds a method for a key type it owns whose arrays have other
+positions. See also `output_index(model, key)`.
 """
 output_index(::OptimizationContainerKey{T, U}) where {T, U} = OutputIndex((U,), 2)
 output_index(::OptimizationContainerKey{T, ComponentPairKey{A, B}}) where {T, A, B} =

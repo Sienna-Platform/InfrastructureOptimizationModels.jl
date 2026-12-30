@@ -11,7 +11,7 @@ No-op bilinear approximation: returns exact x·y as a QuadExpr.
 
 # Arguments
 - `::NoBilinearApproxConfig`: no-op configuration (no fields)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods
@@ -58,7 +58,7 @@ without changing the call site) but are unused here.
 
 # Arguments
 - `::NoBilinearApproxConfig`: no-op configuration (no fields)
-- `container::OptimizationContainer`: the optimization container
+- `container::OptimizationContainer`: the [`OptimizationContainer`](@ref)
 - `::Type{C}`: component type
 - `names::Vector{String}`: component names
 - `time_steps::UnitRange{Int}`: time periods

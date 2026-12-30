@@ -16,12 +16,12 @@ simulation) or **time-varying** (changing at each time step). For example:
 IOM supports both cases. The key difference is how the objective function terms are
 stored and updated:
 
-| Property          | Static (Invariant)              | Time-Varying (Variant)           |
-|:----------------- |:------------------------------- |:-------------------------------- |
-| Cost data source  | Directly from the component     | From parameter containers        |
-| Objective storage | Invariant expression            | Variant expression               |
-| When computed     | Once at model build time        | Rebuilt at each simulation step  |
-| Typical use       | `CostCurve`, `EnergyInputCurve` | `MarketBidCost` with time series |
+| Property          | Static (Invariant)                                               | Time-Varying (Variant)                                   |
+|:----------------- |:---------------------------------------------------------------- |:-------------------------------------------------------- |
+| Cost data source  | Directly from the component                                      | From parameter containers                                |
+| Objective storage | Invariant expression                                             | Variant expression                                       |
+| When computed     | Once at model build time                                         | Rebuilt at each simulation step                          |
+| Typical use       | [`InfrastructureSystems.CostCurve`](@extref), `EnergyInputCurve` | [`PowerSystems.MarketBidCost`](@extref) with time series |
 
 ```mermaid
 flowchart LR
@@ -48,7 +48,7 @@ arrays indexed by `[device, time]` or `[device, segment, time]`.
 
 ### The Parameter Decomposition Pipeline
 
-Consider a generator with a `MarketBidCost` whose offer curves come from a time series.
+Consider a generator with a [`PowerSystems.MarketBidCost`](@extref) whose offer curves come from a time series.
 The data flows through three stages:
 
 ```mermaid
@@ -83,12 +83,12 @@ flowchart TD
 ```
 
 **Stage 1 — Storage:** PSY stores each cost field independently. An offer curve is stored
-as a time series of `PiecewiseStepData` objects, each containing slopes and breakpoints
+as a time series of [`InfrastructureSystems.PiecewiseStepData`](@extref) objects, each containing slopes and breakpoints
 for one time step.
 
 **Stage 2 — Decomposition:** POM orchestrates the decomposition. For each parameter type,
 it checks which devices have time series data, validates the data, and calls
-`add_parameters!` to populate the containers. POM splits each `PiecewiseStepData` into
+[`add_parameters!`](@ref) to populate the containers. POM splits each [`InfrastructureSystems.PiecewiseStepData`](@extref) into
 separate slope and breakpoint arrays for JuMP. [`validate_pwl_cost_data`](@ref) checks the
 curvature of the data for a sense.
 
@@ -167,26 +167,26 @@ terms are added via [`add_cost_term_invariant!`](@ref) or
 Contains cost terms whose coefficients come from time-varying parameters. These terms are
 added via [`add_cost_term_variant!`](@ref) or [`add_to_objective_variant_expression!`](@ref).
 
-**Why the split?** In rolling-horizon simulations (e.g., `EmulationModel`), the model is
+**Why the split?** In rolling-horizon simulations (e.g., [`EmulationModel`](@ref)), the model is
 solved repeatedly with updated data. Invariant terms do not need to be recomputed, saving
 time. Only variant terms are cleared and rebuilt with fresh parameter values.
 
 ## Time-Varying PWL: End-to-End Example
 
-Consider a thermal generator `"gen1"` with a `MarketBidCost` whose incremental offer
+Consider a thermal generator `"gen1"` with a [`PowerSystems.MarketBidCost`](@extref) whose incremental offer
 curves come from a time series. Here is the full flow:
 
 ### Step 1: Parameter Orchestration
 
 POM runs this step during model construction. It is not part of IOM:
 
- 1. Filters devices that have `MarketBidCost`.
+ 1. Filters devices that have [`PowerSystems.MarketBidCost`](@extref).
 
  2. For each parameter type (slopes, breakpoints, cost-at-min, startup, shutdown):
     
       + Validates the cost data on each device.
       + Checks which devices have time series for that parameter.
-      + Calls `add_parameters!` to create and populate the parameter container.
+      + Calls [`add_parameters!`](@ref) to create and populate the parameter container.
 
 The slope and breakpoint containers are the types that the sense returns from
 [`get_slope_parameter`](@ref) and [`get_breakpoint_parameter`](@ref).
@@ -227,11 +227,11 @@ Not all time-varying costs are piecewise linear. Some are simple proportional
 (linear) costs that change over time. For example:
 
   - **Fuel cost:** A `EnergyInputCurve` with a time-varying fuel price.
-  - **On-variable cost:** The cost at minimum generation from a `MarketBidCost`.
+  - **On-variable cost:** The cost at minimum generation from a [`PowerSystems.MarketBidCost`](@extref).
   - **Start-up / shut-down costs:** May vary by time step.
 
-These use the scalar parameter types (`FuelCostParameter`, a cost-at-min parameter type,
-`StartupCostParameter`, `ShutdownCostParameter`) and follow the same variant/invariant
+These use the scalar parameter types ([`FuelCostParameter`](@ref), a cost-at-min parameter type,
+[`StartupCostParameter`](@ref), [`ShutdownCostParameter`](@ref)) and follow the same variant/invariant
 pattern:
 
 ```mermaid
@@ -251,7 +251,7 @@ the time-varying function ([`add_start_up_cost_time_series_to_objective!`](@ref)
 [`add_shut_down_cost_time_series_to_objective!`](@ref)) by dispatch on the cost type.
 
 For proportional costs (e.g., on-variable cost for thermal generators),
-[`add_proportional_cost_maybe_time_variant!`](@ref) queries POM's `proportional_cost`
+[`add_proportional_cost_maybe_time_variant!`](@ref) queries POM's [`proportional_cost`](@ref)
 implementation at each time step and routes the result to the appropriate objective
 expression.
 
@@ -260,15 +260,15 @@ expression.
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                            | POM                                                 |
-|:-------------------------------------- |:---------------------------------------------- |:--------------------------------------------------- |
-| Define parameter types                 | Abstract parameter types, the sense interface  | Concrete parameter types and cost senses            |
-| Orchestrate parameter creation         | —                                              | `process_cost_parameters!`                          |
-| Validate device-specific constraints   | Generic validation                             | Device-specific overloads (e.g., multi-start units) |
-| Populate parameter containers          | —                                              | `add_parameters!` implementations                   |
-| Read parameters during objective build | `add_pwl_cost_term!`, `add_cost_term_variant!` | PWL offset hooks                                    |
-| Determine if cost is time-varying      | —                                              | `is_time_variant_proportional` implementations      |
-| Extract proportional cost per step     | —                                              | `proportional_cost` implementations                 |
+| Responsibility                         | IOM                                                            | POM                                                    |
+|:-------------------------------------- |:-------------------------------------------------------------- |:------------------------------------------------------ |
+| Define parameter types                 | Abstract parameter types, the sense interface                  | Concrete parameter types and cost senses               |
+| Orchestrate parameter creation         | —                                                              | `process_cost_parameters!`                             |
+| Validate device-specific constraints   | Generic validation                                             | Device-specific overloads (e.g., multi-start units)    |
+| Populate parameter containers          | —                                                              | [`add_parameters!`](@ref) implementations              |
+| Read parameters during objective build | [`add_pwl_cost_term!`](@ref), [`add_cost_term_variant!`](@ref) | PWL offset hooks                                       |
+| Determine if cost is time-varying      | —                                                              | [`is_time_variant_proportional`](@ref) implementations |
+| Extract proportional cost per step     | —                                                              | [`proportional_cost`](@ref) implementations            |
 
 ```mermaid
 sequenceDiagram

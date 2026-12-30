@@ -64,12 +64,29 @@ get_container(internal::ModelInternal) = internal.container
 get_recorders(internal::ModelInternal) = internal.recorders
 get_store_params(internal::ModelInternal) = internal.store_params
 get_status(internal::ModelInternal) = internal.status
+"""
+Return `true` if the optimization model's internal container has been released from memory.
+"""
 is_released(internal::ModelInternal) = internal.released
+
+"""
+Return the dictionary of constraint containers stored in `internal`'s
+[`OptimizationContainer`](@ref).
+"""
 get_constraints(internal::ModelInternal) = internal.container.constraints
 get_execution_count(internal::ModelInternal) = internal.execution_count
 get_executions(internal::ModelInternal) = internal.executions
+
+"""
+Return the auxiliary [`OptimizationContainer`](@ref) used to solve the initialization
+problem, or `nothing` if none is set.
+"""
 get_initial_conditions_model_container(internal::ModelInternal) =
     internal.initial_conditions_model_container
+
+"""
+Return the [`OptimizationContainer`](@ref) owned by `internal`.
+"""
 get_optimization_container(internal::ModelInternal) = internal.container
 get_output_dir(internal::ModelInternal) = internal.output_dir
 get_time_series_cache(internal::ModelInternal) = internal.time_series_cache
@@ -82,6 +99,9 @@ set_file_level!(internal::ModelInternal, val) = internal.file_level = val
 
 set_executions!(internal::ModelInternal, val::Int) = internal.executions = val
 set_execution_count!(internal::ModelInternal, val::Int) = internal.execution_count = val
+"""
+Mark whether the optimization model's internal container has been released from memory.
+"""
 set_released!(internal::ModelInternal, val::Bool) = internal.released = val
 
 function set_schedule_catalog!(internal::ModelInternal, catalog::ScheduleCatalog)
@@ -89,6 +109,10 @@ function set_schedule_catalog!(internal::ModelInternal, catalog::ScheduleCatalog
     return
 end
 
+"""
+Set the auxiliary [`OptimizationContainer`](@ref) used to solve the initialization problem
+(or `nothing` to clear it).
+"""
 function set_initial_conditions_model_container!(
     internal::ModelInternal,
     val::Union{Nothing, AbstractOptimizationContainer},

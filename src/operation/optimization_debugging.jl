@@ -1,5 +1,7 @@
 """
-Each Tuple corresponds to (con_name, internal_index, moi_index)
+Return a vector of `(constraint_key, internal_index, moi_index)` tuples for every constraint
+in `model` (an [`AbstractOptimizationModel`](@ref)), mapping each [`ConstraintKey`](@ref)
+and flat container index to its MathOptInterface optimizer index.
 """
 function get_all_constraint_index(model::AbstractOptimizationModel)
     con_index = Vector{Tuple{ConstraintKey, Int, Int}}()
@@ -14,7 +16,9 @@ function get_all_constraint_index(model::AbstractOptimizationModel)
 end
 
 """
-Each Tuple corresponds to (con_name, internal_index, moi_index)
+Return a vector of `(var_name, internal_index, moi_index)` tuples for every variable in
+`model` (an [`AbstractOptimizationModel`](@ref)), mapping each encoded variable key and
+flat container index to its MathOptInterface optimizer index.
 """
 function get_all_variable_index(model::AbstractOptimizationModel)
     var_keys = get_all_variable_keys(model)
@@ -33,6 +37,10 @@ function get_all_variable_keys(model::AbstractOptimizationModel)
     return var_index
 end
 
+"""
+Return the JuMP constraint reference in `model` whose MathOptInterface optimizer index
+equals `index`, or `nothing` if not found. See also [`get_all_constraint_index`](@ref).
+"""
 function get_constraint_index(model::AbstractOptimizationModel, index::Int)
     container = get_optimization_container(model)
     constraints = get_constraints(container)
@@ -45,6 +53,10 @@ function get_constraint_index(model::AbstractOptimizationModel, index::Int)
     return
 end
 
+"""
+Return the JuMP variable reference in `model` whose MathOptInterface optimizer index equals
+`index`, or `nothing` if not found. See also [`get_all_variable_index`](@ref).
+"""
 function get_variable_index(model::AbstractOptimizationModel, index::Int)
     container = get_optimization_container(model)
     variables = get_variables(container)

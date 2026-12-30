@@ -4,10 +4,10 @@ more blocks, and each block is a contiguous range of time steps.
 
 Subtypes implement:
 
-  - `get_period_count(tm)`: number of periods
-  - `get_block_ranges(tm)`: the time steps of each block, ordered and contiguous
-  - `get_block_period_index(tm)`: the period each block belongs to
-  - `get_timestamps(tm)`: the time stamp of each time step
+  - [`get_period_count`](@ref)`(tm)`: number of periods
+  - [`get_block_ranges`](@ref)`(tm)`: the time steps of each block, ordered and contiguous
+  - [`get_block_period_index`](@ref)`(tm)`: the period each block belongs to
+  - [`get_timestamps`](@ref)`(tm)`: the time stamp of each time step
 
 Optional accessors, implemented by mappings whose consumers need them (e.g. investment
 time mappings):
@@ -20,21 +20,50 @@ time mappings):
 abstract type AbstractTimeMapping end
 
 """
-Placeholder held by an `OptimizationContainer` until `set_time_mapping!` attaches a mapping.
+Placeholder held by an [`OptimizationContainer`](@ref) until [`set_time_mapping!`](@ref)
+attaches an [`AbstractTimeMapping`](@ref).
 """
 struct NoTimeMapping <: AbstractTimeMapping end
 
+"""
+Return the number of upper-level periods in an [`AbstractTimeMapping`](@ref).
+"""
 function get_period_count end
+
+"""
+Return the ordered, contiguous time-step ranges for each block in an
+[`AbstractTimeMapping`](@ref).
+"""
 function get_block_ranges end
+
+"""
+Return a vector mapping each block index to its parent period index in an
+[`AbstractTimeMapping`](@ref).
+"""
 function get_block_period_index end
 function get_base_date end
 function get_total_operation_period_count end
 
+"""
+Return the `UnitRange` `1:length(get_timestamps(tm))` of time-step indices covered by `tm`.
+"""
 get_time_steps(tm::AbstractTimeMapping) = 1:length(get_timestamps(tm))
+
+"""
+Return the `UnitRange` `1:get_period_count(tm)` of period indices in `tm`.
+"""
 get_periods(tm::AbstractTimeMapping) = 1:get_period_count(tm)
+
+"""
+Return the vector of block indices belonging to `period` in `tm`.
+"""
 get_blocks(tm::AbstractTimeMapping, period::Int) =
     findall(==(period), get_block_period_index(tm))
 
+"""
+Return the concatenated vector of time-step indices belonging to `period` in `tm`. Errors
+if `period` has no blocks.
+"""
 function get_period_time_steps(tm::AbstractTimeMapping, period::Int)
     blocks = get_blocks(tm, period)
     if isempty(blocks)
@@ -43,6 +72,9 @@ function get_period_time_steps(tm::AbstractTimeMapping, period::Int)
     return reduce(vcat, get_block_ranges(tm)[blocks])
 end
 
+"""
+Return the period index containing time step `t` in `tm`. Errors if `t` is not in any block.
+"""
 function get_period_index(tm::AbstractTimeMapping, t::Int)
     ranges = get_block_ranges(tm)
     block = searchsortedlast(ranges, t; by = first)
@@ -52,14 +84,22 @@ function get_period_index(tm::AbstractTimeMapping, t::Int)
     return get_block_period_index(tm)[block]
 end
 
+"""
+Return the final time-step index belonging to `period` in `tm`.
+"""
 get_last_time_step(tm::AbstractTimeMapping, period::Int) =
     last(get_block_ranges(tm)[last(get_blocks(tm, period))])
 
+"""
+Return the vector of weights for each block in `tm`. Defaults to a vector of ones with one
+entry per block.
+"""
 get_block_weights(tm::AbstractTimeMapping) = ones(length(get_block_ranges(tm)))
 
 """
-Check that the blocks are contiguous and cover the time steps in order, without gaps or
-overlaps, that each block belongs to a valid period, and that each period has a block.
+Check that the blocks of an [`AbstractTimeMapping`](@ref) are contiguous and cover the time
+steps in order, without gaps or overlaps, that each block belongs to a valid period, that
+each period has at least one block, and that the block weights match the number of blocks.
 """
 function validate_time_mapping(tm::AbstractTimeMapping)
     ranges = get_block_ranges(tm)
@@ -115,8 +155,8 @@ function validate_time_mapping(tm::AbstractTimeMapping)
 end
 
 """
-Time mapping with one block per period. Calendar periods such as `Dates.Month(1)` or
-`Dates.Year(1)` give blocks of unequal length.
+[`AbstractTimeMapping`](@ref) subtype with one block per period. Calendar periods such as
+`Dates.Month(1)` or `Dates.Year(1)` give blocks of unequal length.
 
     NestedTimeMapping(initial_time, resolution, time_steps, period; allow_partial = false)
 
@@ -185,4 +225,8 @@ end
 get_period_count(tm::NestedTimeMapping) = length(tm.block_ranges)
 get_block_ranges(tm::NestedTimeMapping) = tm.block_ranges
 get_block_period_index(tm::NestedTimeMapping) = tm.block_period_index
+
+"""
+Return the vector of `Dates.DateTime` timestamps for each time step in `tm`.
+"""
 get_timestamps(tm::NestedTimeMapping) = tm.timestamps

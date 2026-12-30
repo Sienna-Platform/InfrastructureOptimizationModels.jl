@@ -1,5 +1,5 @@
 """
-Return the unit system (`IS.SU`, `IS.CU`, or `IS.NU`) of the values of an output key type.
+Return the unit system (`InfrastructureSystems.SU`, `InfrastructureSystems.CU`, or `InfrastructureSystems.NU`) of the values of an output key type.
 There is no default: each key type must define it.
 """
 function output_unit_system(::Type{T}) where {T <: OptimizationKeyType}
@@ -16,7 +16,7 @@ end
 
 """
 Return the `allowed_units` entry (for example `"rad"`) of an output key type.
-Define it only for key types with `output_unit_system` equal to `IS.NU`.
+Define it only for key types with `output_unit_system` equal to `InfrastructureSystems.NU`.
 """
 function natural_units(::Type{T}) where {T <: OptimizationKeyType}
     throw(ArgumentError("No `natural_units` method for $T."))
@@ -27,8 +27,8 @@ Return the factor that turns a store value of an output key type into a value in
 its dataset's label: the label says m3, and the store holds km3, so the factor is 1e9. The
 outputs writer multiplies every value of the dataset by it (and divides a dual per model step
 by the step length in hours, see `dual_scales_with_resolution`). The model store,
-`read_variable`, `read_dual`, and the outputs that read the store keep the store values.
-There is no default: each key type that writes a dataset must define it, and
+[`read_variable`](@ref), [`read_dual`](@ref), and the outputs that read the store keep the
+store values. There is no default: each key type that writes a dataset must define it, and
 `check_output_traits` lists each written key type that does not.
 """
 function output_value_factor(::Type{T}) where {T <: OptimizationKeyType}
@@ -60,7 +60,7 @@ end
 
 """
 Return `natural_units(T)` for the key `key` of the entry type `T` and the model `model`. See
-`output_unit_system(key, model)`. The descriptor calls it only when the unit system is `IS.NU`.
+`output_unit_system(key, model)`. The descriptor calls it only when the unit system is `InfrastructureSystems.NU`.
 """
 function natural_units(
     ::OptimizationContainerKey{T, U},
@@ -88,7 +88,7 @@ its dual is a cost per unit power per step. The outputs writer divides such a du
 step length in hours of the model's settings, so the outputs file holds a cost per unit
 energy at any resolution. A row that multiplies power by the step length, such as an energy
 balance, has a dual per unit energy already: return `false` for it. The model store,
-`read_dual`, and the outputs that read the store keep the raw JuMP dual.
+[`read_dual`](@ref), and the outputs that read the store keep the raw JuMP dual.
 
 There is no default: the package that defines a constraint type whose dual can be written
 must define it, and `check_output_traits` lists each written dual whose type does not.
@@ -136,7 +136,7 @@ trait it lacks, each key string whose `output_key_meaning` fails, and each dual 
 is not a positive finite `Float64`, as the writer requires. With a `container`, also list each
 dual key whose axis at the time position of its `output_index` is not the model's time steps, as
 the store requires. `natural_units` is checked only
-for keys whose unit system is `IS.NU`. With a `container`, also list each key whose
+for keys whose unit system is `InfrastructureSystems.NU`. With a `container`, also list each key whose
 `output_index` throws or does not fit the number of index positions of its array in
 `container`, and each key, dense or sparse, whose index positions do not split into
 datasets: `output_aggregate_rows`, `output_part_rows`, or `output_concrete_types` fails on
