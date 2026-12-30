@@ -1,5 +1,5 @@
 function _add_curve!(
-    ::AbstractDirectCostSense,
+    sense::AbstractDirectCostSense,
     curve::IS.CostCurve{<:Union{IS.LinearCurve, IS.QuadraticCurve}},
     container::OptimizationContainer,
     ::Type{U},
@@ -10,7 +10,8 @@ function _add_curve!(
 ) where {U, F}
     data = IS.get_function_data(IS.get_value_curve(curve))
     _check_quadratic_term(U, get_name(d), data)
-    _add_power_cost!(data, container, U, d, F, scale, multiplier, FuelCostExpression)
+    _add_power_cost!(
+        data, container, U, d, F, scale, multiplier, get_curve_cost_expression(sense))
     return
 end
 

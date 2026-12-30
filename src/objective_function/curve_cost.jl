@@ -1,7 +1,7 @@
 """
-The sense of a curve that is the cost of the device itself and not an offer. The curve type
-selects the cost expressions: `FuelCostExpression` for a `CostCurve`, and the expressions of
-the energy input for an `EnergyInputCurve`.
+The sense of a curve that is not an offer. The cost of a `CostCurve` goes to
+[`get_curve_cost_expression`](@ref) of the sense, `FuelCostExpression` by default. The cost
+of an `EnergyInputCurve` goes to the expressions of its energy input.
 """
 abstract type AbstractDirectCostSense end
 
@@ -15,6 +15,14 @@ Return true when the input at zero output of a linear or quadratic `EnergyInputC
 `sense` enters the model. It is true if a library does not add a method.
 """
 prices_input_at_zero(::AbstractDirectCostSense) = true
+
+"""
+    get_curve_cost_expression(sense::AbstractDirectCostSense) -> Type{<:CostExpressions}
+
+The cost expression that takes the cost of a `CostCurve` of `sense`. It is
+`FuelCostExpression` if a library does not add a method.
+"""
+get_curve_cost_expression(::AbstractDirectCostSense) = FuelCostExpression
 
 """
     CurveCost(sense, curve, scale, vom_rate)
@@ -38,8 +46,9 @@ end
 """
     add_curve_cost!(get_curve, container, U, devices, F; multiplier, skip_empty_curves)
 
-Add the cost curve of each device on its variable `U`: the variables, the rows, the objective
-terms and the cost expressions. `get_curve(device)` returns a [`CurveCost`](@ref).
+Add the cost curve of each device on `U`: the variables, the rows, the objective terms and
+the cost expressions. `U` is a variable or a linear expression with one entry for each device
+and step. `get_curve(device)` returns a [`CurveCost`](@ref).
 
 A curve can be linear, quadratic, piecewise points or piecewise blocks. Only two things can
 come from a time series: curves of blocks, and the price of an `EnergyInputCurve`.
@@ -82,7 +91,7 @@ function add_curve_cost!(
     skip_empty_curves::Bool = false,
 ) where {
     G,
-    U <: VariableType,
+    U <: Union{VariableType, ExpressionType},
     D <: IS.InfrastructureSystemsComponent,
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
@@ -135,10 +144,10 @@ function _add_output_rate!(
     d::D,
     ::Type{F},
     ::Type{E},
-) where {U <: VariableType, D, F, E <: ExpressionType}
+) where {U <: Union{VariableType, ExpressionType}, D, F, E <: ExpressionType}
     iszero(rate) && return
     arrays = _CostArrays(
-        container, get_variable(container, U, D), _cost_entries(container, E, D),
+        container, _get_entry(container, U, D), _cost_entries(container, E, D),
         get_time_steps(container))
     _add_priced_cost!(arrays, rate, get_name(d))
     _add_below_minimum_cost!(container, U, d, F, rate, E)
@@ -148,7 +157,7 @@ end
 # `PowerAboveMinimumVariable` does not hold the minimum `P_min_t * on_t` of the output.
 _add_below_minimum_cost!(
     ::OptimizationContainer,
-    ::Type{<:VariableType},
+    ::Type,
     d,
     ::Type,
     ::Float64,
@@ -489,7 +498,7 @@ function update_curve_cost!(
     ::Type{F},
 ) where {
     G,
-    U <: VariableType,
+    U <: Union{VariableType, ExpressionType},
     D <: IS.InfrastructureSystemsComponent,
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }

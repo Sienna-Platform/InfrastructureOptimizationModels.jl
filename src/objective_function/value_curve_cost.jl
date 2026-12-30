@@ -306,6 +306,10 @@ end
 _expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}) = "convex"
 _expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}) = "concave"
 
+_curvature_hint(::Val{OBJECTIVE_FUNCTION_POSITIVE}) = ""
+_curvature_hint(::Val{OBJECTIVE_FUNCTION_NEGATIVE}) =
+    ". The slopes of a benefit must not rise."
+
 """
     throw_pwl_curvature_error(sense, component, suffix)
 
@@ -321,7 +325,8 @@ function throw_pwl_curvature_error(
         ArgumentError(
             "$(uppercasefirst(string(sense))) cost curve for " *
             "$(nameof(typeof(component))) $(get_name(component)) " *
-            "is non-$(_expected_curvature(Val(get_objective_sign(sense))))$suffix",
+            "is non-$(_expected_curvature(Val(get_objective_sign(sense))))$suffix" *
+            _curvature_hint(Val(get_objective_sign(sense))),
         ),
     )
 end
@@ -382,11 +387,11 @@ function add_pwl_cost_term!(
     units_scaling_multiplier::Float64,
 ) where {
     C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
+    V <: Union{VariableType, ExpressionType},
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
     _check_pwl_default_keys(sense, container, component)
-    variables = get_variable(container, V, C)
+    variables = _get_entry(container, V, C)
     link_container, width_container =
         _lazy_pwl_constraint_containers!(
             container, get_block_constraint(sense), C, variables)
@@ -436,7 +441,7 @@ function _validate_pwl_start(
     breakpoints::Vector{Float64},
     anchor_point::Float64,
     t::Int,
-) where {C <: IS.InfrastructureSystemsComponent, V <: VariableType, F}
+) where {C <: IS.InfrastructureSystemsComponent, V, F}
     isfinite(first(breakpoints)) || throw(
         ArgumentError(
             "The cost curve of $(summary(component)) with $(nameof(F)) has a " *
@@ -472,7 +477,7 @@ function add_pwl_cost_step!(
     ::Type{C},
     name::String,
     t::Int,
-    priced_var::JuMP.VariableRef,
+    priced_var::JuMP.AbstractJuMPScalar,
     breakpoints::Vector{Float64},
     slopes::Vector{Float64},
     offset::JuMPOrFloat,

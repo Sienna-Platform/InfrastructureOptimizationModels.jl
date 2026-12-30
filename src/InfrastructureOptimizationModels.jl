@@ -316,7 +316,7 @@ export add_reserve_bound_range_constraints!, add_commitment_bound_range_constrai
 export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraints!
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
-export add_linear_cost!, add_unused_limit_cost!, ParameterRate
+export add_linear_cost!, add_unused_limit!, ParameterRate
 export add_curve_cost!, update_curve_cost!, CurveCost, ParameterCurve
 export add_curve_to_expression!
 export get_point_data
@@ -606,7 +606,7 @@ include("common_models/rateofchange_constraints.jl")
 # Objective function implementations
 include("objective_function/cost_term_helpers.jl") # add_cost_term_invariant!
 include("objective_function/common.jl")
-include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit_cost!
+include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit!
 
 # PWL cost types and interface (pure type definitions, no dependencies)
 include("objective_function/pwl_cost_types.jl")

@@ -1,6 +1,6 @@
 # `PowerAboveMinimumVariable` has no quadratic cost: the term would need
 # `(P_min_t * on_t + p_t)^2`. A zero term is a linear cost, with a warning.
-_check_quadratic_term(::Type{<:VariableType}, ::String, function_data) = nothing
+_check_quadratic_term(::Type, ::String, function_data) = nothing
 
 function _check_quadratic_term(
     ::Type{PowerAboveMinimumVariable},
@@ -21,6 +21,12 @@ function _check_quadratic_term(
     )
 end
 
+# A variable needs no temporary expression.
+_add_square!(cost::JuMP.QuadExpr, rate::Float64, power::JuMP.VariableRef) =
+    JuMP.add_to_expression!(cost, rate, power, power)
+_add_square!(cost::JuMP.QuadExpr, rate::Float64, power::JuMP.AffExpr) =
+    JuMP.add_to_expression!(cost, rate * power, power)
+
 # The terms are those of the device curve, which the monotonicity check reads. `multiplier`
 # gives them the objective sign. A zero quadratic term leaves a linear cost.
 function _add_quadraticcurve_variable_cost!(
@@ -33,13 +39,13 @@ function _add_quadraticcurve_variable_cost!(
     ::Type{E} = FuelCostExpression;
     multiplier::Float64 = 1.0,
 ) where {
-    T <: VariableType,
+    T <: Union{VariableType, ExpressionType},
     U <: AbstractDeviceFormulation,
     V <: IS.InfrastructureSystemsComponent,
     E <: CostExpressions,
 }
     name = get_name(component)
-    bounds = get_variable_cost_bounds(T, component, U)
+    bounds = get_variable_cost_bounds(container, T, component, U)
     _check_quadratic_monotonicity(
         name, quadratic_term_per_unit, proportional_term_per_unit, bounds.min, bounds.max)
     dt = get_resolution_in_hours(container)
@@ -49,11 +55,11 @@ function _add_quadraticcurve_variable_cost!(
         return
     end
     quadratic_rate = multiplier * quadratic_term_per_unit * dt
-    variable = get_variable(container, T, V)
+    variable = _get_entry(container, T, V)
     for t in get_time_steps(container)
         power = variable[name, t]
         cost = JuMP.QuadExpr()
-        JuMP.add_to_expression!(cost, quadratic_rate, power, power)
+        _add_square!(cost, quadratic_rate, power)
         JuMP.add_to_expression!(cost, linear_rate, power)
         add_to_objective_invariant_expression!(container, cost)
         # Also propagates to `ProductionCostExpression`.

@@ -272,48 +272,32 @@ function _add_service_costs!(
 end
 
 """
-    add_unused_limit_cost!(get_rate, container, U, P, devices, F, E)
+    add_unused_limit!(container, X, U, P, devices, F)
 
-Add `rate * (limit - U[name, t])` of each device to the objective and to the cost expression
-`E`, at the steps where its status is one. The limit is the time series parameter `P`. A
-device without a row in `P` has the upper bound of `U` as its limit. `get_rate(device)`
-returns a `Float64` with the step length. Zero leaves the device out. The library must define
+Add the expression `X = limit - U[name, t]` of each device. It is zero at the steps where the
+status of the device is zero. The limit is the time series parameter `P`. A device without a
+row in `P` has the upper bound of `U` as its limit. The library must define
 `get_variable_upper_bound` for a device without the parameter.
+Price `X` with [`add_linear_cost!`](@ref) or [`add_curve_cost!`](@ref).
 """
-function add_unused_limit_cost!(
-    get_rate::G,
+function add_unused_limit!(
     container::OptimizationContainer,
+    ::Type{X},
     ::Type{U},
     ::Type{P},
     devices::Vector{D},
     ::Type{F},
-    ::Type{E},
 ) where {
-    G,
+    X <: ExpressionType,
     U <: VariableType,
     P <: TimeSeriesParameter,
     D <: IS.InfrastructureSystemsComponent,
     F,
-    E <: ExpressionType,
 }
-    arrays = _CostArrays(
-        container, get_variable(container, U, D), _cost_entries(container, E, D),
-        get_time_steps(container))
-    _add_unused_limit_costs!(
-        get_rate, arrays, get_component_statuses(container, D), U, P, devices, F)
-    return
-end
-
-function _add_unused_limit_costs!(
-    get_rate::G,
-    arrays,
-    statuses,
-    ::Type{U},
-    ::Type{P},
-    devices::Vector{D},
-    ::Type{F},
-) where {G, U, P, D, F}
-    container = arrays.container
+    time_steps = get_time_steps(container)
+    unused = add_expression_container!(container, X, D, get_name.(devices), time_steps)
+    variable = get_variable(container, U, D)
+    statuses = get_component_statuses(container, D)
     # The parameter can have rows for only some of the devices of a type.
     with_row = String[]
     if has_container_key(container, P, D)
@@ -321,36 +305,35 @@ function _add_unused_limit_costs!(
         with_row = axes(get_multiplier_array(parameter), 1)
     end
     for d in devices
-        rate = get_rate(d)
-        iszero(rate) && continue
         name = get_name(d)
         if name in with_row
             values = get_parameter_column_refs(parameter, name)
             multipliers = get_multiplier_array(parameter)
-            _add_unused_cost!(
-                t -> values[t] * multipliers[name, t], arrays, statuses, rate, name)
+            _add_unused_limit!(
+                t -> values[t] * multipliers[name, t],
+                unused, variable, statuses, name, time_steps)
         else
-            _add_unused_cost!(
+            _add_unused_limit!(
                 Returns(get_variable_upper_bound(U, d, F)),
-                arrays, statuses, rate, name,
-            )
+                unused, variable, statuses, name, time_steps)
         end
     end
     return
 end
 
-function _add_unused_cost!(
+# Function barrier: the containers give the arrays with abstract types.
+function _add_unused_limit!(
     limit::L,
-    arrays,
+    unused,
+    variable,
     statuses,
-    rate::Float64,
     name,
+    time_steps,
 ) where {L}
-    for t in arrays.time_steps
+    for t in time_steps
         iszero(get_component_status(statuses, name, t)) && continue
-        cost = (limit(t) - arrays.variable[name, t]) * rate
-        _add_to_entries!(arrays.container, arrays.entries, rate, name, t, cost)
-        add_to_objective_invariant_expression!(arrays.container, cost)
+        JuMP.add_to_expression!(unused[name, t], limit(t))
+        JuMP.add_to_expression!(unused[name, t], -1.0, variable[name, t])
     end
     return
 end

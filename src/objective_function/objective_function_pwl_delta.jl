@@ -202,7 +202,7 @@ function _lazy_pwl_constraint_containers!(
     container::OptimizationContainer,
     ::Type{W},
     ::Type{T},
-    variables::JuMPVariableArray,
+    variables::DenseAxisArray,
 ) where {
     T <: IS.InfrastructureSystemsComponent,
     W <: AbstractPiecewiseLinearBlockConstraint,

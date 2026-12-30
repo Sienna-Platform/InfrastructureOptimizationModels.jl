@@ -92,13 +92,14 @@ function _add_pwl_weights!(
     name::String,
     t::Int,
     n_points::Int,
+    base_name::String,
 )
     weights = Vector{JuMP.VariableRef}(undef, n_points)
     for i in 1:n_points
         weights[i] =
             var_container[name, i, t] = JuMP.@variable(
                 model,
-                base_name = "PiecewiseLinearCostVariable_$(name)_{pwl_$(i), $t}",
+                base_name = "$(base_name)_{pwl_$(i), $t}",
                 lower_bound = 0.0,
                 upper_bound = 1.0
             )

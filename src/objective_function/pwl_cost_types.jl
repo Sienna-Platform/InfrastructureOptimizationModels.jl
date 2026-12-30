@@ -121,7 +121,8 @@ validate_pwl_breakpoints_data(breakpoints::Vector{Float64}, anchor_point::Float6
     get_pwl_anchor_points(container, component, ::Type{V}) -> Vector{Float64}
 
 Extension point: the power that the first breakpoint of the curve of `component` is
-measured from, for each time step, on the system base. `V` is the priced variable type.
+measured from, for each time step, on the system base. `V` is the priced variable or
+expression type.
 It is zero by default. For `PowerAboveMinimumVariable` it is the minimum power of each time
 step, and a library must add the method.
 """
@@ -129,7 +130,7 @@ function get_pwl_anchor_points(
     container::OptimizationContainer,
     component::IS.InfrastructureSystemsComponent,
     ::Type{V},
-) where {V <: VariableType}
+) where {V <: Union{VariableType, ExpressionType}}
     return _default_anchor_points(container, component, V)
 end
 
@@ -137,7 +138,7 @@ end
 _default_anchor_points(
     container::OptimizationContainer,
     ::IS.InfrastructureSystemsComponent,
-    ::Type{<:VariableType},
+    ::Type,
 ) = zeros(length(get_time_steps(container)))
 
 function _default_anchor_points(
@@ -167,9 +168,9 @@ struct OnVariablePWLOffset <: PWLOffsetKind end
     pwl_offset_kind(::Type{C}, ::Type{V}, ::Type{F}) -> PWLOffsetKind
 
 Extension point: the offset of the link row for the component type `C`, the priced variable
-`V` and the formulation `F`. It is [`NoPWLOffset`](@ref) if a library does not add a method.
+or expression `V` and the formulation `F`. It is [`NoPWLOffset`](@ref) if a library does not add a method.
 """
-pwl_offset_kind(::Type, ::Type{<:VariableType}, ::Type) = NoPWLOffset()
+pwl_offset_kind(::Type, ::Type, ::Type) = NoPWLOffset()
 
 """
     has_pwl_offset(::Type{C}, ::Type{V}, ::Type{F}) -> Bool
@@ -184,7 +185,7 @@ function has_pwl_offset(
     ::Type{F},
 ) where {
     C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
+    V <: Union{VariableType, ExpressionType},
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
     return _has_pwl_offset(pwl_offset_kind(C, V, F))
@@ -208,7 +209,7 @@ function get_pwl_offset_multipliers(
     ::Type{F},
 ) where {
     C <: IS.InfrastructureSystemsComponent,
-    V <: VariableType,
+    V <: Union{VariableType, ExpressionType},
     F <: Union{AbstractDeviceFormulation, AbstractServiceFormulation},
 }
     return _apply_component_statuses(

@@ -197,19 +197,32 @@ function get_ramp_limits(
 end
 
 """
-Extension point: the `(min, max)` bounds of the variable `V` of `component` under the
-formulation `F`. The quadratic cost code reads them to check that the cost is monotonic.
+Extension point: the `(min, max)` bounds of the variable or expression `V` of `component`
+under the formulation `F`. The quadratic cost code reads them to check that the cost is
+monotonic.
 """
 function get_variable_cost_bounds(
     ::Type{V},
     component::IS.InfrastructureSystemsComponent,
     ::Type{F},
-) where {V <: VariableType, F <: AbstractDeviceFormulation}
+) where {V <: Union{VariableType, ExpressionType}, F <: AbstractDeviceFormulation}
     error(
         "`get_variable_cost_bounds` not implemented for component $(typeof(component)), \
         variable $V, formulation $F. Implement it in the downstream package (e.g. POM).",
     )
 end
+
+"""
+The bounds with the container. Add a method if a bound comes from a parameter. The default
+is the form with no container.
+"""
+get_variable_cost_bounds(
+    ::OptimizationContainer,
+    ::Type{V},
+    component::IS.InfrastructureSystemsComponent,
+    ::Type{F},
+) where {V <: Union{VariableType, ExpressionType}, F <: AbstractDeviceFormulation} =
+    get_variable_cost_bounds(V, component, F)
 
 """
 Per-step minimum and maximum bounds of `device` for the constraint `T`, as two vectors over

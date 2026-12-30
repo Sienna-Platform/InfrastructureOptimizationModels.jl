@@ -15,7 +15,7 @@ _point_multiplier(::IS.EnergyInputCurve, ::Float64) = 1.0
 # `P_min_t * on_t`.
 struct _NoMinimum end
 
-_minimum_output(::OptimizationContainer, ::Type{<:VariableType}, component) = _NoMinimum()
+_minimum_output(::OptimizationContainer, ::Type, component) = _NoMinimum()
 _minimum_output(
     container::OptimizationContainer,
     ::Type{PowerAboveMinimumVariable},
@@ -58,11 +58,17 @@ struct _PointInputs{C, E, P}
     price::P
 end
 
-_point_target(container::OptimizationContainer, ::IS.CostCurve, ::Type{D}) where {D} =
-    _PointCosts(_cost_entries(container, FuelCostExpression, D))
+_point_target(
+    container::OptimizationContainer,
+    sense::AbstractDirectCostSense,
+    ::IS.CostCurve,
+    ::Type{D},
+) where {D} =
+    _PointCosts(_cost_entries(container, get_curve_cost_expression(sense), D))
 
 _point_target(
     container::OptimizationContainer,
+    ::AbstractDirectCostSense,
     curve::IS.EnergyInputCurve,
     ::Type{D},
 ) where {D} = _PointInputs(
@@ -115,12 +121,17 @@ function _add_point_cost!(
     return
 end
 
+# The containers of the cost of the device itself have an empty meta. A curve of a different
+# cost expression needs its own containers and variable names.
+_point_meta(::Type{FuelCostExpression}) = CONTAINER_KEY_EMPTY_META
+_point_meta(::Type{E}) where {E <: CostExpressions} = string(nameof(E))
+
 # A curve of points ``(P_i, C_i)``. At each step the weights ``\\lambda_i \\in [0, 1]`` give
 # the power ``\\sum_i \\lambda_i P_i``, sum to the on status, and cost
 # ``\\sum_i \\lambda_i C_i``. The curve gets an SOS2 set if its cost with the sign of the
 # objective is not convex. A curve with only zero costs adds nothing.
 function _add_curve!(
-    ::AbstractDirectCostSense,
+    sense::AbstractDirectCostSense,
     curve::_PointCurve,
     container::OptimizationContainer,
     ::Type{U},
@@ -142,26 +153,33 @@ function _add_curve!(
         )
     end
     name = get_name(d)
+    meta = _point_meta(get_curve_cost_expression(sense))
+    base_name = "PiecewiseLinearCostVariable_"
+    if !isempty(meta)
+        base_name *= "$(meta)_"
+    end
     # Each container is read one time for each device, before the loop.
     containers = (
-        weights = lazy_container_addition!(container, PiecewiseLinearCostVariable, D),
+        weights = lazy_container_addition!(
+            container, PiecewiseLinearCostVariable, D; meta),
         link = lazy_container_addition!(
-            container, PiecewiseLinearCostConstraint, D, String[], Int[]; sparse = true,
-        ),
+            container, PiecewiseLinearCostConstraint, D, String[], Int[];
+            sparse = true, meta),
         sum = lazy_container_addition!(
             container, PiecewiseLinearCostNormalizationConstraint, D, String[], Int[];
-            sparse = true),
+            sparse = true, meta),
     )
     _add_point_steps!(
         container,
         D,
         name,
         data,
-        get_variable(container, U, D),
+        _get_entry(container, U, D),
         _minimum_output(container, U, d),
         get_on_status_row(container, F, d),
         containers,
-        _point_target(container, curve, D),
+        base_name * name,
+        _point_target(container, sense, curve, D),
         rate,
         convex,
     )
@@ -178,6 +196,7 @@ function _add_point_steps!(
     minimum_output,
     status::Vector,
     containers,
+    base_name::String,
     target,
     rate::Float64,
     convex::Bool,
@@ -186,7 +205,8 @@ function _add_point_steps!(
     breakpoints = IS.get_x_coords(data)
     values = IS.get_y_coords(data)
     for t in get_time_steps(container)
-        weights = _add_pwl_weights!(containers.weights, model, name, t, length(breakpoints))
+        weights = _add_pwl_weights!(
+            containers.weights, model, name, t, length(breakpoints), base_name)
         containers.link[name, t] = _add_link_row(
             model, minimum_output, power[name, t], status, t, weights, breakpoints)
         containers.sum[name, t] = JuMP.@constraint(model, sum(weights) == status[t])

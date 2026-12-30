@@ -787,3 +787,95 @@ end
         end
     end
 end
+
+struct TestNetOutput <: IOM.ExpressionType end
+struct MockOtherSense <: IOM.AbstractDirectCostSense end
+IOM.get_curve_cost_expression(::MockOtherSense) = IOM.CurtailmentCostExpression
+IOM.get_variable_cost_bounds(
+    ::Type{TestNetOutput}, ::MockCurveGen, ::Type{TestCurveCommitment}) =
+    (min = 0.0, max = 10.0)
+
+# The curve prices `net = 5 - x` with `x = 2`, so its cost is `C(3)`.
+function solved_expression_cost(curve, sense)
+    device = MockCurveGen("g")
+    container = setup_curve_container(
+        device, TestCostVariable; expressions = (IOM.CurtailmentCostExpression,))
+    model = IOM.get_jump_model(container)
+    net = IOM.add_expression_container!(container, TestNetOutput, MockCurveGen, ["g"], 1:2)
+    for t in 1:2
+        JuMP.fix(var_of(container, TestCostVariable, t), 2.0)
+        JuMP.fix(var_of(container, IOM.OnVariable, t), 1.0)
+        net["g", t] = 5.0 - var_of(container, TestCostVariable, t)
+    end
+    add_mock_curve!(container, TestNetOutput, device, curve, sense, 0.0)
+    cost = IOM.get_invariant_terms(IOM.get_objective_expression(container))
+    JuMP.@objective(model, Min, cost)
+    JuMP.set_optimizer(model, HiGHS.Optimizer)
+    JuMP.set_silent(model)
+    JuMP.optimize!(model)
+    entry = IOM.get_expression(container, IOM.CurtailmentCostExpression, MockCurveGen)
+    return JuMP.objective_value(model), JuMP.value(entry["g", 1])
+end
+
+@testset "add_curve_cost!: a curve on an expression, in the cost expression of its sense" begin
+    points = [(x = 0.0, y = 0.0), (x = 2.0, y = 4.0), (x = 5.0, y = 13.0)]
+    for (data, cost) in (
+        (IS.LinearFunctionData(4.0, 0.0), 12.0),
+        (IS.QuadraticFunctionData(1.0, 4.0, 0.0), 21.0),
+        (IS.PiecewiseLinearData(points), 7.0),
+    )
+        curve = IS.CostCurve(IS.InputOutputCurve(data), IS.SystemBaseUnit())
+        total, entry = solved_expression_cost(curve, MockOtherSense())
+        @test total ≈ 2 * cost atol = 1e-5
+        @test entry ≈ cost atol = 1e-5
+    end
+end
+
+@testset "add_curve_cost!: two point curves on one device keep their own containers" begin
+    device = MockCurveGen("g")
+    container = setup_curve_container(
+        device, IOM.ActivePowerVariable;
+        expressions = (IOM.FuelCostExpression, IOM.CurtailmentCostExpression))
+    model = IOM.get_jump_model(container)
+    net = IOM.add_expression_container!(container, TestNetOutput, MockCurveGen, ["g"], 1:2)
+    for t in 1:2
+        power = var_of(container, IOM.ActivePowerVariable, t)
+        JuMP.fix(power, 2.0)
+        JuMP.fix(var_of(container, IOM.OnVariable, t), 1.0)
+        net["g", t] = 5.0 - power
+    end
+    point_curve(points) = IS.CostCurve(
+        IS.InputOutputCurve(IS.PiecewiseLinearData(points)), IS.SystemBaseUnit())
+    add_mock_curve!(
+        container, IOM.ActivePowerVariable, device,
+        point_curve([(0.0, 0.0), (2.0, 4.0), (5.0, 13.0)]), IOM.DirectCostSense(), 0.0)
+    add_mock_curve!(
+        container, TestNetOutput, device,
+        point_curve([(0.0, 0.0), (1.0, 1.0), (5.0, 9.0)]), MockOtherSense(), 0.0)
+
+    for meta in ("", "CurtailmentCostExpression")
+        weights = IOM.get_variable(
+            container, IOM.PiecewiseLinearCostVariable, MockCurveGen, meta)
+        @test length(weights) == 6
+        for K in (
+            IOM.PiecewiseLinearCostConstraint,
+            IOM.PiecewiseLinearCostNormalizationConstraint,
+        )
+            @test length(IOM.get_constraint(container, K, MockCurveGen, meta)) == 2
+        end
+    end
+    names = JuMP.name.(JuMP.all_variables(model))
+    filter!(!isempty, names)
+    @test length(names) == 12
+    @test allunique(names)
+    @test "PiecewiseLinearCostVariable_g_{pwl_1, 1}" in names
+    @test "PiecewiseLinearCostVariable_CurtailmentCostExpression_g_{pwl_1, 1}" in names
+
+    # 4 at an output of 2, and 5 at a net output of 3, for two steps.
+    JuMP.@objective(
+        model, Min, IOM.get_invariant_terms(IOM.get_objective_expression(container)))
+    JuMP.set_optimizer(model, HiGHS.Optimizer)
+    JuMP.set_silent(model)
+    JuMP.optimize!(model)
+    @test JuMP.objective_value(model) ≈ 18.0 atol = 1e-6
+end

@@ -194,7 +194,7 @@ The slope and breakpoint containers are the types that the sense returns from
 
 ### Step 2: Objective Function Construction
 
-POM calls [`add_curve_cost!`](@ref) with the devices, the priced variable type, the
+POM calls [`add_curve_cost!`](@ref) with the devices, the priced variable or expression type, the
 formulation type, and a function that returns the sense, the time series curve and the units
 scaling multiplier of one device. IOM reads the offset
 data of the device once, from [`get_pwl_anchor_points`](@ref) and

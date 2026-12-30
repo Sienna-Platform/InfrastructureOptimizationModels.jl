@@ -280,7 +280,7 @@ A sense can also override two hooks. Each has a default.
 | [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
 | [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
 
-The entry point is `add_curve_cost!`. It takes the priced variable type, the devices, the
+The entry point is `add_curve_cost!`. It takes the priced variable or expression type, the devices, the
 formulation type, and a function that returns the sense, the curve, and the units scaling
 multiplier of one device. The domain package computes the multiplier: it
 is the system base power in the power units of the curve. A static curve gives a term in
@@ -328,15 +328,15 @@ the correct ordering. In that case the lambda formulation is the traditional cho
 
 The following table summarizes which cost data types route to which PWL formulation:
 
-| Cost Data Type                                   | Formulation        | Notes                                                         |
-|:------------------------------------------------ |:------------------ |:------------------------------------------------------------- |
-| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                                     |
-| `EnergyInputCurve{PiecewisePointCurve}`          | Lambda             | Fuel consumption curve x fuel price                           |
-| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first                      |
-| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first                      |
-| `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying                          |
-| `ImportExportCost` (offer curves)                | Delta              | Routed by POM                                                 |
-| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying; POM cost curve sense |
+| Cost Data Type                                   | Formulation        | Notes                                                          |
+|:------------------------------------------------ |:------------------ |:-------------------------------------------------------------- |
+| `CostCurve{PiecewisePointCurve}`                 | Lambda             | Direct (x, y) breakpoints                                      |
+| `EnergyInputCurve{PiecewisePointCurve}`          | Lambda             | Fuel consumption curve x fuel price                            |
+| `CostCurve{PiecewiseIncrementalCurve}`           | Lambda (converted) | Converted to `PiecewisePointCurve` first                       |
+| `CostCurve{PiecewiseAverageCurve}`               | Lambda (converted) | Converted to `PiecewisePointCurve` first                       |
+| `MarketBidCost` (offer curves)                   | Delta              | Routed by POM; supports time-varying                           |
+| `ImportExportCost` (offer curves)                | Delta              | Routed by POM                                                  |
+| `CostCurve{TimeSeriesPiecewiseIncrementalCurve}` | Delta              | Time-series-backed; always time-varying; POM selects the sense |
 
 ```mermaid
 flowchart TD

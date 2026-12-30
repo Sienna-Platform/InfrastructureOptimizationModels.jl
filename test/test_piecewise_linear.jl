@@ -167,7 +167,8 @@ function setup_pwl_constraint_test(;
         container, IOM.PiecewiseLinearCostVariable, MockThermalGen)
     for t in time_steps
         IOM._add_pwl_weights!(
-            weights, IOM.get_jump_model(container), device_name, t, length(pwl_data) + 1)
+            weights, IOM.get_jump_model(container), device_name, t, length(pwl_data) + 1,
+            "PiecewiseLinearCostVariable_$(device_name)")
     end
     break_points = IS.get_x_coords(pwl_data)
     power_var = IOM.get_variable(

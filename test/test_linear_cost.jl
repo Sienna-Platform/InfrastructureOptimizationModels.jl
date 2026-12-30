@@ -1,5 +1,5 @@
 """
-Tests for `add_linear_cost!` and `add_unused_limit_cost!` with mock devices and public names.
+Tests for `add_linear_cost!` and `add_unused_limit!` with mock devices and public names.
 Each coefficient is computed by hand.
 """
 
@@ -324,7 +324,9 @@ end
     end
 end
 
-@testset "add_unused_limit_cost!" begin
+struct TestUnusedLimit <: IOM.ExpressionType end
+
+@testset "add_unused_limit!" begin
     devices = [
         make_mock_thermal("series"),
         make_mock_thermal("static"),
@@ -344,8 +346,11 @@ end
     set_test_statuses!(container, MockThermalGen, ["static"], [1.0 0.0 1.0])
     rates = Dict("series" => 2.0, "static" => 3.0, "free" => 0.0)
 
-    IOM.add_unused_limit_cost!(
-        container, TestCostVariable, TestLimitParameter, devices, TestLinearFormulation,
+    IOM.add_unused_limit!(
+        container, TestUnusedLimit, TestCostVariable, TestLimitParameter, devices,
+        TestLinearFormulation)
+    IOM.add_linear_cost!(
+        container, TestUnusedLimit, devices, TestLinearFormulation,
         IOM.CurtailmentCostExpression,
     ) do d
         return rates[get_name(d)]
