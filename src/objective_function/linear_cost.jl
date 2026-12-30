@@ -313,14 +313,16 @@ function _add_unused_limit_costs!(
     ::Type{F},
 ) where {G, U, P, D, F}
     container = arrays.container
+    has_parameter = has_container_key(container, P, D)
     for d in devices
         rate = get_rate(d)
         iszero(rate) && continue
         name = get_name(d)
         # The parameter can have rows for only some of the devices of a type.
-        if has_container_key(container, P, D) &&
-           name in axes(get_multiplier_array(get_parameter(container, P, D)), 1)
+        if has_parameter
             parameter = get_parameter(container, P, D)
+        end
+        if has_parameter && name in axes(get_multiplier_array(parameter), 1)
             values = get_parameter_column_refs(parameter, name)
             multipliers = get_multiplier_array(parameter)
             _add_unused_cost!(

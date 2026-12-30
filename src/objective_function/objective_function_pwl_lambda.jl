@@ -125,36 +125,6 @@ end
 ################# PWL Constraints ################
 ##################################################
 
-# The on status of the lambda cost rows: the component status when nothing commits the
-# component, the `OnStatusParameter` scaled by the component status, or the commitment
-# variable, which is fixed to zero while the component is inactive.
-function _determine_bin_lhs(
-    container::OptimizationContainer,
-    sos_status::SOSStatusVariable.Value,
-    ::Type{T},
-    name::String,
-    period::Int;
-    on_var_type::Type{<:VariableType} = OnVariable,
-) where {T <: IS.InfrastructureSystemsComponent}
-    if sos_status == SOSStatusVariable.NO_VARIABLE
-        @debug "Using Piecewise Linear cost function but no variable/parameter ref for ON status is passed. The on status is the component status" _group =
-            LOG_GROUP_COST_FUNCTIONS
-        return get_component_status(container, T, name, period)
-    elseif sos_status == SOSStatusVariable.PARAMETER
-        @debug "Using Piecewise Linear cost function with parameter OnStatusParameter, $T" _group =
-            LOG_GROUP_COST_FUNCTIONS
-        on_status =
-            get_parameter(container, OnStatusParameter, T).parameter_array[name, period]
-        return _scale_by_status(on_status, get_component_status(container, T, name, period))
-    elseif sos_status == SOSStatusVariable.VARIABLE
-        @debug "Using Piecewise Linear cost function with variable $on_var_type for $T" _group =
-            LOG_GROUP_COST_FUNCTIONS
-        return get_variable(container, on_var_type, T)[name, period]
-    else
-        @assert false
-    end
-end
-
 # The source of the on status, with the precedence of [`get_on_status`](@ref).
 function _on_status_source(
     container::OptimizationContainer,
@@ -199,8 +169,16 @@ function get_on_status(
     commitment_first::Bool = false,
 ) where {F <: AbstractDeviceFormulation, T <: IS.InfrastructureSystemsComponent}
     source = _on_status_source(container, F, component, commitment_first)
-    return _determine_bin_lhs(
-        container, source, T, get_name(component), t; on_var_type = on_var_type)
+    name = get_name(component)
+    if source == SOSStatusVariable.VARIABLE
+        return get_variable(container, on_var_type, T)[name, t]
+    end
+    status = get_component_status(container, T, name, t)
+    if source == SOSStatusVariable.PARAMETER
+        on_status = get_parameter(container, OnStatusParameter, T).parameter_array[name, t]
+        return _scale_by_status(on_status, status)
+    end
+    return status
 end
 
 """

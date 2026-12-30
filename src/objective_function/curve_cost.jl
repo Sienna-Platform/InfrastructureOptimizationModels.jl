@@ -120,32 +120,20 @@ function _add_vom_cost!(
     return
 end
 
-# `rate * U[name, t]` at each step, in the invariant objective and in `E`.
-function _add_variable_rate!(
-    rate::Float64,
-    container::OptimizationContainer,
-    ::Type{U},
-    d::D,
-    ::Type{E},
-) where {U <: VariableType, D, E <: ExpressionType}
-    arrays = _CostArrays(
-        container, get_variable(container, U, D), _cost_entries(container, E, D),
-        get_time_steps(container))
-    _add_priced_cost!(arrays, rate, get_name(d))
-    return
-end
-
 # A constant rate on the output: a linear term or the VOM cost.
 function _add_output_rate!(
     rate::Float64,
     container::OptimizationContainer,
     ::Type{U},
-    d,
+    d::D,
     ::Type{F},
     ::Type{E},
-) where {U, F, E}
+) where {U <: VariableType, D, F, E <: ExpressionType}
     iszero(rate) && return
-    _add_variable_rate!(rate, container, U, d, E)
+    arrays = _CostArrays(
+        container, get_variable(container, U, D), _cost_entries(container, E, D),
+        get_time_steps(container))
+    _add_priced_cost!(arrays, rate, get_name(d))
     _add_below_minimum_cost!(container, U, d, F, rate, E)
     return
 end

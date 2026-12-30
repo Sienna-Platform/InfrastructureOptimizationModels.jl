@@ -1078,29 +1078,19 @@ end
 @testset "Lambda PWL on status includes the component status" begin
     statuses = [0.0 0.5]
 
-    @testset "_determine_bin_lhs" begin
+    @testset "get_on_status: each source of the status" begin
         (; container) = setup_pwl_constraint_test(; time_steps = 1:2)
         set_test_statuses!(container, MockThermalGen, ["gen1"], statuses)
+        device = make_mock_thermal("gen1")
+        status(t) = IOM.get_on_status(container, TestPWLFormulation, device, t)
+        # No parameter and no commitment: the component status.
         for t in 1:2
-            @test IOM._determine_bin_lhs(
-                container, IOM.SOSStatusVariable.NO_VARIABLE, MockThermalGen, "gen1", t,
-            ) == statuses[1, t]
+            @test status(t) == statuses[1, t]
         end
         add_test_parameter!(
             container, IOM.OnStatusParameter, MockThermalGen, ["gen1"], 1:2, [1.0 1.0])
         for t in 1:2
-            @test IOM._determine_bin_lhs(
-                container, IOM.SOSStatusVariable.PARAMETER, MockThermalGen, "gen1", t,
-            ) == statuses[1, t]
-        end
-        on = IOM.add_variable_container!(
-            container, IOM.OnVariable, MockThermalGen, ["gen1"], 1:2)
-        jump_model = IOM.get_jump_model(container)
-        for t in 1:2
-            on["gen1", t] = JuMP.@variable(jump_model, binary = true)
-            @test IOM._determine_bin_lhs(
-                container, IOM.SOSStatusVariable.VARIABLE, MockThermalGen, "gen1", t,
-            ) === on["gen1", t]
+            @test status(t) == statuses[1, t]
         end
     end
 
@@ -1149,13 +1139,10 @@ end
         for t in 1:2
             param_array["gen1", t] = IOM.add_jump_parameter(jump_model, 1.0)
         end
-        bin = IOM._determine_bin_lhs(
-            container, IOM.SOSStatusVariable.PARAMETER, MockThermalGen, "gen1", 2)
-        @test JuMP.coefficient(bin, param_array["gen1", 2]) ≈ 0.5
-        @test IOM._determine_bin_lhs(
-            container, IOM.SOSStatusVariable.PARAMETER, MockThermalGen, "gen1", 1,
-        ) == 0.0
         device = make_mock_thermal("gen1")
+        bin = IOM.get_on_status(container, TestPWLFormulation, device, 2)
+        @test JuMP.coefficient(bin, param_array["gen1", 2]) ≈ 0.5
+        @test IOM.get_on_status(container, TestPWLFormulation, device, 1) == 0.0
         row = IOM.get_on_status_row(container, TestPWLFormulation, device)
         @test row[1] == IOM.get_on_status(container, TestPWLFormulation, device, 1)
         @test JuMP.isequal_canonical(
