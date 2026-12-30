@@ -8,18 +8,18 @@ struct NoAttributes <: ParameterAttributes end
 
 struct TimeSeriesAttributes{T <: IS.TimeSeriesData} <: ParameterAttributes
     name::String
-    component_name_to_ts_uuid::Dict{String, String}
+    component_name_to_series_key::Dict{String, String}
     subsystem::Base.RefValue{String}
 end
 
 function TimeSeriesAttributes(
     ::Type{T},
     name::String,
-    component_name_to_ts_uuid = Dict{String, String}(),
+    component_name_to_series_key = Dict{String, String}(),
 ) where {T <: IS.TimeSeriesData}
     return TimeSeriesAttributes{T}(
         name,
-        component_name_to_ts_uuid,
+        component_name_to_series_key,
         Base.RefValue{String}(""),
     )
 end
@@ -34,25 +34,25 @@ function set_subsystem!(attr::TimeSeriesAttributes, val::String)
 end
 set_subsystem!(::TimeSeriesAttributes, ::Nothing) = nothing
 
-function add_component_name!(attr::TimeSeriesAttributes, name::String, uuid::String)
-    if haskey(attr.component_name_to_ts_uuid, name)
+function add_component_name!(attr::TimeSeriesAttributes, name::String, key::String)
+    if haskey(attr.component_name_to_series_key, name)
         throw(ArgumentError("$name is already stored"))
     end
 
-    attr.component_name_to_ts_uuid[name] = uuid
+    attr.component_name_to_series_key[name] = key
     return
 end
 
-get_component_names(attr::TimeSeriesAttributes) = keys(attr.component_name_to_ts_uuid)
-function _get_ts_uuid(attr::TimeSeriesAttributes, name::String)
-    if !haskey(attr.component_name_to_ts_uuid, name)
+get_component_names(attr::TimeSeriesAttributes) = keys(attr.component_name_to_series_key)
+function _get_series_key(attr::TimeSeriesAttributes, name::String)
+    if !haskey(attr.component_name_to_series_key, name)
         throw(
             ArgumentError(
-                "No time series UUID found for in attributes for component $name: available names are $(keys(attr.component_name_to_ts_uuid))",
+                "No time series key found in attributes for component $name: available names are $(keys(attr.component_name_to_series_key))",
             ),
         )
     end
-    return attr.component_name_to_ts_uuid[name]
+    return attr.component_name_to_series_key[name]
 end
 
 struct VariableValueAttributes{T <: OptimizationContainerKey} <: ParameterAttributes
@@ -204,8 +204,8 @@ function get_parameter_column_refs(
     param_array::DenseAxisArray,
     column,
 ) where {T <: IS.TimeSeriesData}
-    expand_ixs((_get_ts_uuid(attributes, column),), param_array)
-    return param_array[expand_ixs((_get_ts_uuid(attributes, column),), param_array)...]
+    expand_ixs((_get_series_key(attributes, column),), param_array)
+    return param_array[expand_ixs((_get_series_key(attributes, column),), param_array)...]
 end
 
 function get_parameter_column_values(container::ParameterContainer, column::AbstractString)
@@ -246,7 +246,8 @@ function get_parameter_values(
 ) where {T <: IS.TimeSeriesData}
     exploded_param_array = DenseAxisArray{Float64}(undef, axes(multiplier_array)...)
     for name in axes(multiplier_array)[1]
-        param_col = param_array[_get_ts_uuid(attributes, name), axes(param_array)[2:end]...]
+        param_col =
+            param_array[_get_series_key(attributes, name), axes(param_array)[2:end]...]
         device_axes = axes(multiplier_array)[2:end]
         exploded_param_array[name, device_axes...] = jump_value.(param_col)
     end

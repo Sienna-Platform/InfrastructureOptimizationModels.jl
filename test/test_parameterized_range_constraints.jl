@@ -141,7 +141,7 @@ end
         ts_devices =
             [make_mock_thermal("A"), make_mock_thermal("B"), make_mock_thermal("C")]
         ts_names = ["A", "C"]  # B has no parameter row
-        uuids = Dict(name => "uuid-$name" for name in ts_names)
+        series_keys = Dict(name => "key-$name" for name in ts_names)
         container = _make_parameterized_range_container(ts_devices, time_steps)
         param_container = IOM.add_time_series_parameter_container!(
             container,
@@ -149,7 +149,7 @@ end
             MockThermalGen,
             MockDeterministic,
             PARAM_RANGE_TS_NAME,
-            collect(values(uuids)),
+            collect(values(series_keys)),
             ts_names,
             (),
             time_steps,
@@ -158,9 +158,9 @@ end
         param_array = IOM.get_parameter_array(param_container)
         mult_array = IOM.get_multiplier_array(param_container)
         for name in ts_names
-            IOM.add_component_name!(attributes, name, uuids[name])
+            IOM.add_component_name!(attributes, name, series_keys[name])
             for t in time_steps
-                param_array[uuids[name], t] = param_range_value(name, t)
+                param_array[series_keys[name], t] = param_range_value(name, t)
                 mult_array[name, t] = PARAM_RANGE_MULTIPLIER
             end
         end
