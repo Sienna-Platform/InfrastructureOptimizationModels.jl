@@ -303,6 +303,49 @@ function validate_pwl_cost_data(
     return _has_expected_curvature(Val(get_objective_sign(sense)), data)
 end
 
+_expected_curvature(::Val{OBJECTIVE_FUNCTION_POSITIVE}) = "convex"
+_expected_curvature(::Val{OBJECTIVE_FUNCTION_NEGATIVE}) = "concave"
+
+"""
+    throw_pwl_curvature_error(sense, component, suffix)
+
+Throw an `ArgumentError` for a PWL cost curve whose curvature does not fit `sense`. A sense
+can have its own method for its error text.
+"""
+function throw_pwl_curvature_error(
+    sense::AbstractPiecewiseLinearCostSense,
+    component::IS.InfrastructureSystemsComponent,
+    suffix::String,
+)
+    throw(
+        ArgumentError(
+            "$(uppercasefirst(string(sense))) cost curve for " *
+            "$(nameof(typeof(component))) $(get_name(component)) " *
+            "is non-$(_expected_curvature(Val(get_objective_sign(sense))))$suffix",
+        ),
+    )
+end
+
+"""
+    validate_pwl_cost_series(sense, component, series)
+
+Check that each curve in `series` has the curvature that the objective needs for `sense`.
+`series` has one curve for each time step. Throw `ArgumentError` for the first time step
+with a wrong curvature.
+"""
+function validate_pwl_cost_series(
+    sense::AbstractPiecewiseLinearCostSense,
+    component::IS.InfrastructureSystemsComponent,
+    series::AbstractVector{IS.PiecewiseStepData},
+)
+    for (t, data) in enumerate(series)
+        if !validate_pwl_cost_data(sense, data)
+            throw_pwl_curvature_error(sense, component, " at time step $t")
+        end
+    end
+    return
+end
+
 #################################################################################
 # Section 4: Delta PWL driver
 #################################################################################

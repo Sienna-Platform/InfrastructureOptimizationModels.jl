@@ -212,9 +212,9 @@ end
     add_curve_to_expression!(get_curve, container, E, U, devices, F)
 
 Add the energy input of each device on its variable `U` to the expression `E`, times the step
-length. `get_curve(device)` returns a [`CurveCost`](@ref). Give a zero `IS.CostCurve` for a
-device whose curve does not fill `E`. The function reads only `curve` and `scale`. Nothing
-goes to the objective.
+length. `get_curve(device)` returns a [`CurveCost`](@ref). A curve that does not fill `E`
+adds nothing: an `IS.CostCurve`, or an `IS.EnergyInputCurve` of a different energy input type.
+The function reads only `curve` and `scale`. Nothing goes to the objective.
 
 Only the linear and quadratic terms of the curve go to `E`. For `PowerAboveMinimumVariable`,
 the function also adds the input of the output below the minimum. It does not add the
@@ -236,11 +236,17 @@ function add_curve_to_expression!(
     F <: AbstractDeviceFormulation,
 }
     for d in devices
+        cost = get_curve(d)
+        _fills_expression(cost.curve, E) || continue
         # Function barrier: the curve type is known only at run time.
-        _add_input!(get_curve(d), container, E, U, d, F)
+        _add_input!(cost, container, E, U, d, F)
     end
     return
 end
+
+_fills_expression(::IS.CostCurve, ::Type) = false
+_fills_expression(curve::IS.EnergyInputCurve, ::Type{E}) where {E} =
+    energy_input_consumption_expression(curve) == E
 
 # Points, blocks and average rates add nothing.
 _add_input!(

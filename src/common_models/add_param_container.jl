@@ -103,6 +103,37 @@ function _set_parameter_row!(
 end
 
 """
+    set_parameter_rows!(get_row, container, P, parameter, series::Vector{<:ModelSeries}; ...)
+
+Read the model window of each series and write row `i` of `parameter` for `series[i]`.
+`get_row(series[i], values)` returns `values` or `values => multiplier`.
+
+With a `sense`, the values are PWL cost curves. The function throws `ArgumentError` for a
+curve with the wrong curvature (see [`validate_pwl_cost_series`](@ref)). `initial_time`
+selects the window.
+"""
+function set_parameter_rows!(
+    get_row::G,
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    series::Vector{<:ModelSeries};
+    sense::Union{Nothing, AbstractPiecewiseLinearCostSense} = nothing,
+    initial_time::Dates.DateTime = get_initial_time(container),
+) where {G, P <: ParameterType}
+    for (i, s) in enumerate(series)
+        values = read_model_window!(container, s, initial_time)
+        _check_curvature(sense, get_owner(s), values)
+        _set_parameter_row!(container, P, parameter, i, get_row(s, values))
+    end
+    return
+end
+
+_check_curvature(::Nothing, component, values) = nothing
+_check_curvature(sense::AbstractPiecewiseLinearCostSense, component, values) =
+    validate_pwl_cost_series(sense, component, values)
+
+"""
     add_time_series_parameters!(container, P, D, series, multipliers; ...)
 
 Add the time series parameter `P` of the component type `D` from `series`, a vector of

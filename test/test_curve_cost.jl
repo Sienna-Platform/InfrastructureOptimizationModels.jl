@@ -606,7 +606,11 @@ series_key(::Type{T}) where {T} = IS.TimeSeriesKey{IS.Deterministic{T}}(1)
 
 @testset "add_curve_to_expression!: the curves that add nothing and the other curves" begin
     cost(value_curve) = IOM.CurveCost(
-        IOM.DirectCostSense(), IS.CostCurve(value_curve, IS.NaturalUnit()), 1.0, 0.0)
+        IOM.DirectCostSense(),
+        IS.EnergyInputCurve(
+            value_curve, IS.NaturalUnit(), IS.CommodityUnits.MMBtu, 2.0,
+            IS.CommodityUnits.USD / IS.CommodityUnits.MMBtu, IS.EnergyInputType.FUEL),
+        1.0, 0.0)
     nothing_added = (
         IS.PiecewisePointCurve([(0.0, 0.0), (1.0, 2.0)]),
         IS.IncrementalCurve(IS.LinearFunctionData(1.0, 2.0), 0.0),
@@ -625,6 +629,14 @@ series_key(::Type{T}) where {T} = IS.TimeSeriesKey{IS.Deterministic{T}}(1)
     series = IS.TimeSeriesLinearCurve(series_key(IS.LinearFunctionData))
     @test_throws MethodError add_inputs!(
         container, IOM.ActivePowerVariable, ["g" => cost(series)])
+    # A money curve does not fill the expression, also with a quadratic term.
+    money = IS.CostCurve(
+        IS.InputOutputCurve(IS.QuadraticFunctionData(1.0, 2.0, 0.0)), IS.NaturalUnit())
+    container = setup_input_container(["g"], IOM.PowerAboveMinimumVariable)
+    add_inputs!(
+        container, IOM.PowerAboveMinimumVariable,
+        ["g" => IOM.CurveCost(IOM.DirectCostSense(), money, 1.0, 0.0)])
+    @test iszero(input_of(container, "g", 1))
 end
 
 # The cost of a point curve at `output` for the sign `multiplier`, and the number of SOS2 sets.
