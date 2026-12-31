@@ -92,7 +92,7 @@ it checks which devices have time series data, validates the data, and calls
 separate slope and breakpoint arrays for JuMP. [`validate_pwl_cost_data`](@ref) checks the
 curvature of the data for a sense.
 
-**Stage 3 — Objective Construction:** At each time step, [`add_pwl_cost_term!`](@ref)
+**Stage 3 — Objective Construction:** At each time step, [`add_curve_cost!`](@ref)
 reads the slopes and breakpoints from the parameter containers and builds the delta PWL
 objective terms.
 Because the data changes per step, the cost expression is added to the **variant**
@@ -165,7 +165,8 @@ terms are added via [`add_cost_term_invariant!`](@ref) or
 
 **Variant expression:** Rebuilt at each simulation step when parameter values are updated.
 Contains cost terms whose coefficients come from time-varying parameters. These terms are
-added via [`add_cost_term_variant!`](@ref) or [`add_to_objective_variant_expression!`](@ref).
+added via [`add_linear_cost!`](@ref) with a [`ParameterRate`](@ref), or via
+[`add_to_objective_variant_expression!`](@ref).
 
 **Why the split?** In rolling-horizon simulations (e.g., [`EmulationModel`](@ref)), the model is
 solved repeatedly with updated data. Invariant terms do not need to be recomputed, saving
@@ -193,9 +194,9 @@ The slope and breakpoint containers are the types that the sense returns from
 
 ### Step 2: Objective Function Construction
 
-POM computes the units scaling multiplier of the curve. Then it calls
-[`add_pwl_cost_term!`](@ref) with the multiplier, the sense, the device, the priced
-variable type, the formulation type, and the time series curve. The driver reads the offset
+POM calls [`add_curve_cost!`](@ref) with the devices, the priced variable or expression type, the
+formulation type, and a function that returns the sense, the time series curve and the units
+scaling multiplier of one device. IOM reads the offset
 data of the device once, from [`get_pwl_anchor_points`](@ref) and
 [`get_pwl_offset_multipliers`](@ref). For each time step it checks the start of the curve
 when [`has_pwl_offset`](@ref) is false, and calls [`add_pwl_cost_step!`](@ref):
@@ -209,8 +210,9 @@ when [`has_pwl_offset`](@ref) is false, and calls [`add_pwl_cost_step!`](@ref):
     ``\delta_k \leq P_{k+1} - P_k`` through [`add_pwl_block_constraints!`](@ref).
  4. **Build cost:** Computes ``C = \sum m_k \cdot \delta_k \cdot \Delta t`` with the sign
     from [`get_objective_sign`](@ref).
- 5. **Add to variant objective:** [`add_pwl_term_to_objective!`](@ref) adds the cost
-    expression to the variant objective, because the slopes come from parameters.
+ 5. **Add to variant objective:** the cost goes to the expressions of
+    [`get_cost_expressions`](@ref) and to the variant objective, because the slopes come
+    from parameters.
 
 ### Step 3: Simulation Updates
 
@@ -218,8 +220,13 @@ In a rolling-horizon simulation:
 
  1. New time series data arrives (e.g., updated market prices).
  2. Parameter containers are updated with fresh slope and breakpoint values.
- 3. The variant objective expression is cleared and rebuilt.
- 4. The model is re-solved with the updated objective.
+ 3. `cost_function_unsynch` removes all variant terms.
+ 4. [`update_curve_cost!`](@ref) writes only the curves of blocks: the block widths, the
+    offsets of the link rows, the cost expressions and the variant objective.
+ 5. Call [`add_linear_cost!`](@ref) again for each device with a [`ParameterRate`](@ref).
+    For a fuel price series, call it on `FuelConsumptionExpression` with
+    `ParameterRate(FuelCostParameter, 1.0)`.
+ 6. The model is re-solved with the updated objective.
 
 ## Time-Varying Proportional Costs
 
@@ -237,38 +244,30 @@ pattern:
 ```mermaid
 flowchart LR
     Check{"Is cost\ntime-varying?"}
-    Check -->|"No"| Static["add_cost_term_invariant!\n(rate is a constant)"]
-    Check -->|"Yes"| TV["add_cost_term_variant!\n(rate from parameter)"]
+    Check -->|"No"| Static["get_rate returns a Float64"]
+    Check -->|"Yes"| TV["get_rate returns a ParameterRate"]
     Static --> InvObj["Invariant Objective"]
     TV --> VarObj["Variant Objective"]
 ```
 
-For start-up and shut-down costs, the loops [`add_start_up_cost!`](@ref) and
-[`add_shut_down_cost!`](@ref) call a per-device hook for each device. POM implements the
-hook: it reads the operation cost of the device and selects the static function
-([`add_start_up_cost_to_objective!`](@ref), [`add_shut_down_cost_to_objective!`](@ref)) or
-the time-varying function ([`add_start_up_cost_time_series_to_objective!`](@ref),
-[`add_shut_down_cost_time_series_to_objective!`](@ref)) by dispatch on the cost type.
-
-For proportional costs (e.g., on-variable cost for thermal generators),
-[`add_proportional_cost_maybe_time_variant!`](@ref) queries POM's [`proportional_cost`](@ref)
-implementation at each time step and routes the result to the appropriate objective
-expression.
+[`add_linear_cost!`](@ref) has the loops over the devices and the time steps. POM passes a
+function that reads one device and returns its rate. A `Float64` goes to the invariant
+expression. A [`ParameterRate`](@ref) reads its parameter at each step and goes to the
+variant expression. Start-up, shut-down, on/off, fuel and slack costs use this function.
 
 ## The IOM-POM Extension Pattern for Parameters
 
 The parameter system follows an extension pattern where IOM orchestrates and POM
 implements:
 
-| Responsibility                         | IOM                                                            | POM                                                    |
-|:-------------------------------------- |:-------------------------------------------------------------- |:------------------------------------------------------ |
-| Define parameter types                 | Abstract parameter types, the sense interface                  | Concrete parameter types and cost senses               |
-| Orchestrate parameter creation         | —                                                              | `process_cost_parameters!`                             |
-| Validate device-specific constraints   | Generic validation                                             | Device-specific overloads (e.g., multi-start units)    |
-| Populate parameter containers          | —                                                              | [`add_parameters!`](@ref) implementations              |
-| Read parameters during objective build | [`add_pwl_cost_term!`](@ref), [`add_cost_term_variant!`](@ref) | PWL offset hooks                                       |
-| Determine if cost is time-varying      | —                                                              | [`is_time_variant_proportional`](@ref) implementations |
-| Extract proportional cost per step     | —                                                              | [`proportional_cost`](@ref) implementations            |
+| Responsibility                         | IOM                                                   | POM                                                   |
+|:-------------------------------------- |:----------------------------------------------------- |:----------------------------------------------------- |
+| Define parameter types                 | Abstract parameter types, the sense interface         | Concrete parameter types and cost senses              |
+| Orchestrate parameter creation         | —                                                     | `process_cost_parameters!`                            |
+| Validate device-specific constraints   | Generic validation                                    | Device-specific overloads (e.g., multi-start units)   |
+| Populate parameter containers          | —                                                     | [`add_parameters!`](@ref) implementations             |
+| Read parameters during objective build | [`add_curve_cost!`](@ref), [`add_linear_cost!`](@ref) | PWL offset hooks                                      |
+| Give the rate of a linear cost         | —                                                     | the `get_rate` function of [`add_linear_cost!`](@ref) |
 
 ```mermaid
 sequenceDiagram
@@ -284,8 +283,8 @@ sequenceDiagram
     POM->>IOM: Populate breakpoint parameter container
 
     Note over POM,JuMP: Objective Construction
-    POM->>IOM: add_pwl_cost_term!(sense, container, device, var, formulation, curve, multiplier)
-    IOM->>POM: get_pwl_anchor_points, get_pwl_offset_multipliers (once)
+    POM->>IOM: add_curve_cost!(get_curve, container, var, devices, formulation)
+    IOM->>POM: pwl_offset_kind, get_pwl_anchor_points (once)
     IOM->>IOM: add_pwl_cost_step! for each time step
     IOM->>IOM: Read slopes/breakpoints from parameters
     IOM->>JuMP: Create delta variables
@@ -294,7 +293,8 @@ sequenceDiagram
 
     Note over POM,JuMP: Simulation Step Update
     POM->>IOM: Update parameter values
-    IOM->>JuMP: Rebuild variant objective
+    POM->>IOM: update_curve_cost!(get_curve, container, var, devices, formulation)
+    IOM->>JuMP: Write block widths, offsets and variant objective
 ```
 
 This separation allows IOM to remain agnostic about specific device types while POM

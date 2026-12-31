@@ -51,17 +51,45 @@ function add_time_series_parameter_container!(
 end
 
 """
-Write row `i` of `parameter`, a parameter of type `P`. `values` is one number for all time
-steps, or one value for each time step. Each value goes through `unwrap_for_param`.
-`multiplier` fills the same row of the multiplier array.
+    set_parameter_rows!(get_row, container, P, parameter, items::Vector)
+
+Write one row of `parameter`, a parameter of type `P`, for each item: row `i` for
+`items[i]`. `get_row(item)` returns `values` or `values => multiplier`. `values` is one
+number for all time steps, or one value for each time step. Each value goes through
+`unwrap_for_param`. `multiplier` fills the same row of the multiplier array. Without it the
+multipliers stay.
 """
-function set_parameter_row!(
+function set_parameter_rows!(
+    get_row::G,
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    items::Vector,
+) where {G, P <: ParameterType}
+    for (i, item) in enumerate(items)
+        _set_parameter_row!(container, P, parameter, i, get_row(item))
+    end
+    return
+end
+
+function _set_parameter_row!(
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    i::Int,
+    row::Pair,
+) where {P <: ParameterType}
+    _set_parameter_row!(container, P, parameter, i, first(row))
+    _set_multiplier_at!(get_multiplier_array_data(parameter), last(row), i)
+    return
+end
+
+function _set_parameter_row!(
     container::OptimizationContainer,
     ::Type{P},
     parameter::ParameterContainer,
     i::Int,
     values,
-    multiplier::Float64,
 ) where {P <: ParameterType}
     additional_axes = Base.front(Base.tail(axes(get_parameter_array(parameter))))
     _set_parameter_values!(
@@ -72,9 +100,39 @@ function set_parameter_row!(
         additional_axes,
         i,
     )
-    _set_multiplier_at!(get_multiplier_array_data(parameter), multiplier, i)
     return
 end
+
+"""
+    set_parameter_rows!(get_row, container, P, parameter, series::Vector{<:ModelSeries}; ...)
+
+Read the model window of each series and write row `i` of `parameter` for `series[i]`.
+`get_row(series[i], values)` returns `values` or `values => multiplier`.
+
+With a `sense`, the values are PWL cost curves. The function throws `ArgumentError` for a
+curve with the wrong curvature (see [`validate_pwl_cost_series`](@ref)). `initial_time`
+selects the window.
+"""
+function set_parameter_rows!(
+    get_row::G,
+    container::OptimizationContainer,
+    ::Type{P},
+    parameter::ParameterContainer,
+    series::Vector{<:ModelSeries};
+    sense::Union{Nothing, AbstractPiecewiseLinearCostSense} = nothing,
+    initial_time::Dates.DateTime = get_initial_time(container),
+) where {G, P <: ParameterType}
+    for (i, s) in enumerate(series)
+        values = read_model_window!(container, s, initial_time)
+        _check_curvature(sense, get_owner(s), values)
+        _set_parameter_row!(container, P, parameter, i, get_row(s, values))
+    end
+    return
+end
+
+_check_curvature(::Nothing, component, values) = nothing
+_check_curvature(sense::AbstractPiecewiseLinearCostSense, component, values) =
+    validate_pwl_cost_series(sense, component, values)
 
 """
     add_time_series_parameters!(container, P, D, series, multipliers; ...)

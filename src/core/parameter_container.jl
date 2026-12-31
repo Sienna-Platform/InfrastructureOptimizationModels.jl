@@ -19,8 +19,8 @@ struct NoAttributes <: ParameterAttributes end
 [`ParameterAttributes`](@ref) subtype for parameters backed by
 [`InfrastructureSystems.TimeSeriesData`](@extref) of type `T`.
 
-Tracks the time-series `name`, multiplier index, mapping from component names to time-series
-UUIDs, and optional subsystem identifier.
+Tracks the time-series `name`, the mapping from component names to series keys, and the
+optional subsystem identifier.
 """
 struct TimeSeriesAttributes{T <: IS.TimeSeriesData} <: ParameterAttributes
     name::String
@@ -74,7 +74,7 @@ function _get_series_key(attr::TimeSeriesAttributes, name::String)
     if !haskey(attr.component_name_to_series_key, name)
         throw(
             ArgumentError(
-                "No time series key found in attributes for component $name: available names are $(keys(attr.component_name_to_series_key))",
+                "No series key found in attributes for component $name: available names are $(keys(attr.component_name_to_series_key))",
             ),
         )
     end
@@ -251,7 +251,7 @@ end
 """
 Return the parameter array entries (raw values or `JuMP.VariableRef` references) for
 component `column` in `container`. For [`TimeSeriesAttributes`](@ref), resolves `column`
-through its time-series UUID.
+through its series key.
 """
 function get_parameter_column_refs(container::ParameterContainer, column::AbstractString)
     return get_parameter_column_refs(
@@ -285,7 +285,7 @@ end
 """
 Return the raw numeric parameter values stored in `container` (without applying the
 multiplier array), resolving any `JuMP.VariableRef` entries via [`jump_value`](@ref). For
-[`TimeSeriesAttributes`](@ref), expands the UUID-indexed array onto the component axes of
+[`TimeSeriesAttributes`](@ref), expands the series-key-indexed array onto the component axes of
 the multiplier array.
 """
 function get_parameter_values(container::ParameterContainer)

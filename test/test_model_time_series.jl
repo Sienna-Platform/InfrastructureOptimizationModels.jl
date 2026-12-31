@@ -955,9 +955,8 @@ struct MockSourceParameter <: IOM.VariableValueParameter end
         source = IOM.add_variable_value_parameter_container!(
             container, MockSourceParameter, IS.TestComponent,
             IOM.VariableKey(MockVoltageVariable, IS.TestComponent), ["a", "b"], 1:24)
-        IOM.set_parameter_row!(container, MockSourceParameter, source, 1, 4.0, 1.0)
-        IOM.set_parameter_row!(
-            container, MockSourceParameter, source, 2, collect(1.0:24.0), -1.0)
+        rows = [4.0 => 1.0, collect(1.0:24.0) => -1.0]
+        IOM.set_parameter_rows!(identity, container, MockSourceParameter, source, rows)
         values = IOM.get_parameter_array(source)
         @test IOM.jump_value.(values["a", :].data) == fill(4.0, 24)
         @test IOM.jump_value.(values["b", :].data) == 1.0:24.0
@@ -1176,6 +1175,36 @@ end
     @test IOM.read_model_window!(container, series, t0 + Hour(12)) == 25.0:48.0
     @test IOM.get_value_before_window(container, series, -1.0) == 12.0
     @test length(IOM.get_model_windows(container, series)) == 3
+end
+
+@testset "Parameter rows from series: windows, multipliers and curvature" begin
+    sys = _empty_system()
+    owner = _add_component!(sys, "c")
+    _add_numbered_forecast!(sys, owner)
+    # A decreasing slope is not convex.
+    bid = IS.PiecewiseStepData([0.0, 1.0, 2.0], [2.0, 1.0])
+    _add_bids!(sys, owner, bid, bid, bid)
+    t0 = DateTime(2024, 1, 1)
+    container = _windowed_container(sys, t0)
+    parameter = IOM.add_variable_value_parameter_container!(
+        container, MockSourceParameter, IS.TestComponent,
+        IOM.VariableKey(MockVoltageVariable, IS.TestComponent), ["c"], 1:24)
+    write(series; kwargs...) =
+        IOM.set_parameter_rows!(
+            container, MockSourceParameter, parameter, series; kwargs...,
+        ) do s, values
+            return values => 2.0
+        end
+    series = IOM.find_series(container, [owner], "ts")
+    write(series)
+    @test IOM.jump_value.(IOM.get_parameter_array(parameter)["c", :].data) == fill(1.0, 24)
+    @test IOM.get_multiplier_array(parameter).data == fill(2.0, 1, 24)
+    write(series; initial_time = t0 + Hour(12))
+    @test IOM.jump_value.(IOM.get_parameter_array(parameter)["c", :].data) == fill(2.0, 24)
+    @test_throws ArgumentError write(
+        IOM.find_series(container, [owner], "bid"); sense = MockCostSense())
+    @test_throws "cost curve for TestComponent c is non-convex at time step 1" write(
+        IOM.find_series(container, [owner], "bid"); sense = MockCostSense())
 end
 
 @testset "The parameter is the record of the found series" begin

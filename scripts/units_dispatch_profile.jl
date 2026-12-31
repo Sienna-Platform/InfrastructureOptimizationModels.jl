@@ -34,7 +34,6 @@ using JET
 
 const IOM = InfrastructureOptimizationModels
 const IS = InfrastructureSystems
-const ISOPT = InfrastructureSystems.Optimization
 
 # ---------------------------------------------------------------------------
 # Bootstrap test mocks
@@ -91,11 +90,19 @@ function make_workload()
     return devices, curves
 end
 
+# The system base power in the power units of a cost curve.
+system_base(container, d, ::IS.SystemBaseUnit) = 1.0
+system_base(container, d, ::IS.NaturalUnit) =
+    IOM.get_global_normalization_constant(container)
+system_base(container, d, ::IS.ComponentBaseUnit) =
+    IOM.get_global_normalization_constant(container) / get_base_power(d)
+
 function add_all_costs!(container, devices, curves)
     for (d, c) in zip(devices, curves)
-        IOM.add_variable_cost_to_objective!(
-            container, TestCostVariable, d, c, TestFormulation,
-        )
+        IOM.add_curve_cost!(container, TestCostVariable, [d], TestFormulation) do _
+            scale = system_base(container, d, IS.get_power_units(c))
+            return IOM.CurveCost(IOM.DirectCostSense(), c, scale, 0.0)
+        end
     end
     return nothing
 end
@@ -132,12 +139,10 @@ function main()
 
     # Single-component @code_warntype at the entry point — useful when iterating
     # on which call sites remain type-unstable. Comment out for batch runs.
-    println("\n=== @code_warntype add_variable_cost_to_objective! (single call) ===")
+    println("\n=== @code_warntype add_all_costs! (single device) ===")
     let c = make_container(devices)
         d, cc = devices[1], curves[1]
-        InteractiveUtils.@code_warntype IOM.add_variable_cost_to_objective!(
-            c, TestCostVariable, d, cc, TestFormulation,
-        )
+        InteractiveUtils.@code_warntype add_all_costs!(c, [d], [cc])
     end
 
     return nothing

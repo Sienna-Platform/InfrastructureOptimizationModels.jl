@@ -97,57 +97,7 @@ function setup_quadratic_test_container(
 end
 
 @testset "Quadratic Curve Objective Functions" begin
-    @testset "_add_quadraticcurve_variable_term_to_model! adds quadratic cost" begin
-        time_steps = 1:3
-        device = make_mock_thermal("gen1"; base_power = 100.0)
-        container =
-            setup_quadratic_test_container(time_steps, device; resolution = Dates.Hour(1))
-
-        # quadratic=2.0, linear=5.0 per unit
-        # With dt=1.0 (1 hour resolution), final coeffs should be same
-        quadratic_term = 2.0
-        linear_term = 5.0
-
-        InfrastructureOptimizationModels._add_quadraticcurve_variable_term_to_model!(
-            container,
-            TestActivePowerVariable,
-            device,
-            linear_term,
-            quadratic_term,
-            1,  # time period
-        )
-
-        # Verify coefficients (dt=1.0 so same as input)
-        quad_coef = get_objective_quadratic_coefficient(
-            container,
-            TestActivePowerVariable,
-            MockThermalGen,
-            "gen1",
-            1,
-        )
-        lin_coef = get_objective_coefficient(
-            container,
-            TestActivePowerVariable,
-            MockThermalGen,
-            "gen1",
-            1,
-        )
-
-        @test quad_coef ≈ quadratic_term  # dt=1.0
-        @test lin_coef ≈ linear_term  # dt=1.0
-
-        # Other time periods should have zero coefficients
-        for t in 2:3
-            @test get_objective_quadratic_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            ) ≈ 0.0
-            @test get_objective_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            ) ≈ 0.0
-        end
-    end
-
-    @testset "_add_quadraticcurve_variable_term_to_model! with dt scaling" begin
+    @testset "_add_quadraticcurve_variable_cost! with dt scaling" begin
         time_steps = 1:2
         device = make_mock_thermal("gen1"; base_power = 100.0)
         # 30 minute resolution gives dt=0.5
@@ -160,13 +110,13 @@ end
         quadratic_term = 3.0
         linear_term = 7.0
 
-        InfrastructureOptimizationModels._add_quadraticcurve_variable_term_to_model!(
+        InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
             container,
             TestActivePowerVariable,
+            TestQuadraticFormulation,
             device,
             linear_term,
             quadratic_term,
-            1,
         )
 
         quad_coef = get_objective_quadratic_coefficient(
@@ -181,7 +131,7 @@ end
         @test lin_coef ≈ linear_term * 0.5
     end
 
-    @testset "_add_quadraticcurve_variable_cost! scalar - same cost all time steps" begin
+    @testset "_add_quadraticcurve_variable_cost! - same cost all time steps" begin
         time_steps = 1:4
         # Use limits that pass monotonicity check
         device =
@@ -204,7 +154,7 @@ end
         )
 
         # With 1-hour resolution, dt = 1.0
-        # Coefficients are scaled by dt in _add_quadraticcurve_variable_term_to_model!
+        # Coefficients are scaled by dt in _add_quadraticcurve_variable_cost!
         expected_linear = proportional_term  # Note: actual scaling depends on implementation
         expected_quadratic = quadratic_term
 
@@ -259,7 +209,7 @@ end
         container3 = setup_quadratic_test_container(1:1, device3)
         benefit = IS.CostCurve(IS.QuadraticCurve(-1.0, 30.0, 0.0), IS.SystemBaseUnit())
         @test_logs min_level = Logging.Warn begin
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container3,
                 TestActivePowerVariable,
                 device3,
@@ -275,8 +225,8 @@ end
                 TestActivePowerVariable,
                 TestQuadraticBenefitFormulation,
                 device3,
-                [30.0],
-                [-1.0];
+                30.0,
+                -1.0;
                 multiplier = -1.0,
             )
         end
@@ -288,41 +238,7 @@ end
         end
     end
 
-    @testset "_add_quadraticcurve_variable_cost! vector - different costs per time step" begin
-        time_steps = 1:3
-        device =
-            make_mock_thermal("gen1"; base_power = 100.0, limits = (min = 0.0, max = 100.0))
-        container = setup_quadratic_test_container(
-            time_steps, device; resolution = Dates.Hour(1),
-        )
-
-        # Time-varying costs
-        proportional_terms = [5.0, 10.0, 15.0]
-        quadratic_terms = [1.0, 2.0, 3.0]
-
-        InfrastructureOptimizationModels._add_quadraticcurve_variable_cost!(
-            container,
-            TestActivePowerVariable,
-            TestQuadraticFormulation,
-            device,
-            proportional_terms,
-            quadratic_terms,
-        )
-
-        # Verify each time step has correct coefficients (with dt=1.0)
-        for t in time_steps
-            quad_coef = get_objective_quadratic_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            )
-            lin_coef = get_objective_coefficient(
-                container, TestActivePowerVariable, MockThermalGen, "gen1", t,
-            )
-            @test quad_coef ≈ quadratic_terms[t] * 1.0
-            @test lin_coef ≈ proportional_terms[t] * 1.0
-        end
-    end
-
-    @testset "add_variable_cost_to_objective! with CostCurve{QuadraticCurve}" begin
+    @testset "add_curve_cost! with CostCurve{QuadraticCurve}" begin
         @testset "NATURAL_UNITS" begin
             time_steps = 1:3
             device = make_mock_thermal(
@@ -340,7 +256,7 @@ end
                 IS.NaturalUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -387,7 +303,7 @@ end
                 IS.SystemBaseUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -431,7 +347,7 @@ end
                 IS.ComponentBaseUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -477,7 +393,7 @@ end
                 IS.NaturalUnit(),
             )
 
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -539,7 +455,7 @@ end
             container = setup_quadratic_test_container(
                 time_steps, device; resolution = Dates.Hour(1),
             )
-            InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+            add_test_curve!(
                 container,
                 TestActivePowerVariable,
                 device,
@@ -607,7 +523,7 @@ end
         end
     end
 
-    @testset "add_variable_cost_to_objective! with EnergyInputCurve{QuadraticCurve}" begin
+    @testset "add_curve_cost! with EnergyInputCurve{QuadraticCurve}" begin
         time_steps = 1:3
         device = make_mock_thermal(
             "gen1";
@@ -629,7 +545,7 @@ end
             IS.EnergyInputType.FUEL,
         )
 
-        InfrastructureOptimizationModels.add_variable_cost_to_objective!(
+        add_test_curve!(
             container,
             TestActivePowerVariable,
             device,

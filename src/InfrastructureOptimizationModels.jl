@@ -169,10 +169,7 @@ export add_linear_to_jump_expression!
 # Cost term helpers (generic objective function building blocks)
 export add_cost_term_to_expression!
 export add_cost_term_invariant!
-export add_cost_term_variant!
 export add_pwl_variables_delta!
-export add_pwl_linking_constraint!
-export add_pwl_normalization_constraint!
 export add_pwl_sos2_constraint!
 export add_manual_sos2_constraint!
 export get_pwl_cost_expression_delta
@@ -289,7 +286,7 @@ export get_mappable_series_names, get_series_owners
 # Rebuilds and per-step parameter refresh
 export requires_rebuild, should_add_parameter, on_parameter_reused!
 export reset_optimization_model!, rebuild_model!, update_model_parameters!
-export set_parameter_row!, add_time_series_parameters!
+export set_parameter_rows!, add_time_series_parameters!
 export read_model_window!, get_value_before_window, get_model_windows
 export ModelSeries, get_owner, get_metadata, get_max_tranches
 export find_series, find_stored_series, find_series_by_key, require_series
@@ -319,18 +316,14 @@ export add_reserve_bound_range_constraints!, add_commitment_bound_range_constrai
 export add_semicontinuous_range_constraints!, add_semicontinuous_ramp_constraints!
 export add_slacked_range_constraints!, fill_slacked_range_constraints!
 # Cost helpers
-export add_shut_down_cost!, add_start_up_cost!
-export add_shut_down_cost_per_device!, add_start_up_cost_per_device!
-export add_shut_down_cost_to_objective!, add_shut_down_cost_time_series_to_objective!
-export add_start_up_cost_to_objective!, add_start_up_cost_time_series_to_objective!
-export add_variable_cost_per_device!
-export add_proportional_cost_per_device!,
-    add_proportional_cost_maybe_time_variant_per_device!
-export add_proportional_cost_to_objective!
-export add_proportional_cost_maybe_time_variant_to_objective!
-export add_pwl_term_lambda!, _get_sos_value, _onvar_cost
+export add_linear_cost!, add_unused_limit!, ParameterRate
+export add_curve_cost!, update_curve_cost!, CurveCost, ParameterCurve
+export add_curve_to_expression!
+export get_point_data
+export AbstractDirectCostSense, DirectCostSense
+export prices_input_at_zero
 export uses_commitment_variables
-export add_cost_to_expression!, add_variant_cost_to_expression!
+export add_cost_to_expression!
 # Duration constraint helpers
 export device_duration_compact_retrospective!
 export device_duration_parameters!, device_duration_retrospective!
@@ -378,17 +371,23 @@ export get_slope_parameter,
     get_pwl_block_key,
     get_pwl_link_key,
     validate_pwl_cost_data,
+    validate_pwl_cost_series,
+    throw_pwl_curvature_error,
     get_pwl_data,
     get_raw_pwl_data,
     is_nontrivial_curve,
     add_pwl_block_constraints!,
     add_pwl_cost_term!,
-    add_pwl_cost_step!,
     validate_pwl_breakpoints_data,
     get_pwl_anchor_points,
     get_pwl_offset_multipliers,
     has_pwl_offset,
-    add_pwl_term_to_objective!
+    pwl_offset_kind,
+    PWLOffsetKind,
+    NoPWLOffset,
+    ConstantPWLOffset,
+    OnVariablePWLOffset,
+    get_cost_expressions
 # Logging
 export LOG_GROUP_BUILD_INITIAL_CONDITIONS,
     LOG_GROUP_COST_FUNCTIONS,
@@ -403,7 +402,7 @@ export get_initial_condition, get_expression, get_variable
 export has_container_key, get_constraints, get_constraint, get_aux_variables
 export get_optimization_container, get_internal
 # Container creation
-export add_constraints_container!, add_variable_cost!
+export add_constraints_container!
 # Initial conditions
 export add_initial_condition_container!
 export has_initial_condition_value, set_ic_quantity!, get_last_recorded_value
@@ -423,8 +422,6 @@ export get_proportional_cost_per_system_unit
 # Output writing/conversion
 export should_write_resulting_value, convert_output_to_natural_units
 # End bulk export
-
-export variable_cost
 
 # Standard Expression Types (abstract and concrete)
 export SystemBalanceExpressions
@@ -608,17 +605,15 @@ include("common_models/duration_constraints.jl")
 include("common_models/rateofchange_constraints.jl")
 
 # Objective function implementations
-include("objective_function/cost_term_helpers.jl") # generic helpers: add_cost_term_{invariant,variant}!
+include("objective_function/cost_term_helpers.jl") # add_cost_term_invariant!
 include("objective_function/common.jl")
-include("objective_function/proportional.jl") # add_proportional_cost! and add_proportional_cost_maybe_time_variant!
-include("objective_function/start_up_shut_down.jl") # add_{start_up, shut_down}_cost!
-# add_variable_cost_to_objective! implementations and that's it (no other exported functions)
-# same 5 arguments: container, variable, component, cost_curve, formulation.
-include("objective_function/linear_curve.jl")
-include("objective_function/quadratic_curve.jl")
+include("objective_function/linear_cost.jl") # add_linear_cost!, add_unused_limit!
 
 # PWL cost types and interface (pure type definitions, no dependencies)
 include("objective_function/pwl_cost_types.jl")
+include("objective_function/curve_cost.jl")         # add_curve_cost!
+include("objective_function/linear_curve.jl")
+include("objective_function/quadratic_curve.jl")
 
 # Pure PWL formulation math (must come before cost-data-specific files)
 include("objective_function/objective_function_pwl_lambda.jl") # lambda/convex combination PWL

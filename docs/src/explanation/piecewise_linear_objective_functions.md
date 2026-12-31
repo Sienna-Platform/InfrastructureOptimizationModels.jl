@@ -77,7 +77,8 @@ flowchart LR
 
 ## Lambda Formulation (Convex Combination)
 
-Used by [`InfrastructureSystems.CostCurve`](@extref) and `EnergyInputCurve` backed by [`InfrastructureSystems.PiecewisePointCurve`](@extref).
+Used by point, incremental and average rate curves of a [`InfrastructureSystems.CostCurve`](@extref)
+or an `EnergyInputCurve`.
 
 The lambda formulation assigns a weight ``\lambda_i`` to each **breakpoint**. The
 operating point and cost are expressed as a weighted average of the breakpoint values.
@@ -125,11 +126,13 @@ C(p) &= \sum_{i=0}^{n} \lambda_i \, C(P_i) && \text{(cost)} \\
 
 ### Adjacency Enforcement
 
-The adjacency condition keeps the operating point on a single line segment. For
-**convex** cost curves (where each segment is more expensive than the last), the
-optimizer naturally satisfies this condition — no extra constraints are needed.
+The adjacency condition keeps the operating point on a single line segment. The test
+uses the curve with the sign that it has in the objective. A cost has a positive sign.
+A benefit has a negative sign. If the signed curve is **convex**, the optimizer
+satisfies the condition and needs no extra constraint. Thus a cost curve must be convex,
+and a benefit curve must be concave.
 
-For **non-convex** cost curves, an
+If the signed curve is **not convex**, an
 [SOS2 constraint](https://en.wikipedia.org/wiki/Special_ordered_set) is added to
 enforce adjacency explicitly. This requires solver support for SOS2, and effectively
 introduces additional branching in the solver.
@@ -154,13 +157,13 @@ include a ``P_{\min}`` offset:
 
 ### Public API
 
-| Function                                    | Role                                                        |
-|:------------------------------------------- |:----------------------------------------------------------- |
-| [`add_pwl_linking_constraint!`](@ref)       | Links power variable to weighted breakpoints                |
-| [`add_pwl_normalization_constraint!`](@ref) | Ensures ``\sum \lambda_i = u``                              |
-| [`add_pwl_sos2_constraint!`](@ref)          | Adds SOS2 adjacency for non-convex curves                   |
-| [`add_manual_sos2_constraint!`](@ref)       | Adds SOS2 adjacency with binaries, so MILP duals work       |
-| [`add_variable_cost_to_objective!`](@ref)   | Entry point — orchestrates variables, constraints, and cost |
+`add_curve_cost!` builds the linking and normalization constraints.
+
+| Function                              | Role                                                  |
+|:------------------------------------- |:----------------------------------------------------- |
+| [`add_pwl_sos2_constraint!`](@ref)    | Adds SOS2 adjacency for non-convex curves             |
+| [`add_manual_sos2_constraint!`](@ref) | Adds SOS2 adjacency with binaries, so MILP duals work |
+| [`add_curve_cost!`](@ref)             | Entry point — the loop over the devices and the steps |
 
 ## Delta Formulation (Incremental / Block)
 
@@ -252,8 +255,7 @@ A sense can also override two hooks. Each has a default.
 
   - [`get_pwl_block_key`](@ref) and [`get_pwl_link_key`](@ref) set the container keys
     of the block variables and of the linking rows. A sense can add a prefix to the key.
-  - [`add_pwl_term_to_objective!`](@ref) adds the cost term to the production cost
-    expression and to the invariant or variant objective.
+  - [`get_cost_expressions`](@ref) names the cost expressions that take the cost term.
 
 ### Variables and Constraints
 
@@ -269,8 +271,8 @@ A sense can also override two hooks. Each has a default.
 
 | Function                                | Role                                                         |
 |:--------------------------------------- |:------------------------------------------------------------ |
+| [`add_curve_cost!`](@ref)               | Entry point. Adds the cost curve of each device              |
 | [`add_pwl_cost_term!`](@ref)            | Driver. Adds the cost term of a component for each time step |
-| [`add_pwl_cost_step!`](@ref)            | Adds the term of one component at one time step              |
 | [`add_pwl_block_constraints!`](@ref)    | Low-level linking and width constraint builder               |
 | [`get_pwl_data`](@ref)                  | Breakpoints and slopes on the system base                    |
 | [`get_raw_pwl_data`](@ref)              | Breakpoints and slopes as stored                             |
@@ -278,21 +280,23 @@ A sense can also override two hooks. Each has a default.
 | [`add_pwl_variables_delta!`](@ref)      | Creates ``n`` delta variables per time step                  |
 | [`get_pwl_cost_expression_delta`](@ref) | Builds ``\sum m_k \, \delta_k``                              |
 
-[`add_pwl_cost_term!`](@ref) takes the component, the priced variable type, the formulation type,
-the curve, and the units scaling multiplier. The domain package computes the multiplier: it
+The entry point is [`add_curve_cost!`](@ref). It takes the priced variable or expression type, the devices, the
+formulation type, and a function that returns the sense, the curve, and the units scaling
+multiplier of one device. The domain package computes the multiplier: it
 is the system base power in the power units of the curve. A static curve gives a term in
 the invariant objective. A time series curve reads the slope and breakpoint parameters and
 gives a term in the variant objective.
 
-The driver reads the offset data of the linking row once for each component, from three
-hooks that the domain package implements:
+The driver reads the offset data of the linking row once for each component. A domain
+package writes these methods:
 
-  - [`get_pwl_anchor_points`](@ref) gives one anchor point for each time step. The anchor
-    point is the power that the priced variable measures from.
-  - [`get_pwl_offset_multipliers`](@ref) gives one multiplier for each time step. A
-    multiplier is a number, or a JuMP variable such as a commitment variable. A zero
-    multiplier gives a row with no offset.
-  - [`has_pwl_offset`](@ref) tells if the linking row carries the start of the curve.
+  - [`pwl_offset_kind`](@ref) tells how the linking row holds the start of the curve:
+    [`NoPWLOffset`](@ref) (the default), [`ConstantPWLOffset`](@ref) or
+    [`OnVariablePWLOffset`](@ref). [`has_pwl_offset`](@ref) and
+    [`get_pwl_offset_multipliers`](@ref) follow from it.
+  - [`get_pwl_anchor_points`](@ref) gives the power that the priced variable measures from,
+    for each time step. It is zero by default. Write a method for
+    `PowerAboveMinimumVariable`.
 
 The offset of the linking row is ``(P_0 - P_{\text{anchor}}) \cdot \text{multiplier}``. [`update_pwl_offset!`](@ref) moves a row to a new first breakpoint between solves;
 it is not exported.
@@ -332,7 +336,7 @@ The following table summarizes which cost data types route to which PWL formulat
 | [`InfrastructureSystems.CostCurve`](@extref)`{`[`InfrastructureSystems.PiecewiseAverageCurve`](@extref)`}`     | Lambda (converted) | Converted to [`InfrastructureSystems.PiecewisePointCurve`](@extref) first |
 | [`PowerSystems.MarketBidCost`](@extref) (offer curves)                                                         | Delta              | Routed by POM; supports time-varying                                      |
 | [`PowerSystems.ImportExportCost`](@extref) (offer curves)                                                      | Delta              | Routed by POM                                                             |
-| [`InfrastructureSystems.CostCurve`](@extref)`{TimeSeriesPiecewiseIncrementalCurve}`                            | Delta              | Time-series-backed; always time-varying; POM cost curve sense             |
+| [`InfrastructureSystems.CostCurve`](@extref)`{TimeSeriesPiecewiseIncrementalCurve}`                            | Delta              | Time-series-backed; always time-varying; POM selects the sense            |
 
 ```mermaid
 flowchart TD
@@ -361,8 +365,8 @@ flowchart TB
         A1["Detect cost type on device"]
         A2["Validate cost data and implement\nthe offset hooks of the device"]
         A3["Populate parameter containers\n(slopes, breakpoints per time step)"]
-        A4["Define the cost senses\nand implement proportional_cost\nfor each device type"]
-        A5["Override objective_function_multiplier\n(e.g., -1 for loads)"]
+        A4["Define the cost senses\nfor each device type"]
+        A5["Pass multiplier to add_curve_cost!\n(for example -1 for loads)"]
     end
 
     subgraph IOM ["IOM (InfrastructureOptimizationModels)"]
@@ -395,9 +399,8 @@ flowchart TB
 
   - The concrete cost senses and their parameter, variable and constraint types
   - The curve and the units scaling multiplier of each device, and the offset hooks
-  - Device-specific cost routing ([`add_variable_cost_to_objective!`](@ref) overloads)
+  - The curve of each device, through the function that it passes to [`add_curve_cost!`](@ref)
   - Parameter population ([`add_parameters!`](@ref) implementations)
-  - Cost term extraction ([`proportional_cost`](@ref) implementations)
   - Objective sign/multiplier overrides
 
 ## Incremental Interpolation (General PWL Approximation)

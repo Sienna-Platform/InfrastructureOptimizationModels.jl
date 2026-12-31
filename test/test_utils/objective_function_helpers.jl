@@ -446,3 +446,13 @@ function verify_quadratic_objective_coefficients(
     end
     return true
 end
+
+# Price the variable `V` of `device` with `curve`, as a library does. `scale` is the system
+# base power in the power units of `curve`.
+function add_test_curve!(container, ::Type{V}, device, curve, ::Type{F}, scale) where {V, F}
+    multiplier = IOM.objective_function_multiplier(V, F)
+    IOM.add_curve_cost!(container, V, [device], F; multiplier = multiplier) do _
+        return IOM.CurveCost(IOM.DirectCostSense(), curve, scale, 0.0)
+    end
+    return
+end
