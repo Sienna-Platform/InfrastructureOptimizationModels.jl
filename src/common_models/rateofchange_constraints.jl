@@ -19,7 +19,7 @@ The default filter of [`get_ramp_constraint_devices`](@ref): the devices in `dev
 ramp limit for the constraint `T` that can bind in one time step. A ramp limit cannot bind
 when the ramp over one step is at least the spread between the smallest per-step minimum and
 the maximum of [`get_min_max_bounds`](@ref). Methods of `get_ramp_constraint_devices` for a
-specific device model can call it and refine the result.
+specific [`DeviceModel`](@ref) can call it and refine the result.
 """
 function default_ramp_constraint_devices(
     container::OptimizationContainer,
@@ -56,7 +56,7 @@ end
     get_ramp_constraint_devices(container, ::Type{T}, devices, model::DeviceModel)
 
 Extension point: the devices that get the ramp constraint `T` under `model`. Formulations whose
-selection depends on the device model add a method; the default drops the devices whose ramp
+selection depends on the [`DeviceModel`](@ref) add a method; the default drops the devices whose ramp
 limits cannot bind at the container's resolution.
 """
 function get_ramp_constraint_devices(
@@ -309,11 +309,11 @@ function add_linear_ramp_constraints!(
 end
 
 """
-Ramp rows on `ActivePowerVariable` gated by a fixed commitment status. With an
-`OnStatusParameter` (from a `SemiContinuousFeedforward`), a big-M of the maximum of
+Ramp rows on [`ActivePowerVariable`](@ref) gated by a fixed commitment status. With an
+[`OnStatusParameter`](@ref) (from a `SemiContinuousFeedforward`), a big-M of the maximum of
 [`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down. The status before
 `t = 1` comes from the initial conditions of type `status_ic`; each ramp device needs one.
-Without an `OnStatusParameter`, this builds the same rows as
+Without an [`OnStatusParameter`](@ref), this builds the same rows as
 [`add_linear_ramp_constraints!`](@ref) on the variable and does not read `status_ic`.
 """
 function add_commitment_gated_linear_ramp_constraints!(
@@ -336,7 +336,7 @@ function add_commitment_gated_linear_ramp_constraints!(
 end
 
 """
-Ramp rows on `ActivePowerVariable` gated by the commitment status `on_status[name, t]`, a
+Ramp rows on [`ActivePowerVariable`](@ref) gated by the commitment status `on_status[name, t]`, a
 fixed 0/1 parameter or a binary variable. A big-M of the maximum of
 [`get_min_max_bounds`](@ref) relaxes the rows at a start-up or a shut-down.
 `initial_status[name]` is the status before `t = 1`, a `Float64` or a parameter.
@@ -491,7 +491,7 @@ The minimum may change by step. The start term uses the minimum at ``t`` and the
 minimum at ``t - 1``, because a unit shuts down from the minimum of its last step in service.
 The row at ``t = 1`` uses the first minimum in both terms.
 
-For `PowerAboveMinimumVariable` the rows have no start/stop term, because the `P_min`
+For [`PowerAboveMinimumVariable`](@ref) the rows have no start/stop term, because the `P_min`
 relaxation cancels on the output above minimum.
 """
 function add_semicontinuous_ramp_constraints!(

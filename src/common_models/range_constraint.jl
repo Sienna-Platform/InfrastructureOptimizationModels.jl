@@ -1,5 +1,10 @@
 ######## CONSTRAINTS ############
 
+"""
+Return the [`BoundDirection`](@ref) corresponding to a range-constraint expression:
+[`LowerBound`](@ref)`()` for [`RangeConstraintLBExpressions`](@ref) and
+[`UpperBound`](@ref)`()` for [`RangeConstraintUBExpressions`](@ref).
+"""
 get_bound_direction(::RangeConstraintLBExpressions) = LowerBound()
 get_bound_direction(::RangeConstraintUBExpressions) = UpperBound()
 
@@ -166,7 +171,7 @@ Fill pre-created upper/lower bound constraint containers with slack-aware range 
 for `devices`. Use this (rather than [`add_slacked_range_constraints!`](@ref)) when the
 constraint containers must span a wider axis than `devices` — e.g. when another code path
 fills the remaining entries of the same `(T, V)` containers (such as a parameterized-RHS
-rating path). See `add_slacked_range_constraints!` for the slack convention.
+rating path). See [`add_slacked_range_constraints!`](@ref) for the slack convention.
 """
 function fill_slacked_range_constraints!(
     container::OptimizationContainer,
@@ -342,9 +347,14 @@ function _add_semicontinuous_bound_range_constraints_impl!(
     return
 end
 
-# Exported wrapper: use this from downstream packages to add an OnVariable-keyed bound
-# alongside another bound constraint on the same `(T, V)` key — pass `meta_suffix = "_aux"`
-# (or similar) to avoid colliding with the default "lb"/"ub" meta.
+"""
+Add an [`OnVariable`](@ref)-gated bound constraint in direction `dir` (see
+[`BoundDirection`](@ref)) for `devices` in `container`.
+
+Use this from downstream packages to add an [`OnVariable`](@ref)-keyed bound alongside
+another bound constraint on the same `(T, V)` key; pass `meta_suffix = "_aux"` (or similar)
+to avoid colliding with the default `"lb"`/`"ub"` constraint meta.
+"""
 add_commitment_bound_range_constraints!(
     container::OptimizationContainer,
     ::Type{T},
@@ -357,10 +367,15 @@ add_commitment_bound_range_constraints!(
     _add_semicontinuous_bound_range_constraints_impl!(
         container, T, dir, array, devices, model; meta_suffix)
 
-# Unified reserve range constraints impl
-# invert_binary: true for InputActivePower (uses 1-varbin), false for others (uses varbin)
-# The bounds hold power variables, so they scale by the component status like the plain
-# range rows: an inactive component's reservation is then free.
+"""
+Add [`ReservationVariable`](@ref)-gated bound constraints in direction `dir` (see
+[`BoundDirection`](@ref)) for `devices` in `container`.
+
+When `invert_binary` is `true` (e.g., for input active power), the bound multiplies
+`1 - varbin[name, t]`; when `false`, it multiplies `varbin[name, t]`. Bounds scale by the
+component status from `statuses` (default [`get_component_statuses`](@ref)`(container, V)`),
+so an inactive component's reservation remains unconstrained.
+"""
 function add_reserve_bound_range_constraints!(
     container::OptimizationContainer,
     ::Type{T},
@@ -451,8 +466,8 @@ expression `U` and the right-hand side is built from the parameter `P`. The righ
 depends on the parameter family:
 
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
-  - `P <: EventParameter`: `get_min_max_bounds(device, T, W).max * parameter[name, t]`
-  - `P <: TimeSeriesParameter`: `multiplier[name, t] * parameter_column[t]`, and only devices
+  - `P <: `[`EventParameter`](@ref): [`get_min_max_bounds`](@ref)`(device, T, W).max * parameter[name, t]`
+  - `P <: `[`TimeSeriesParameter`](@ref): `multiplier[name, t] * parameter_column[t]`, and only devices
     that own the time series named in `get_time_series_names(model)[P]` are constrained.
 
 Each right-hand side is scaled by the component status of [`get_component_statuses`](@ref),
@@ -495,8 +510,8 @@ expression `U` and the right-hand side is built from the parameter `P`. The righ
 depends on the parameter family:
 
   - generic `P`: `multiplier[name, t] * parameter[name, t]`
-  - `P <: EventParameter`: `get_min_max_bounds(device, T, W).max * parameter[name, t]`
-  - `P <: TimeSeriesParameter`: `multiplier[name, t] * parameter_column[t]`, and only devices
+  - `P <: `[`EventParameter`](@ref): [`get_min_max_bounds`](@ref)`(device, T, W).max * parameter[name, t]`
+  - `P <: `[`TimeSeriesParameter`](@ref): `multiplier[name, t] * parameter_column[t]`, and only devices
     that own the time series named in `get_time_series_names(model)[P]` are constrained.
 
 Each right-hand side is scaled by the component status of [`get_component_statuses`](@ref),
@@ -628,6 +643,10 @@ function _bound_range_with_parameter!(
 end
 
 # FIXME better spot for this?
+"""
+Abstract [`ParameterType`](@ref) for parameters driven by discrete system events (e.g.,
+outage availability status). Allocated via [`add_event_parameter_container!`](@ref).
+"""
 abstract type EventParameter <: ParameterType end
 
 # originally was AvailableStatusParameter, but broadened to EventParameter to keep
@@ -707,11 +726,11 @@ end
 
 Add the constraints `lhs_array[name, t] >= rhs` (lower) or `<= rhs` (upper) with
 `rhs = multiplier * status * parameter`. The right-hand side always scales with the component
-status of `get_component_statuses(container, V)`, so `lhs_array` must be a range expression
-or a variable that is `fixed_when_inactive`. These wrappers take no variable type, so they do
-not apply the exception for a variable that stays free while its component is inactive, such
-as stored energy; bound such a variable through the typed entry point, which selects the
-statuses with `_bound_statuses`.
+status of [`get_component_statuses`](@ref)`(container, V)`, so `lhs_array` must be a range
+expression or a variable that is [`fixed_when_inactive`](@ref). These wrappers take no
+variable type, so they do not apply the exception for a variable that stays free while its
+component is inactive, such as stored energy; bound such a variable through the typed entry
+point, which selects the statuses with `_bound_statuses`.
 """
 function lower_bound_range_with_parameter!(
     container::OptimizationContainer,

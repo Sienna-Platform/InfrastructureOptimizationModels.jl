@@ -6,8 +6,9 @@ among multiple overloads of a single function.
 """
 
 """
-Allocate a time-series parameter container (`TimeSeriesAttributes`). Parameter and multiplier
-arrays may have different first axes, so this is the only builder using the split-axes allocator.
+Allocate a time-series [`ParameterContainer`](@ref) ([`TimeSeriesAttributes`](@ref)).
+Parameter and multiplier arrays may have different first axes, so this is the only builder
+using [`add_param_container_split_axes!`](@ref).
 
 The element type is [`get_param_eltype`](@ref)`(container, T)`: a
 [`LeftHandSideTimeSeriesParameter`](@ref) container, like that of any parameter that
@@ -50,10 +51,11 @@ function add_time_series_parameter_container!(
 end
 
 """
-Allocate a cost-function parameter container (`CostFunctionAttributes`).
+Allocate a cost-function [`ParameterContainer`](@ref) ([`CostFunctionAttributes`](@ref))
+using [`add_param_container_shared_axes!`](@ref).
 
 Note that `data_type` sets both the attributes' type parameter and the parameter array's element
-type, bypassing `get_param_eltype(container, T)`.
+type, bypassing [`get_param_eltype`](@ref)`(container, T)`.
 """
 function add_cost_function_parameter_container!(
     container::OptimizationContainer,
@@ -81,7 +83,8 @@ function add_cost_function_parameter_container!(
 end
 
 """
-Allocate a parameter container fed by another container's values (`VariableValueAttributes`).
+Allocate a [`ParameterContainer`](@ref) fed by another container's values
+([`VariableValueAttributes`](@ref)) for a [`VariableValueParameter`](@ref).
 `source_key` is the variable/aux-variable key supplying those values.
 """
 function add_variable_value_parameter_container!(
@@ -105,8 +108,9 @@ function add_variable_value_parameter_container!(
 end
 
 """
-Allocate an event parameter container (`EventParametersAttributes`). `U` is the component type
-the event affects; `V` is the supplemental-attribute type describing the event itself.
+Allocate an event [`ParameterContainer`](@ref) ([`EventParametersAttributes`](@ref)) for an
+[`EventParameter`](@ref). `U` is the component type the event affects; `V` is the
+supplemental-attribute type describing the event itself.
 """
 function add_event_parameter_container!(
     container::OptimizationContainer,

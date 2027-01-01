@@ -159,7 +159,7 @@ import InfrastructureSystems as IS
     # `MethodError: no method matching Minute(::Nothing)` because the resolution
     # is `nothing` when there is only one timestamp.
     @test occursin("N/A (single period)", sprint(show, MIME("text/plain"), opt_res3))
-    @test occursin("Resolution: 60 minutes", sprint(show, MIME("text/plain"), opt_res1))
+    @test occursin("Resolution: 1 hour", sprint(show, MIME("text/plain"), opt_res1))
 end
 
 @testset "Test OptimizationProblemOutputs 3d long format" begin
@@ -267,4 +267,22 @@ end
         timestamps[2],
         10,
     )
+end
+
+@testset "Outputs print a resolution of 90 seconds" begin
+    start = Dates.DateTime("2024-01-01T00:00:00")
+    res = OptimizationProblemOutputs(
+        100.0,
+        [start, start + Dates.Second(90)],
+        IS.SystemData(),
+        IS.make_uuid(),
+        Dict(), Dict(), Dict(), Dict(), Dict(),
+        DataFrames.DataFrame(),
+        OptimizationContainerMetadata(),
+        "test_model",
+        mktempdir(),
+        mktempdir(),
+    )
+    text = sprint(show, MIME"text/plain"(), res)
+    @test occursin("1 minute, 30 seconds", text)
 end
